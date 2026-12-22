@@ -165,11 +165,17 @@
     q('[data-mode=settings]').click(); await wait(100);
     await wheelOn('#mode', 120);
     const m1 = document.body.dataset.mode === 'desktop'; // past Settings comes the Desktop, the first section
+    // one notch at a time reaches every section the bar shows, in its order, both ways (3.1.1: Watch was skipped)
+    const strip = [...document.querySelectorAll('#mode button[data-mode]')].map((b) => b.dataset.mode);
+    const down = [], up = [];
+    for (let i = 0; i < strip.length; i++) { down.push(document.body.dataset.mode); await wheelOn('#mode', 120); }
+    for (let i = 0; i < strip.length; i++) { await wheelOn('#mode', -120); up.unshift(document.body.dataset.mode); }
+    const all = strip.includes('watch') && down.join() === strip.join() && up.join() === strip.join();
     q('#mode [data-mode=calendar]').click(); await wait(100);
     q('[data-tab=cats]').click(); await wait(100);
     await wheelOn('#side-cal .tabs', 120);
     const t1 = q('[data-tab=upcoming]').classList.contains('active');
-    await check('switches loop round on the wheel', v1 === 'day' && v2 === 'year' && m1 && t1, `year→${v1}, day→${v2}, settings→the Desktop ${m1}, categories→agenda ${t1}`);
+    await check('switches loop round on the wheel', v1 === 'day' && v2 === 'year' && m1 && all && t1, `down ${down}; up ${up}; year→${v1}, day→${v2}, settings→the Desktop ${m1}, categories→agenda ${t1}`);
   });
 
   const ptr = (target, type, x, y, extra = {}) => target.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true, pointerId: 7, button: 0, buttons: 1, ...extra }));
@@ -4162,6 +4168,14 @@
     q('#btn-new-ws').click(); await prName('E2E Game');
     const tabs = [...document.querySelectorAll('.pr-tabs button')].map((b) => b.textContent).join();
     const board = document.querySelectorAll('.board .bl').length === 3 && q('.pr-name').textContent === 'E2E Game';
+    // the wheel steps through the sections, both ways and round the ends (3.1.1)
+    const onTab = () => document.body.dataset.proj, went = [], cameBack = [];
+    for (let i = 0; i < 5; i++) { await wheelOn('.pr-tabs', 120); went.push(onTab()); }
+    for (let i = 0; i < 5; i++) { await wheelOn('.pr-tabs', -120); cameBack.push(onTab()); }
+    // a touchpad's quick burst moves one step, not one for every event
+    for (let i = 0; i < 6; i++) q('.pr-tabs').dispatchEvent(new WheelEvent('wheel', { deltaY: 70, deltaMode: 0, bubbles: true, cancelable: true }));
+    await wait(350);
+    const wheeled = went.join() === 'docs,backlog,roadmap,overview,boards' && cameBack.join() === 'overview,roadmap,backlog,docs,boards' && onTab() === 'docs';
     await prTab('docs');
     const cols = [...document.querySelectorAll('.pg-col .name')].map((n) => n.textContent).join();
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true, cancelable: true })); await wait(200);
@@ -4197,8 +4211,8 @@
     await inv('doc_media_tidy', { keep: [file] });
     const back = (await fetch(url)).status === 200;
     const refused = await inv('doc_media_save', new TextEncoder().encode('<svg onload="x()"/>')).then(() => false, (e) => /not a PNG/.test(e));
-    await check('Projects (3.1): a new project; pages with banner, description, text and pictures are saved', word && tabs === 'Overview,Boards,Documentation,Backlog,Roadmap' && board && cols === 'Draft,In review,Final' && typing && d.version === 9 && p.ws === w.id && p.summary === 'How posture and parries work' && clean && droppedOk && stepsOut && named && drawn && kept && aside && back && refused,
-      `word ${word}; tabs ${tabs}; board ${board}; columns ${cols}; N types a title ${typing}; version ${d.version}; cleaned ${clean}: ${String(p.html).slice(0, 400)}; dropped clean ${droppedOk}; Esc steps out of the text ${stepsOut}; picture named ${named}, drawn ${drawn}; tidy kept ${kept}, set aside ${aside}, brought back ${back}; not a picture refused ${refused}`);
+    await check('Projects (3.1): a new project; pages with banner, description, text and pictures are saved', word && tabs === 'Overview,Boards,Documentation,Backlog,Roadmap' && board && wheeled && cols === 'Draft,In review,Final' && typing && d.version === 9 && p.ws === w.id && p.summary === 'How posture and parries work' && clean && droppedOk && stepsOut && named && drawn && kept && aside && back && refused,
+      `word ${word}; tabs ${tabs}; board ${board}; wheel ${wheeled} (${went} / ${cameBack}); columns ${cols}; N types a title ${typing}; version ${d.version}; cleaned ${clean}: ${String(p.html).slice(0, 400)}; dropped clean ${droppedOk}; Esc steps out of the text ${stepsOut}; picture named ${named}, drawn ${drawn}; tidy kept ${kept}, set aside ${aside}, brought back ${back}; not a picture refused ${refused}`);
   });
 
   await safe('Projects (3.1): page cards move by keyboard and drag, columns and the tree keep every page, undo works', async () => {
@@ -5390,6 +5404,15 @@
     const clearedToast = q('#toast').textContent;
     const files = await inv('test_dir_files', { path: '/tmp/e2e/data/watch-profile' }).catch(() => []);
     const cleared = !!row && (await tabsOpen()).length === 0 && files.length === 0 && /Cleared|no Watch browsing data/.test(clearedToast);
+    // scrolling past Watch opens no site; stopping on it does (3.1.1)
+    const notch = async (ms) => { q('#mode').dispatchEvent(new WheelEvent('wheel', { deltaY: -120, deltaMode: 0, bubbles: true, cancelable: true })); await wait(ms); };
+    await notch(200);
+    const onWatch = document.body.dataset.mode === 'watch';
+    await notch(1500);
+    const passedBy = onWatch && document.body.dataset.mode === 'lab' && (await tabsOpen()).length === 0;
+    q('[data-mode=settings]').click(); await wait(300);
+    await notch(200);
+    const stoppedOn = document.body.dataset.mode === 'watch' && await until(async () => (await tabsOpen()).length === 1, 6000);
     // remove a site, with Undo
     q('[data-mode=watch]').click(); await wait(600);
     const n0 = W().sites.length;
@@ -5406,8 +5429,8 @@
     q('[data-mode=calendar]').click(); await wait(300);
     await check('Watch: empty at first, https only, a real tab inside the window, new windows kept in it, no downloads, Stage mode, makes way for dialogs, hidden elsewhere (2.8)',
       empty && refused && opened && loadedA && placed && popInTab && noDownload && staged && unstaged && stagedFromTab && leftFromTab && madeWay && back && keptOpen && shownAgain && gxFound
-        && noneGot && untouched && twoOpen && pausedInBackground && closed && reopened && cleared && removed && undone && saved && cleanOk,
-      `empty ${empty}; http refused ${refused}; opened ${opened} (${label}), page loaded ${loadedA}, on its box ${placed}; new-window link in the tab ${popInTab}; download refused ${noDownload} (toast “${(q('#toast').textContent || '').slice(0, 60)}”, hidden ${q('#toast').hidden}); Stage by T ${staged}, Esc ${unstaged}, from the tab ${stagedFromTab}/${leftFromTab}; palette over it: hidden ${madeWay}, back ${back}; other section: kept open ${keptOpen}, shown again ${shownAgain}; Opera GX "${gx.slice(0, 50)}"; commands from the page: ${results.length} tried, all refused ${noneGot} (bridge ${report && report.bridge}), data untouched ${untouched}; two open ${twoOpen}, video playing ${playing} then paused in the background ${pausedInBackground}, Unload ${closed}, Wake ${reopened}; Clear data ${cleared} ("${clearedToast.slice(0, 40)}", ${files.length} files left); remove ${removed}, undo ${undone}, saved ${saved}; cleaner ${cleanOk}; left on screen at the start ${leftW}`);
+        && noneGot && untouched && twoOpen && pausedInBackground && closed && reopened && cleared && passedBy && stoppedOn && removed && undone && saved && cleanOk,
+      `scrolled past without opening ${passedBy}, stopped on it and opened ${stoppedOn}; empty ${empty}; http refused ${refused}; opened ${opened} (${label}), page loaded ${loadedA}, on its box ${placed}; new-window link in the tab ${popInTab}; download refused ${noDownload} (toast “${(q('#toast').textContent || '').slice(0, 60)}”, hidden ${q('#toast').hidden}); Stage by T ${staged}, Esc ${unstaged}, from the tab ${stagedFromTab}/${leftFromTab}; palette over it: hidden ${madeWay}, back ${back}; other section: kept open ${keptOpen}, shown again ${shownAgain}; Opera GX "${gx.slice(0, 50)}"; commands from the page: ${results.length} tried, all refused ${noneGot} (bridge ${report && report.bridge}), data untouched ${untouched}; two open ${twoOpen}, video playing ${playing} then paused in the background ${pausedInBackground}, Unload ${closed}, Wake ${reopened}; Clear data ${cleared} ("${clearedToast.slice(0, 40)}", ${files.length} files left); remove ${removed}, undo ${undone}, saved ${saved}; cleaner ${cleanOk}; left on screen at the start ${leftW}`);
   });
 
   await safe('Watch collections and sleep (2.9): a 2.8 file becomes one collection, two rows, move by menu and drag, remembered, Ctrl+Tab from inside a site, arrow keys, states, unload keeps the address (pushState), sign-ins kept, the cap sleeps, auto-sleep rules, open/unload ×100', async () => {

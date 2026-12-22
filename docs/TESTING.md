@@ -266,3 +266,10 @@ Run on 21 Dec 2026, on Linux:
 - Built for Windows with MinGW and packed; the front end read back out of the exe equals `web/`. **Not run on Windows or macOS.**
 
 To check for growth by hand: Task Manager › Helium Workspace, note the memory, open and close a page with pictures 100 times, wait a minute, compare.
+
+## 3.1.1: the wheel over the bars
+
+- "switches loop round on the wheel" now compares every stop with the buttons the top bar shows, both ways, so a
+  new section cannot be left out. It failed on 3.1.0 (Watch was skipped).
+- "Watch: empty at first…": scrolling past Watch opens no tab; stopping on it opens one.
+- "Projects (3.1): a new project…": the wheel over the sections, both ways, and a touchpad's burst is one step.

@@ -82,6 +82,13 @@
     if (tab === 'docs') pgAfterDraw();
     if (tab === 'roadmap') rmAfterDraw();
   }
+  // The wheel over the sections steps through them, as on every other strip. One stepper for good: the
+  // bar is redrawn at each step, and a new stepper each time would forget how fast it may go.
+  const prWheel = wheelStepper((dir) => {
+    const i = PR_TABS.findIndex(([id]) => id === state.projTab);
+    prSection(PR_TABS[(i + dir + PR_TABS.length) % PR_TABS.length][0]);
+    stripReveal($('.pr-tabs .active')); // in a narrow window the strip scrolls
+  });
   // the project's name and its sections, above whichever is open
   function prBar(w) {
     const bar = el('div', 'pr-bar');
@@ -106,6 +113,7 @@
       b.onclick = () => prSection(id);
       tabs.append(b);
     }
+    tabs.addEventListener('wheel', prWheel, { passive: false }); // goes with the bar when it is redrawn
     tabs.onkeydown = (e) => {
       const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!step) return;

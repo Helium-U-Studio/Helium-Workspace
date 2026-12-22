@@ -2184,6 +2184,13 @@
     if (tab === 'docs') pgAfterDraw();
     if (tab === 'roadmap') rmAfterDraw();
   }
+  // The wheel over the sections steps through them, as on every other strip. One stepper for good: the
+  // bar is redrawn at each step, and a new stepper each time would forget how fast it may go.
+  const prWheel = wheelStepper((dir) => {
+    const i = PR_TABS.findIndex(([id]) => id === state.projTab);
+    prSection(PR_TABS[(i + dir + PR_TABS.length) % PR_TABS.length][0]);
+    stripReveal($('.pr-tabs .active')); // in a narrow window the strip scrolls
+  });
   // the project's name and its sections, above whichever is open
   function prBar(w) {
     const bar = el('div', 'pr-bar');
@@ -2208,6 +2215,7 @@
       b.onclick = () => prSection(id);
       tabs.append(b);
     }
+    tabs.addEventListener('wheel', prWheel, { passive: false }); // goes with the bar when it is redrawn
     tabs.onkeydown = (e) => {
       const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!step) return;
@@ -4243,12 +4251,14 @@
     $('#cal-nav').addEventListener('wheel', calStep, opts);
     $('#mini').addEventListener('wheel', wheelStepper((dir) => shiftMini(dir)), opts);
     // the Day / Week / Month / Year switch: wheel down moves right, wheel up moves left
-    // the Calendar / Boards / Notes / Settings switch
     // every switch loops round: past the last option comes the first again, and the other way
     const loopStep = (list, i, dir) => list[(((i + dir) % list.length) + list.length) % list.length];
     $('#mode').addEventListener('wheel', wheelStepper((dir) => {
-      const modes = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'settings'];
+      // the sections as the bar shows them, so a new one is never left out (Watch was, until 3.1.1)
+      const modes = [...document.querySelectorAll('#mode button[data-mode]')].map((b) => b.dataset.mode);
+      watchUI.byWheel = true; // Watch waits a moment before it opens a site, in case this only scrolls past
       setMode(loopStep(modes, Math.max(0, modes.indexOf(state.mode)), dir));
+      watchUI.byWheel = false;
     }), opts);
     $('#views').addEventListener('wheel', wheelStepper((dir) => {
       setView(loopStep(VIEWS, Math.max(0, VIEWS.indexOf(state.view)), dir));
@@ -21404,6 +21414,7 @@
     sel: null, group: null, open: [], label: {}, sleep: {}, hiddenSince: {}, suspended: new Set(), audio: {},
     stage: false, autoStage: false, fsBefore: null, timer: 0, idle: 0, last: '', resize: null, error: '', listening: false, adding: false,
     profileBytes: null, testBase: undefined, drag: null, noSuspend: false, rested: null,
+    byWheel: false, settle: 0, // reached by the wheel; the timer that then opens the site
   };
 
   // a site as saved: https only, a short name, an id the label can be built from (watch.rs)
@@ -21564,6 +21575,16 @@
     if (!watchUI.hiddenSince[id]) watchUI.hiddenSince[id] = Date.now();
   }
 
+  // Opens the picked site's tab. When the wheel brought us here it waits, so that scrolling past
+  // Watch to another section never goes online; watchLeave() stops the wait.
+  const WATCH_SETTLE_MS = 400;
+  function watchShowSoon(id) {
+    clearTimeout(watchUI.settle);
+    const show = () => { watchUI.settle = 0; watchShow(id).then(() => { watchUI.last = ''; watchSync(); }); };
+    if (watchUI.byWheel || watchUI.settle) watchUI.settle = setTimeout(show, WATCH_SETTLE_MS);
+    else requestAnimationFrame(show);
+  }
+
   async function watchShow(id) {
     const site = watchSite(id);
     if (!site || !watchHas() || watchCoveredSite(id)) return; // a covered site is never shown (fail closed)
@@ -21592,6 +21613,8 @@
       delete watchUI.hiddenSince[id];
       watchUI.suspended.delete(id);
       watchUI.error = '';
+      // left while the tab was opening: it must not end up on top of another section
+      if (!watchIsShown()) { watchHidden(id); watchIdleTimer(); return; }
       // the other tabs go to the background: hidden, and their videos and sounds paused
       for (const other of watchUI.open) if (other !== id) watchHidden(other);
       watchUI.last = JSON.stringify(rect) + '|shown';
@@ -21656,6 +21679,8 @@
 
   // leaving Watch: every tab is hidden (not closed: its page and sign-in stay)
   function watchLeave() {
+    clearTimeout(watchUI.settle);
+    watchUI.settle = 0;
     clearInterval(watchUI.timer);
     watchUI.timer = 0;
     if (watchUI.resize) { watchUI.resize.disconnect(); watchUI.resize = null; }
@@ -22401,7 +22426,7 @@
     if (watchUI.resize) { watchUI.resize.disconnect(); watchUI.resize.observe(box); }
     // picking a sleeping tab wakes it; the asleep box only shows for the one you unloaded
     if (covered) { for (const id of watchUI.open) watchHidden(id); return; }
-    if (!watchUI.error && !asleep) requestAnimationFrame(() => { watchShow(site.id).then(() => { watchUI.last = ''; watchSync(); }); });
+    if (!watchUI.error && !asleep) watchShowSoon(site.id);
     else if (asleep) for (const id of watchUI.open) watchHidden(id);
   }
 

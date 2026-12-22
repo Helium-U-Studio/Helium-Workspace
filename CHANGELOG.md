@@ -2,6 +2,13 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.1.1 — 2026-12-22
+### Added
+- The mouse wheel now steps through a project's sections (Overview, Boards, Documentation, Backlog, Roadmap), as it does on the other bars.
+### Fixed
+- The mouse wheel over the top bar skipped **Watch**. It now stops on every section, and scrolling past Watch does not open a website.
+- Leaving Watch while a site was still opening could leave that site showing over the next section.
+
 ## 3.1.0 (the first version for everyone) — 2026-12-22
 ### Added
 - **Helium Workspace can be downloaded for Windows, Mac and Linux.** The Mac and Linux versions are new and have had little use so far: please report what goes wrong.

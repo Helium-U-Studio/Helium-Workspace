@@ -49,12 +49,14 @@
     $('#cal-nav').addEventListener('wheel', calStep, opts);
     $('#mini').addEventListener('wheel', wheelStepper((dir) => shiftMini(dir)), opts);
     // the Day / Week / Month / Year switch: wheel down moves right, wheel up moves left
-    // the Calendar / Boards / Notes / Settings switch
     // every switch loops round: past the last option comes the first again, and the other way
     const loopStep = (list, i, dir) => list[(((i + dir) % list.length) + list.length) % list.length];
     $('#mode').addEventListener('wheel', wheelStepper((dir) => {
-      const modes = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'settings'];
+      // the sections as the bar shows them, so a new one is never left out (Watch was, until 3.1.1)
+      const modes = [...document.querySelectorAll('#mode button[data-mode]')].map((b) => b.dataset.mode);
+      watchUI.byWheel = true; // Watch waits a moment before it opens a site, in case this only scrolls past
       setMode(loopStep(modes, Math.max(0, modes.indexOf(state.mode)), dir));
+      watchUI.byWheel = false;
     }), opts);
     $('#views').addEventListener('wheel', wheelStepper((dir) => {
       setView(loopStep(VIEWS, Math.max(0, VIEWS.indexOf(state.view)), dir));

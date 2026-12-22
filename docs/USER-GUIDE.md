@@ -32,6 +32,7 @@
 | Del | delete the selection, or the item under the pointer |
 | Ctrl+A (Notes) | select everything |
 | Space+drag, middle-drag, wheel (Notes) | move around; Ctrl+wheel zooms |
+| Wheel over the top bar, or over a project's sections | the next or previous section |
 | Right-click | menu for whatever is under the pointer |
 | Ctrl+, | settings |
 

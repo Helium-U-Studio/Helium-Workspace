@@ -54,5 +54,5 @@ Before each: `npm ci`, `sh scripts/fetch-luau-lsp.sh <system>` and `sh scripts/b
 
 ## State
 
-All three were built on GitHub on 22 Dec 2026 (3.1.0-alpha.2). The Windows and Mac apps started there and stayed
+3.1.0 was built on GitHub and published on 22 Dec 2026. The Windows and Mac apps started there and stayed
 open for 20 seconds; Linux was started by hand on Ubuntu 24.04 the day before. **Nobody has used the Mac version yet.**

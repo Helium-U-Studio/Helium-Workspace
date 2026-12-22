@@ -125,6 +125,7 @@
     sel: null, group: null, open: [], label: {}, sleep: {}, hiddenSince: {}, suspended: new Set(), audio: {},
     stage: false, autoStage: false, fsBefore: null, timer: 0, idle: 0, last: '', resize: null, error: '', listening: false, adding: false,
     profileBytes: null, testBase: undefined, drag: null, noSuspend: false, rested: null,
+    byWheel: false, settle: 0, // reached by the wheel; the timer that then opens the site
   };
 
   // a site as saved: https only, a short name, an id the label can be built from (watch.rs)
@@ -285,6 +286,16 @@
     if (!watchUI.hiddenSince[id]) watchUI.hiddenSince[id] = Date.now();
   }
 
+  // Opens the picked site's tab. When the wheel brought us here it waits, so that scrolling past
+  // Watch to another section never goes online; watchLeave() stops the wait.
+  const WATCH_SETTLE_MS = 400;
+  function watchShowSoon(id) {
+    clearTimeout(watchUI.settle);
+    const show = () => { watchUI.settle = 0; watchShow(id).then(() => { watchUI.last = ''; watchSync(); }); };
+    if (watchUI.byWheel || watchUI.settle) watchUI.settle = setTimeout(show, WATCH_SETTLE_MS);
+    else requestAnimationFrame(show);
+  }
+
   async function watchShow(id) {
     const site = watchSite(id);
     if (!site || !watchHas() || watchCoveredSite(id)) return; // a covered site is never shown (fail closed)
@@ -313,6 +324,8 @@
       delete watchUI.hiddenSince[id];
       watchUI.suspended.delete(id);
       watchUI.error = '';
+      // left while the tab was opening: it must not end up on top of another section
+      if (!watchIsShown()) { watchHidden(id); watchIdleTimer(); return; }
       // the other tabs go to the background: hidden, and their videos and sounds paused
       for (const other of watchUI.open) if (other !== id) watchHidden(other);
       watchUI.last = JSON.stringify(rect) + '|shown';
@@ -377,6 +390,8 @@
 
   // leaving Watch: every tab is hidden (not closed: its page and sign-in stay)
   function watchLeave() {
+    clearTimeout(watchUI.settle);
+    watchUI.settle = 0;
     clearInterval(watchUI.timer);
     watchUI.timer = 0;
     if (watchUI.resize) { watchUI.resize.disconnect(); watchUI.resize = null; }
@@ -1122,7 +1137,7 @@
     if (watchUI.resize) { watchUI.resize.disconnect(); watchUI.resize.observe(box); }
     // picking a sleeping tab wakes it; the asleep box only shows for the one you unloaded
     if (covered) { for (const id of watchUI.open) watchHidden(id); return; }
-    if (!watchUI.error && !asleep) requestAnimationFrame(() => { watchShow(site.id).then(() => { watchUI.last = ''; watchSync(); }); });
+    if (!watchUI.error && !asleep) watchShowSoon(site.id);
     else if (asleep) for (const id of watchUI.open) watchHidden(id);
   }
 

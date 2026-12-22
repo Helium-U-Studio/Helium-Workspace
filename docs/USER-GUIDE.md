@@ -508,7 +508,25 @@ In the event, task or card editor, **Templates** fills the item in from a templa
 - **Your own 3D character**: Widgets › Character › My VRM character (3D), then pick a `.vrm` file. Use a model whose licence allows it (many on VRoid Hub and Booth do).
 - **YouTube in Discord window shares** (Windows, experimental): Settings › Music. "On" re-plays YouTube from Helium so a Discord share of the Helium window carries it, and mutes WebView2 so you hear it once.
 
+## Updating Helium (3.2, needs internet)
+
+**Settings › Updates › Check for updates.** When there is a new version:
+
+1. **Update** downloads it. You can keep working, or press **Stop**.
+2. **Restart and update** saves your work, makes a backup, closes Helium, and opens the new version.
+
+Your data stays. The backup is under Settings › Backup, with the word "safety".
+
+Helium asks once whether it may look by itself, at most once a day. Change your answer under **Look for new versions**. It asks GitHub which version is newest and sends nothing about you or your data; GitHub sees your internet address, as any website does.
+
+Every download is checked: one that was not made by Helium U Studios, or was changed on the way, is not installed.
+
+- **Windows:** this works for a copy the setup installed. A copy run from a folder tells you to download the setup once.
+- **Mac:** Helium has to be in Applications.
+- **Linux:** the AppImage updates itself. For the .deb, install the new package.
+
 ## What uses the internet
+- **Updates** (Settings › Updates): only when you press the button, or once a day if you said yes.
 | Feature | When |
 |---|---|
 | Weather | only after you turn it on; asks open-meteo.com |

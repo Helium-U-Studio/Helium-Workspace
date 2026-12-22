@@ -55,6 +55,12 @@ export CAL_TEST_HELLO=e2e-hello-key
 [ -x "$ROOT/mcp-helper/target/release/helium-mcp" ] && export CAL_TEST_MCP_HELPER="$ROOT/mcp-helper/target/release/helium-mcp"
 # 2.9 item 25: the Luau server (sh scripts/fetch-luau-lsp.sh linux puts it there)
 [ -x "$ROOT/src-tauri/lsp/linux/luau-lsp" ] && export CAL_TEST_LUAU_LSP="$ROOT/src-tauri/lsp/linux/luau-lsp"
+# 3.2 updates: a stand-in release, a throw-away key, and a file that plays the part of the program
+export CAL_TEST_UPDATE_URL=http://127.0.0.1:$PORT/update/latest.json
+export CAL_TEST_UPDATE_PUBKEY=$(cat "$ROOT/test/fixtures/update/test-key.pub")
+export CAL_TEST_UPDATE_EXE=$FIX/Helium-old.AppImage
+export CAL_TEST_UPDATE_STAY=1
+printf 'the old version' > "$CAL_TEST_UPDATE_EXE"
 export CAL_TEST_STARTER=$ROOT/starter-library
 export CAL_TEST_WATCH_LOCAL=http://127.0.0.1:$PORT/watch/
 export CAL_TEST_NO_OPEN=1

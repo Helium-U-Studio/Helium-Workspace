@@ -138,6 +138,7 @@ Rust packages:
   - fax 0.2.7 (MIT) https://github.com/pdf-rs/fax
   - fdeflate 0.3.7 (MIT OR Apache-2.0) https://github.com/image-rs/fdeflate
   - field-offset 0.3.6 (MIT OR Apache-2.0) https://github.com/Diggsey/rust-field-offset
+  - filetime 0.2.30 (MIT/Apache-2.0) https://github.com/alexcrichton/filetime
   - fixedbitset 0.5.9 (MIT OR Apache-2.0) https://github.com/petgraph/fixedbitset
   - flate2 1.1.11 (MIT OR Apache-2.0) https://github.com/rust-lang/flate2-rs
   - fnv 1.0.7 (Apache-2.0 / MIT) https://github.com/servo/rust-fnv
@@ -195,6 +196,7 @@ Rust packages:
   - httparse 1.10.1 (MIT OR Apache-2.0) https://github.com/seanmonstar/httparse
   - hybrid-array 0.4.16 (MIT OR Apache-2.0) https://github.com/RustCrypto/hybrid-array
   - hyper 1.13.1 (MIT) https://github.com/hyperium/hyper
+  - hyper-rustls 0.27.11 (Apache-2.0 OR ISC OR MIT) https://github.com/rustls/hyper-rustls
   - hyper-util 0.1.22 (MIT) https://github.com/hyperium/hyper-util
   - ico 0.6.0 (MIT) https://github.com/mdsteele/rust-ico
   - icu_collections 2.4.0 (Unicode-3.0) https://github.com/unicode-org/icu4x
@@ -253,6 +255,7 @@ Rust packages:
   - memchr 2.8.4 (Unlicense OR MIT) https://github.com/BurntSushi/memchr
   - memoffset 0.9.1 (MIT) https://github.com/Gilnaa/memoffset
   - mime 0.3.18 (MIT OR Apache-2.0) https://github.com/hyperium/mime
+  - minisign-verify 0.3.2 (MIT) https://github.com/jedisct1/rust-minisign-verify
   - miniz_oxide 0.8.9 (MIT OR Zlib OR Apache-2.0) https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
   - miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0) https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
   - mio 1.2.6 (MIT) https://github.com/tokio-rs/mio
@@ -291,6 +294,7 @@ Rust packages:
   - objc2-exception-helper 0.1.1 (Zlib OR Apache-2.0 OR MIT) https://github.com/madsmtm/objc2
   - objc2-foundation 0.3.2 (MIT) https://github.com/madsmtm/objc2
   - objc2-io-surface 0.3.2 (Zlib OR Apache-2.0 OR MIT) https://github.com/madsmtm/objc2
+  - objc2-osa-kit 0.3.2 (Zlib OR Apache-2.0 OR MIT) https://github.com/madsmtm/objc2
   - objc2-quartz-core 0.3.2 (Zlib OR Apache-2.0 OR MIT) https://github.com/madsmtm/objc2
   - objc2-security 0.3.2 (Zlib OR Apache-2.0 OR MIT) https://github.com/madsmtm/objc2
   - objc2-service-management 0.3.2 (Zlib OR Apache-2.0 OR MIT) https://github.com/madsmtm/objc2
@@ -300,10 +304,12 @@ Rust packages:
   - objc2-web-kit 0.3.2 (Zlib OR Apache-2.0 OR MIT) https://github.com/madsmtm/objc2
   - once_cell 1.21.4 (MIT OR Apache-2.0) https://github.com/matklad/once_cell
   - open 5.4.5 (MIT) https://github.com/Byron/open-rs
+  - openssl-probe 0.2.2 (MIT OR Apache-2.0) https://github.com/rustls/openssl-probe
   - option-ext 0.2.0 (MPL-2.0) https://github.com/soc/option-ext.git
   - ordered-stream 0.2.0 (MIT OR Apache-2.0) https://github.com/danieldg/ordered-stream
   - os_info 3.15.0 (MIT) https://github.com/stanislav-tkach/os_info
   - os_pipe 1.2.4 (MIT) https://github.com/oconnor663/os_pipe.rs
+  - osakit 0.3.1 (MIT OR Apache-2.0) https://github.com/mdevils/rust-osakit
   - pango 0.22.9 (MIT) https://github.com/gtk-rs/gtk-rs-core
   - pango-sys 0.22.11 (MIT) https://github.com/gtk-rs/gtk-rs-core
   - parking 2.2.1 (Apache-2.0 OR MIT) https://github.com/smol-rs/parking
@@ -352,13 +358,19 @@ Rust packages:
   - rustc-hash 2.1.5 (Apache-2.0 OR MIT) https://github.com/rust-lang/rustc-hash
   - rustix 1.1.6 (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT) https://github.com/bytecodealliance/rustix
   - rustls 0.23.49 (Apache-2.0 OR ISC OR MIT) https://github.com/rustls/rustls
+  - rustls-native-certs 0.8.5 (Apache-2.0 OR ISC OR MIT) https://github.com/rustls/rustls-native-certs
   - rustls-pki-types 1.16.0 (MIT OR Apache-2.0) https://github.com/rustls/pki-types
+  - rustls-platform-verifier 0.7.1 (MIT OR Apache-2.0) https://github.com/rustls/rustls-platform-verifier
+  - rustls-platform-verifier-android 0.2.0 (MIT OR Apache-2.0) https://github.com/rustls/rustls-platform-verifier
   - rustls-webpki 0.103.17 (ISC) https://github.com/rustls/webpki
   - rustversion 1.0.23 (MIT OR Apache-2.0) https://github.com/dtolnay/rustversion
   - same-file 1.0.6 (Unlicense/MIT) https://github.com/BurntSushi/same-file
+  - schannel 0.1.31 (MIT) https://github.com/steffengy/schannel-rs
   - schemars 0.8.22 (MIT) https://github.com/GREsau/schemars
   - schemars_derive 0.8.22 (MIT) https://github.com/GREsau/schemars
   - scopeguard 1.2.0 (MIT OR Apache-2.0) https://github.com/bluss/scopeguard
+  - security-framework 3.7.0 (MIT OR Apache-2.0) https://github.com/kornelski/rust-security-framework
+  - security-framework-sys 2.17.0 (MIT OR Apache-2.0) https://github.com/kornelski/rust-security-framework
   - selectors 0.41.0 (MPL-2.0) https://github.com/servo/stylo
   - semver 1.0.28 (MIT OR Apache-2.0) https://github.com/dtolnay/semver
   - serde 1.0.230 (MIT OR Apache-2.0) https://github.com/serde-rs/serde
@@ -409,6 +421,7 @@ Rust packages:
   - synstructure 0.14.0 (MIT) https://github.com/mystor/synstructure
   - tao 0.38.0 (Apache-2.0) https://github.com/tauri-apps/tao
   - tao-macros 0.1.4 (MIT OR Apache-2.0) https://github.com/tauri-apps/tao
+  - tar 0.4.47 (MIT OR Apache-2.0) https://github.com/composefs/tar-rs
   - tauri 2.13.1 (Apache-2.0 OR MIT) https://github.com/tauri-apps/tauri
   - tauri-codegen 2.8.1 (Apache-2.0 OR MIT) https://github.com/tauri-apps/tauri
   - tauri-macros 2.8.1 (Apache-2.0 OR MIT) https://github.com/tauri-apps/tauri
@@ -420,6 +433,7 @@ Rust packages:
   - tauri-plugin-notification 2.8.1 (Apache-2.0 OR MIT) https://github.com/tauri-apps/plugins-workspace
   - tauri-plugin-opener 2.7.3 (Apache-2.0 OR MIT) https://github.com/tauri-apps/plugins-workspace
   - tauri-plugin-single-instance 2.5.5 (Apache-2.0 OR MIT) https://github.com/tauri-apps/plugins-workspace
+  - tauri-plugin-updater 2.14.1 (Apache-2.0 OR MIT) https://github.com/tauri-apps/plugins-workspace
   - tauri-runtime 2.13.1 (Apache-2.0 OR MIT) https://github.com/tauri-apps/tauri
   - tauri-runtime-wry 2.14.0 (Apache-2.0 OR MIT) https://github.com/tauri-apps/tauri
   - tauri-utils 2.11.1 (Apache-2.0 OR MIT) https://github.com/tauri-apps/tauri
@@ -437,6 +451,7 @@ Rust packages:
   - tinystr 0.8.5 (Unicode-3.0) https://github.com/unicode-org/icu4x
   - tinyvec 1.13.3 (Zlib OR Apache-2.0 OR MIT) https://github.com/Lokathor/tinyvec
   - tokio 1.54.2 (MIT) https://github.com/tokio-rs/tokio
+  - tokio-rustls 0.26.6 (MIT OR Apache-2.0) https://github.com/rustls/tokio-rustls
   - tokio-util 0.7.20 (MIT) https://github.com/tokio-rs/tokio
   - toml 1.2.3+spec-1.1.0 (MIT OR Apache-2.0) https://github.com/toml-rs/toml
   - toml_datetime 1.1.3+spec-1.1.0 (MIT OR Apache-2.0) https://github.com/toml-rs/toml
@@ -493,6 +508,7 @@ Rust packages:
   - web_atoms 0.3.0 (MIT OR Apache-2.0) https://github.com/servo/html5ever
   - webkit2gtk 3.1.0 (MIT) https://github.com/tauri-apps/webkit2gtk-rs
   - webkit2gtk-sys 3.1.0 (MIT) https://github.com/tauri-apps/webkit2gtk-rs
+  - webpki-root-certs 1.0.12 (CDLA-Permissive-2.0) https://github.com/rustls/webpki-roots
   - webpki-roots 1.0.12 (CDLA-Permissive-2.0) https://github.com/rustls/webpki-roots
   - webview2-com 0.39.1 (MIT) https://github.com/wravery/webview2-rs
   - webview2-com-macros 0.8.1 (MIT) https://github.com/wravery/webview2-rs
@@ -552,6 +568,7 @@ Rust packages:
   - x11-dl 2.21.0 (MIT) https://github.com/AltF02/x11-rs.git
   - x11rb 0.13.2 (MIT OR Apache-2.0) https://github.com/psychon/x11rb
   - x11rb-protocol 0.13.2 (MIT OR Apache-2.0) https://github.com/psychon/x11rb
+  - xattr 1.7.0 (MIT OR Apache-2.0) https://github.com/Stebalien/xattr
   - xkeysym 0.2.1 (MIT OR Apache-2.0 OR Zlib) https://github.com/notgull/xkeysym
   - yoke 0.8.4 (Unicode-3.0) https://github.com/unicode-org/icu4x
   - yoke-derive 0.8.4 (Unicode-3.0) https://github.com/unicode-org/icu4x
@@ -617,6 +634,7 @@ These carry no licence file of their own; the licence named above applies, held 
   objc2-exception-helper 0.1.1: Mads Marquart
   objc2-foundation 0.3.2: the contributors at the address above
   objc2-io-surface 0.3.2: the contributors at the address above
+  objc2-osa-kit 0.3.2: the contributors at the address above
   objc2-quartz-core 0.3.2: the contributors at the address above
   objc2-security 0.3.2: the contributors at the address above
   objc2-service-management 0.3.2: the contributors at the address above
@@ -627,6 +645,7 @@ These carry no licence file of their own; the licence named above applies, held 
   r-efi 5.3.0: the contributors at the address above
   r-efi 7.2.0: the contributors at the address above
   rsqlite-vfs 0.2.0: the contributors at the address above
+  rustls-platform-verifier-android 0.2.0: the contributors at the address above
   selectors 0.41.0: The Servo Project Developers
   symphonia 0.5.5: Philip Deljanov
   symphonia-bundle-flac 0.5.5: Philip Deljanov
@@ -5455,7 +5474,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-cfg-if 1.0.5, git2 0.21.0, js-sys 0.3.107, libgit2-sys 0.18.9+1.9.8, socket2 0.6.7, wasm-bindgen 0.2.130, wasm-bindgen-futures 0.4.80, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, web-sys 0.3.107
+cfg-if 1.0.5, filetime 0.2.30, git2 0.21.0, js-sys 0.3.107, libgit2-sys 0.18.9+1.9.8, openssl-probe 0.2.2, socket2 0.6.7, wasm-bindgen 0.2.130, wasm-bindgen-futures 0.4.80, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, web-sys 0.3.107
 ==============================================================================
 
 Copyright (c) 2014 Alex Crichton
@@ -8188,6 +8207,36 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
+hyper-rustls 0.27.11, rustls 0.23.49, rustls-native-certs 0.8.5
+==============================================================================
+
+Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==============================================================================
 hyper-util 0.1.22
 ==============================================================================
 
@@ -9037,6 +9086,74 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+==============================================================================
+minisign-verify 0.3.2
+==============================================================================
+
+Copyright (c) 2019-2026 Frank Denis
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+--
+
+The sha512.rs, sha256.rs and slh_dsa.rs files in the src/crypto folder
+are covered by the license above.
+
+The other files in the src/crypto folder (blake2b.rs, cryptoutil.rs,
+curve25519.rs and ed25519.rs) are derived from the rust-crypto project:
+https://github.com/DaGenix/rust-crypto
+
+Original ISC license follows:
+
+Copyright (c) 2006-2009 Graydon Hoare
+Copyright (c) 2009-2013 Mozilla Foundation
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 miniz_oxide 0.8.9, miniz_oxide 0.9.1
@@ -9938,6 +10055,36 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
+osakit 0.3.1
+==============================================================================
+
+Copyright (c) 2024 Marat Dulin
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==============================================================================
 password-hash 0.6.1
 ==============================================================================
 
@@ -10754,36 +10901,6 @@ is licensed under:
 at your option.
 
 ==============================================================================
-rustls 0.23.49
-==============================================================================
-
-Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-==============================================================================
 rustls-pki-types 1.16.0
 ==============================================================================
 
@@ -10812,6 +10929,32 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+rustls-platform-verifier 0.7.1
+==============================================================================
+
+MIT License
+
+Copyright (c) 2022 1Password
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ==============================================================================
 rustls-webpki 0.103.17
@@ -10862,6 +11005,19 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+==============================================================================
+schannel 0.1.31
+==============================================================================
+
+Copyright (c) 2015 steffengy
+Portions of `src/link.rs` copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 schemars 0.8.22, schemars_derive 0.8.22
@@ -10918,6 +11074,31 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+security-framework 3.7.0, security-framework-sys 2.17.0
+==============================================================================
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Steven Fackler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 serde_spanned 1.1.3, toml 1.2.3+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.21+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0
@@ -11520,7 +11701,37 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-tauri 2.13.1, tauri-codegen 2.8.1, tauri-macros 2.8.1, tauri-plugin-autostart 2.7.0, tauri-plugin-clipboard-manager 2.5.0, tauri-plugin-dialog 2.9.0, tauri-plugin-fs 2.8.0, tauri-plugin-global-shortcut 2.4.1, tauri-plugin-notification 2.8.1, tauri-plugin-opener 2.7.3, tauri-runtime 2.13.1, tauri-runtime-wry 2.14.0, tauri-utils 2.11.1, tauri-winrt-notification 0.8.1
+tar 0.4.47
+==============================================================================
+
+Copyright (c) The tar-rs Project Contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+tauri 2.13.1, tauri-codegen 2.8.1, tauri-macros 2.8.1, tauri-plugin-autostart 2.7.0, tauri-plugin-clipboard-manager 2.5.0, tauri-plugin-dialog 2.9.0, tauri-plugin-fs 2.8.0, tauri-plugin-global-shortcut 2.4.1, tauri-plugin-notification 2.8.1, tauri-plugin-opener 2.7.3, tauri-plugin-updater 2.14.1, tauri-runtime 2.13.1, tauri-runtime-wry 2.14.0, tauri-utils 2.11.1, tauri-winrt-notification 0.8.1
 ==============================================================================
 
 MIT License
@@ -11572,7 +11783,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-tempfile 3.27.0
+tempfile 3.27.0, xattr 1.7.0
 ==============================================================================
 
 Copyright (c) 2015 Steven Allen
@@ -11706,6 +11917,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+==============================================================================
+tokio-rustls 0.26.6
+==============================================================================
+
+Copyright (c) 2017 quininer kel
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 tower 0.5.3, tower-layer 0.3.3, tower-service 0.3.3
@@ -12221,7 +12462,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-webpki-roots 1.0.12
+webpki-root-certs 1.0.12, webpki-roots 1.0.12
 ==============================================================================
 
 # Community Data License Agreement - Permissive - Version 2.0

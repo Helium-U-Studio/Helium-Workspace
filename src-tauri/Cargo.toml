@@ -1,6 +1,6 @@
 [package]
 name = "calendar"
-version = "3.1.1"
+version = "3.2.0"
 edition = "2021"
 description = "Helium Workspace by Helium U Studios"
 authors = ["Helium U Studios"]
@@ -17,6 +17,7 @@ rustls = { version = "0.23.49", default-features = false, features = ["std", "tl
 webpki-roots = "1.0.12"
 tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset"] }
 png = "0.18"
+# "deflate" also lets the updater open the Windows download, which is a .zip (updates.rs)
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 ureq = { version = "3", features = ["json"] }
 tauri-plugin-single-instance = "2"
@@ -46,6 +47,8 @@ git2 = { version = "=0.21.0", default-features = false, features = ["vendored-li
 lopdf = { version = "=0.48.0", default-features = false }
 # already built for Tauri's URL handling; used to refuse PDF passwords that readers would normalise differently
 unicode-normalization = "=0.1.26"
+# downloads, checks and installs new versions (updates.rs, decision 047)
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["rustls-tls", "zip"] }
 
 [features]
 # In-app test hooks (scripted runs, stubbed file pickers). Never enabled in release builds.

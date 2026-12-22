@@ -273,3 +273,15 @@ To check for growth by hand: Task Manager › Helium Workspace, note the memory,
   new section cannot be left out. It failed on 3.1.0 (Watch was skipped).
 - "Watch: empty at first…": scrolling past Watch opens no tab; stopping on it opens one.
 - "Projects (3.1): a new project…": the wheel over the sections, both ways, and a touchpad's burst is one step.
+
+## 3.2: updates
+
+- `cargo test updates`: which copies can update themselves, where downloads may come from, what the next start is told.
+- In the app, "Updates (3.2)": against a stand-in release (`test/e2e-harness/server.py`), with files signed by a
+  throw-away key (`test/fixtures/update`). It goes through no new version, a broken answer, an address outside
+  the project, no download for this system, another key, an old version passed off as new, a signature without a
+  version, changed bytes, and a good update that replaces a stand-in program.
+- `scripts/latest-json.mjs` checks each signature against the public key in `tauri.conf.json` before a release is made.
+- By hand, on Windows and on a Mac, with two real releases: Settings › Updates in the older one, then Update, then
+  Restart and update. Expect Helium to close, open by itself, and say "Helium is now …", with everything in place.
+  Once with Claude connected to Helium, so that `helium-mcp.exe` is running.

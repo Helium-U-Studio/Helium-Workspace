@@ -34,6 +34,12 @@ jobs:
       matrix: ${{ steps.pick.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+      - name: The update key is there
+        if: github.ref_type == 'tag' || inputs.publish
+        env:
+          HAVE: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          [ "$HAVE" = true ] || { echo "::error::Add the secret TAURI_SIGNING_PRIVATE_KEY first (docs/RELEASING.md). Without it Helium cannot update itself to this version."; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -172,6 +178,18 @@ jobs:
         with:
           path: release
           merge-multiple: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      # the key is only ever given to this one step, never to the builds
+      - name: Sign the updates
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          node scripts/release-notes.mjs "$(node -p "require('./src-tauri/tauri.conf.json').version")" > notes.md
+          node scripts/latest-json.mjs "$GITHUB_REPOSITORY" notes.md
       - name: Make the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -179,6 +197,5 @@ jobs:
         run: |
           VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
           (cd release && sha256sum * > SHA256SUMS.txt)
-          node scripts/release-notes.mjs "$VER" > notes.md
           PRE=; case "$VER" in *-*) PRE=--prerelease;; esac
           gh release create "v$VER" release/* --repo "$REPO" --target "$GITHUB_SHA" --draft $PRE --title "Helium Workspace $VER" --notes-file notes.md

@@ -351,6 +351,7 @@
     }
     checkReminders();
     askAutostart();
+    startUpdates();
     // tell the Rust side the page is drawn, so it can swap the splash for this window
     if (api && api.ready) requestAnimationFrame(() => api.ready());
   })();

@@ -1407,6 +1407,58 @@ and proves nothing more; reading a finished result is covered by the e2e suite a
 stand-in server. The report is kept in `seqUI.check` as data, never as nodes, and drawn fresh by
 `seqCheckCard` on each render.
 
+## Updates (3.2.0, decision 047)
+
+```mermaid
+sequenceDiagram
+  participant P as Page (73-updates.js)
+  participant U as updates.rs
+  participant G as GitHub releases
+  participant S as Windows setup / file swap
+  P->>U: update_check (button, or once a day if allowed)
+  U->>G: latest.json (https only)
+  G-->>U: version, notes, address and signature per system
+  alt not newer, unreadable, or an address outside the project
+    U-->>P: null, or a sentence to show
+  else newer
+    U-->>P: version, notes (shown as text)
+    P->>U: update_download
+    U->>G: the file
+    U-->>P: update-progress { got, total }
+    U->>U: signature, key and signed version must match
+    U->>U: updates/update.bin
+    P->>P: save everything
+    P->>U: update_install
+    U->>U: safety backup, then update-started.json
+    U->>S: checked again, then installed
+    S-->>P: Helium opens; update_finished says how it went
+  end
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> idle
+  idle --> checking: button
+  checking --> idle: newest, or an error
+  checking --> found: newer version
+  found --> downloading: Update
+  downloading --> found: Stop, an error, or a bad signature
+  downloading --> ready: checked and on disk
+  ready --> installing: Restart and update
+  installing --> found: refused or failed (Helium is as it was)
+  installing --> [*]: Helium closes
+```
+
+`Updates` (in `AppState`) owns the version found, the one downloaded, and a closure that stops the running
+download. Its locks guard a swap of a value and are never held across an `await` or together. The download runs
+as one task of Tauri's runtime; stopping it aborts the task, which drops its connection and its buffer. The file
+is held in memory only while it is downloaded and while it is installed. On Windows the plugin ends the process
+itself, so `leaving()` (the vault, language servers, the assistants' door, the YouTube re-route) is handed to it
+as well as to Tauri's exit event.
+
+The Windows setup has two extra steps (`src-tauri/installer/hooks.nsh`): `helium-mcp.exe` and `luau-lsp.exe` are
+renamed before the new ones are written, because Windows does not overwrite a running program's file.
+
 ## Projects (3.1.0-alpha.1, decisions 042 and 043)
 
 ```mermaid

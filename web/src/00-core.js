@@ -52,6 +52,8 @@
     newsOn: false, // the News card in Widgets fetches nothing until this is on
     quickCapture: true, // Ctrl + Alt + H from anywhere opens the quick-capture box
     autostartAsked: false, // the one-time "start with the computer?" question has been answered
+    updates: 'ask', // 'ask' (not answered yet) | 'on' (look once a day) | 'off' (only when asked) (73-updates.js)
+    updateSkip: '', updateLooked: 0, // a version not to mention again; when Helium last looked (ms)
   };
   const DEFAULT_LISTS = ['To Do', 'In Progress', 'Done'];
 

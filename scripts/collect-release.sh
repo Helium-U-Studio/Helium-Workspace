@@ -19,7 +19,11 @@ case "$PLAT" in
     mv "$T/Helium-Workspace-$VER-Windows.zip" release/ ;;
   macos)
     set -- "$T"/universal-apple-darwin/release/bundle/dmg/*.dmg; one "$@"
-    cp "$1" "release/Helium-Workspace-$VER-Mac.dmg" ;;
+    cp "$1" "release/Helium-Workspace-$VER-Mac.dmg"
+    # what an installed Helium downloads to update itself; COPYFILE_DISABLE leaves out the ._ files
+    # that would break the app's own signature
+    COPYFILE_DISABLE=1 tar -czf "release/Helium-Workspace-$VER-Mac-update.tar.gz" \
+      -C "$T/universal-apple-darwin/release/bundle/macos" "Helium Workspace.app" ;;
   linux)
     set -- "$T"/release/bundle/appimage/*.AppImage; one "$@"
     cp "$1" "release/Helium-Workspace-$VER-Linux.AppImage"

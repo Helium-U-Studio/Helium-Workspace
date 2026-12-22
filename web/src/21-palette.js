@@ -15,6 +15,7 @@
     { title: 'New reminder', hint: 'R', fn: () => openReminders() },
     { title: 'Quick capture', hint: 'Ctrl+Alt+H', fn: () => openQuick('') },
     { title: 'What’s new and what’s coming', fn: () => openNews('changes') },
+    { title: 'Check for updates (needs internet)', fn: () => { setMode('settings'); updCheck(false); } },
     { title: 'Show or hide the online player', fn: () => (onlineNow ? tuckDock(!dockTucked()) : toast('Nothing is playing from YouTube or Spotify.')) },
     { title: 'New sticky note', fn: () => newNote() },
     { title: 'New document in the Library', fn: () => { libUI.tab = 'shelves'; newDocument(); } },

@@ -1929,6 +1929,64 @@
       `opened from Ctrl+K ${open}; newest entry "${first.slice(0, 40)}"; bold shown as bold, no raw marks ${bold}; coming: ${coming}; Esc closes ${closed}`);
   });
 
+  await safe('Updates (3.2): asks once, looks only when allowed, refuses anything not signed for that version, backs up and puts the new version in place', async () => {
+    const U = () => window.heliumDiagnostics.updates();
+    const card = () => q('#alerts [data-key=update]');
+    const act = async (a, ms = 300) => { card().querySelector(`[data-act=${a}]`).click(); await wait(ms); };
+    const settle = async () => { for (let i = 0; i < 100 && ['checking', 'downloading', 'installing'].includes(U().phase); i++) await wait(50); await wait(60); };
+    const row = () => [...document.querySelectorAll('.set-row')].find((r) => /^Helium Workspace \d/.test(r.querySelector('.set-label div').textContent));
+    // asked: this run has already answered the reminders question, so a restart would ask; the saved choice says so
+    const untouched = U().choice === 'ask' && U().phase === 'idle' && !card();
+    q('[data-mode=settings]').click(); await wait(200);
+    const says = row().textContent;
+    const look = async () => { row().querySelector('button').click(); await settle(); };
+    await look();
+    const newest = /newest version/.test(row().textContent) && !card();
+    await look();
+    const broken = /could not be read/.test(row().textContent) && !card();
+    await look();
+    const elsewhere = /could not be read/.test(row().textContent) && !U().found;
+    await look();
+    const noPlatform = /no download for this computer/.test(row().textContent) && !U().found;
+    // four downloads that are not the owner's: another key, an old version passed off as new, no version, changed bytes
+    const files = () => inv('test_dir_files', { path: '/tmp/e2e/data/updates' }).catch(() => []);
+    const refused = [];
+    for (let i = 0; i < 4; i++) {
+      q('#mode [data-mode=calendar]').click(); await wait(50); q('[data-mode=settings]').click(); await wait(150);
+      // a version is already known after the first: look again from the palette's command
+      if (/^Check/.test(row().querySelector('button').textContent)) await look();
+      else { key('k'); await wait(150); await palType('>check for updates'); palKey('Enter'); await wait(150); await settle(); }
+      const offered = U().found === '99.0.0' && !!card() && /99\.0\.0 is out/.test(card().textContent);
+      await act('go'); await settle();
+      refused.push(offered && /not signed by Helium U Studios/.test(card().textContent) && U().phase === 'found' && !(await files()).length);
+    }
+    key('k'); await wait(150); await palType('>check for updates'); palKey('Enter'); await wait(150); await settle();
+    await act('news');
+    const news = q('#news-body');
+    const plain = /A test/.test(news.textContent) && !news.querySelector('img') && window.pwned !== 9;
+    q('#news-close').click(); await wait(100);
+    await act('go'); await settle();
+    const waiting = U().phase === 'ready' && (await files()).length === 1 && /makes a backup/.test(card().textContent);
+    // not while something is half-written
+    q('#news-overlay').hidden = false; await act('go'); const held = U().phase === 'ready' && /Close the open window/.test(q('#toast').textContent); q('#news-overlay').hidden = true;
+    await act('later'); const quiet = !card() && /Restart and update/.test(row().textContent);
+    const backups = async () => (await inv('test_dir_files', { path: '/tmp/e2e/data/backups' }).catch(() => [])).filter(([n]) => /safety/.test(n)).length;
+    const b0 = await backups();
+    row().querySelector('button').click(); // the test build stays open after installing
+    for (let i = 0; i < 60 && !(await inv('test_file_has', { path: '/tmp/e2e/Helium-old.AppImage', needle: 'Helium update test file' })); i++) await wait(50);
+    const placed = !!(await inv('test_file_has', { path: '/tmp/e2e/Helium-old.AppImage', needle: 'Helium update test file' }));
+    const backed = (await backups()) === b0 + 1;
+    // what the next start is told: 99.0.0 was meant to be in, and this is not 99.0.0
+    const told = await inv('update_finished');
+    const once = (await inv('update_finished')) === null && !(await files()).length;
+    // the daily look is a choice, kept with the other settings
+    const sel = [...document.querySelectorAll('.set-row')].find((r) => /Look for new versions/.test(r.textContent)).querySelector('select');
+    const choice = sel.value === '"off"' && [...sel.options].map((o) => o.textContent).join() === 'Once a day,Only when I ask';
+    await check('Updates (3.2): asks once, looks only when allowed, refuses anything not signed for that version, backs up and puts the new version in place',
+      untouched && /Needs internet/.test(says) && newest && broken && elsewhere && noPlatform && refused.every(Boolean) && plain && waiting && held && quiet && placed && backed && told && told.to === '99.0.0' && told.ok === false && once && choice,
+      `nothing before it is asked ${untouched}; newest ${newest}; bad answer ${broken}; other address ${elsewhere}; no platform ${noPlatform}; refused [other key, old version, no version, changed] ${refused}; notes as text ${plain}; waiting on disk ${waiting}; not over an open window ${held}; later ${quiet}; put in place ${placed}; safety backup ${backed}; next start told ${JSON.stringify(told)}, once ${once}; choice ${choice}`);
+  });
+
   await safe('Desktop News card: off until turned on, then the latest headlines with their source (2.7 test 5)', async () => {
     const d0 = await inv('load_data');
     const was = !!(d0.settings.prefs && d0.settings.prefs.newsOn);

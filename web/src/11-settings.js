@@ -169,6 +169,7 @@
         { label: mac ? 'Open at login' : api && api.platform !== 'win32' ? 'Start when you log in' : 'Start with Windows', hint: 'Starts hidden, so reminders and alarms work without you opening the app', type: 'login' },
       ]],
       ['Updates', [
+        ...updSettingsRows(),
         { label: 'What’s new and what’s coming', hint: 'The list of changes in each version, and what is planned next. It comes with the app; nothing is fetched', button: 'Open', action: () => openNews('changes') },
       ]],
       ['Stream privacy', pvSettingsRows()],

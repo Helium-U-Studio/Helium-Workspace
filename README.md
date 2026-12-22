@@ -32,7 +32,8 @@ If it says the app is damaged, open Terminal and run `xattr -cr "/Applications/H
 ## Good to know
 
 - Your data stays in a folder on your computer. In the app, **Data folder** (bottom left) opens it. Settings › Backup makes copies.
-- Helium does not check for updates by itself. Come back here for a new version and install it over the old one; your data stays.
+- Helium can update itself: **Settings › Updates**. Your data stays. (Versions before 3.2.0 cannot, and the Linux .deb does not: install the new download over the old one.)
+- `latest.json` and the file ending in `-Mac-update` are for Helium's own updates. You do not need them.
 - Some features are Windows only: Gmail alerts, Windows Hello, and playing YouTube through Helium's own sound.
 - On Linux, the Desktop cannot start your other programs yet.
 - To check a download, compare it with `SHA256SUMS.txt` in the same release.

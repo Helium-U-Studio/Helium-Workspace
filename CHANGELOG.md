@@ -2,6 +2,16 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.2.0 — 2026-12-22
+### Added
+- **Helium updates itself.** Settings › Updates finds a new version on GitHub, downloads it, checks that it is really from Helium U Studios, makes a backup, puts it in place and opens again. Your data stays.
+- Helium asks once whether it may look for a new version once a day. Until you say yes, it only looks when you press the button. Needs internet.
+### Changed
+- The Windows setup can replace the assistant helper (`helium-mcp.exe`) while Claude is using it.
+### Good to know
+- You need to install this version yourself one last time. After that, Helium does it.
+- The Linux .deb is still updated by installing the new package.
+
 ## 3.1.1 — 2026-12-22
 ### Added
 - The mouse wheel now steps through a project's sections (Overview, Boards, Documentation, Backlog, Roadmap), as it does on the other bars.

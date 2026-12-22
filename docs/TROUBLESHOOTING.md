@@ -58,6 +58,13 @@
 - Events have no time zone of their own.
 - `tsc` type checking is not enabled (decision 004).
 
+## Helium will not update itself
+- **"This copy of Helium runs from a folder":** download the setup from the releases page once, run it, and open Helium from the Start menu from then on. Your data stays.
+- **"The download is not signed by Helium U Studios":** nothing was installed. Try again later; if it stays, download the new version from the releases page and report it there.
+- **"The update to … did not go in":** Helium opened again as the old version. Try once more, or run the new setup yourself.
+- **The setup says a file cannot be written:** close Claude (it may be running `helium-mcp.exe`) and press Retry.
+- **After an update something is missing:** Settings › Backup › Restore…, and pick the newest copy marked "safety".
+
 ## Library › Code says a language server is "not running"
 Press the status bar item: it shows why. **Rust:** "rust-analyzer is not installed" means rustup has only its stand-in; run `rustup component add rust-analyzer`, then press Restart the server. **Python:** install pyright (`npm install -g pyright`, or `pip install pyright`) or pylsp (`pip install python-lsp-server`); Helium looks on PATH and in npm's global folder. **Luau:** "missing from this copy of Helium" means `lsp\luau-lsp.exe` is not beside `Helium Workspace.exe` (keep the zip's folder together) or not in the install folder; reinstall. Antivirus programs sometimes hold back a program the first time it runs; luau-lsp.exe is signed by Helium U Studios as the copy Helium ships, like Helium itself.
 

@@ -82,6 +82,9 @@ Added in 2.7.0-alpha.2:
 
 No other new Rust crates: the workspace lock and share files use the vault's `argon2` and `aws-lc-rs`; NASA ADS's token uses the Windows Credential Manager code Gmail already had. `cargo audit`: 0 vulnerabilities, 3 "unmaintained" warnings for `zbus_names`, `zvariant`, `zvariant_derive` (Linux-only, through Tauri's notifications; no fixed version yet).
 
+## Dependencies added in 3.2
+- `tauri-plugin-updater` 2.14.1, pinned (MIT or Apache-2.0; from the Tauri project): downloads, checks and installs updates (decision 047). It brings `minisign-verify` (the signature check), `tar`, and `rustls-platform-verifier` (the system's own list of trusted certificates).
+
 ## Dependencies added in 2.8
 | Package | Why | Maintenance, licence, size, security |
 |---|---|---|

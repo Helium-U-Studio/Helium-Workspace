@@ -15,6 +15,17 @@ sequenceDiagram
   R-->>R: the tag is made and anyone can download
 ```
 
+## The update key (once)
+
+Helium installs only updates signed with this project's key, so a release needs it (decision 047).
+
+1. On GitHub: Settings › Secrets and variables › Actions › **New repository secret**.
+2. Name: `TAURI_SIGNING_PRIVATE_KEY`. Value: everything in the private key file. If the key has a password, add it
+   as `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+3. Keep the file somewhere safe as well, never in this repository. **If it is lost, installed copies cannot update
+   themselves any more.** A new pair is made with `npx tauri signer generate -w <file>`, and its public half goes
+   into `src-tauri/tauri.conf.json`; everyone then has to install that version by hand.
+
 ## Release
 
 1. Set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, and write its
@@ -22,7 +33,10 @@ sequenceDiagram
    `python3 scripts/third-party.py`, then the same with `--check`.
 2. Commit and push.
 3. Actions › **Release** › Run workflow. Tick **Put the files in a draft release** and leave the systems on *all*.
-4. When it is green: Releases › the draft › read it, then **Publish release**.
+4. When it is green: Releases › the draft › read it, then **Publish release**. From that moment every Helium that
+   looks for updates finds it, so try the setup from the draft first.
+
+The draft also holds `latest.json` and the `-Mac-update` file, which Helium reads to update itself. Leave them in.
 
 A version with a dash (`3.2.0-alpha.1`) is marked as a pre-release, and the README's download link skips it.
 Pushing a tag such as `v3.1.0` does step 3 as well; the tag must match the version.

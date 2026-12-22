@@ -38,6 +38,7 @@ mod stt;
 mod synth;
 mod toast_id;
 mod todoscan;
+mod updates;
 mod vault;
 #[cfg(feature = "watch")]
 mod watch;
@@ -113,6 +114,8 @@ struct AppState {
     lsp: Arc<lsp::Servers>,
     /// 3.0 Assistants: the local door helium-mcp connects to, closed unless turned on (mcp.rs)
     mcp: Arc<mcp::Door>,
+    /// 3.2 Updates: the version found, and the one downloaded and waiting (updates.rs)
+    updates: updates::Updates,
 }
 
 /// How often a save looks at whether a scheduled backup is due.
@@ -3606,6 +3609,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -3628,6 +3632,12 @@ fn main() {
                 Box::new(tauri::generate_handler![
                     load_data,
                     data_status,
+                    update_about,
+                    update_check,
+                    update_download,
+                    update_cancel,
+                    update_install,
+                    update_finished,
                     save_data,
                     open_data_folder,
                     copy_text,
@@ -3902,7 +3912,8 @@ fn main() {
             let _ = fs::create_dir_all(&dir);
             library::clean_incoming(&dir); // parts of dropped files a crash left behind
             let p = prefs(&dir);
-            let hidden = std::env::args().any(|a| a == "--hidden");
+            // an update that closed a hidden Helium opens a visible one, so it is seen to have worked
+            let hidden = std::env::args().any(|a| a == "--hidden") && !updates::was_started(&dir);
             let music = audio::start(handle.clone(), dir.join("music"))
                 .map_err(|e| format!("could not start the music engine: {e}"))?;
             // 2.9: pictures, videos and Library files are served by the heliumfile: scheme (main window
@@ -3927,6 +3938,7 @@ fn main() {
             let dir_for_privacy = dir.clone();
             app.manage(AppState {
                 stt: stt::Stt::default(),
+                updates: updates::Updates::default(),
                 vault,
                 search,
                 backup_checked: Mutex::new(None),
@@ -4073,15 +4085,8 @@ fn main() {
         .build(context)
         .unwrap_or_else(|e| crash(&format!("Helium Workspace could not start: {e}")))
         .run(|app, event| {
-            // leaving: wipe the vault key, delete copies opened from it, stop its watcher
             if let tauri::RunEvent::Exit = event {
-                if let Some(state) = app.try_state::<AppState>() {
-                    state.vault.shutdown();
-                    state.lsp.stop_all();
-                    state.mcp.stop();
-                }
-                // the YouTube re-route ends and WebView2's sessions are unmuted again
-                reroute::stop();
+                leaving(app);
             }
             // stay alive in the tray when the window is hidden
             if let tauri::RunEvent::ExitRequested {
@@ -4091,6 +4096,62 @@ fn main() {
                 api.prevent_exit();
             }
         });
+}
+
+/// What Helium does before it closes, by itself or for an update: wipe the vault key, delete copies
+/// opened from it, stop its watcher and the programs Helium runs.
+fn leaving(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.vault.shutdown();
+        state.lsp.stop_all();
+        state.mcp.stop();
+    }
+    // the YouTube re-route ends and WebView2's sessions are unmuted again
+    reroute::stop();
+}
+
+// ---------------------------------------------------------------- 3.2: updates (updates.rs)
+
+/// This version, and whether this copy can update itself.
+#[tauri::command]
+fn update_about(app: AppHandle) -> Value {
+    updates::about(&app)
+}
+/// Looks on GitHub for a newer version (needs internet); `null` when there is none.
+#[tauri::command]
+async fn update_check(app: AppHandle, state: State<'_, AppState>) -> Result<Option<Value>, String> {
+    let closing = app.clone();
+    updates::check(&app, &state.updates, move || {
+        leaving(&closing);
+        closing.cleanup_before_exit();
+    })
+    .await
+}
+/// Downloads the version the check found, with `update-progress` events.
+#[tauri::command]
+async fn update_download(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    updates::download(&app, &state.updates, &state.data_dir).await
+}
+#[tauri::command]
+fn update_cancel(state: State<'_, AppState>) {
+    updates::cancel(&state.updates);
+}
+/// Backs up, installs and opens the new version. The page saves first. Runs off the window's thread:
+/// on a Mac the plugin may need that thread to ask for permission.
+#[tauri::command(async)]
+fn update_install(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    updates::install(&app, &state.updates, &state.data_dir)?;
+    #[cfg(feature = "e2e")]
+    if std::env::var_os("CAL_TEST_UPDATE_STAY").is_some() {
+        return Ok(());
+    }
+    app.request_restart();
+    Ok(())
+}
+/// Once after an update: `{ from, to, ok }`.
+#[tauri::command]
+fn update_finished(app: AppHandle, state: State<'_, AppState>) -> Option<Value> {
+    updates::finished(&state.data_dir, &app.package_info().version.to_string())
 }
 
 // ---------------------------------------------------------------- 2.9 item 25: language servers

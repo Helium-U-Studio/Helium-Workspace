@@ -206,6 +206,45 @@ def pdf_bytes(pages=("Stand-in PDF",), pad=6000):
     return out
 
 
+# ----------------------------------------------------------------- updates (3.2)
+# Each look for updates gets the next answer of this list; the last one repeats. The check in
+# test/e2e.js goes through them in this order.
+UPDATE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fixtures", "update")
+UPDATE_ANSWERS = ["same", "broken", "elsewhere", "no-platform", "other-key", "older", "no-version", "tampered", "good"]
+update_asked = [0]
+
+
+@get("/update/latest.json")
+def update_latest(h, q):
+    case = UPDATE_ANSWERS[min(update_asked[0], len(UPDATE_ANSWERS) - 1)]
+    update_asked[0] += 1
+    if case == "broken":
+        return h.send(200, b"<html>not json</html>", "application/json")
+    sig = {"other-key": "other-key", "older": "older", "no-version": "no-version"}.get(case, "good")
+    with open(os.path.join(UPDATE_DIR, sig + ".sig"), encoding="utf-8") as f:
+        signature = f.read().strip()
+    host = "https://example.com/" if case == "elsewhere" else f"http://127.0.0.1:{PORT}/update/"
+    name = "tampered.bin" if case == "tampered" else "new.bin"
+    body = {
+        "version": "0.0.1" if case == "same" else "99.0.0",
+        "notes": "### Added\n- **A test** <img src=x onerror=window.pwned=9>\n",
+        "platforms": {"plan9-x86_64" if case == "no-platform" else "linux-x86_64": {"signature": signature, "url": host + name}},
+    }
+    return h.send_json(body)
+
+
+@get("/update/new.bin")
+def update_new(h, q):
+    with open(os.path.join(UPDATE_DIR, "new.bin"), "rb") as f:
+        return h.send(200, f.read(), "application/octet-stream")
+
+
+@get("/update/tampered.bin")
+def update_tampered(h, q):
+    with open(os.path.join(UPDATE_DIR, "new.bin"), "rb") as f:
+        return h.send(200, f.read()[:-1] + b"!", "application/octet-stream")
+
+
 @get("/europepmc")
 def _epmc(h, q):
     return h.send_json({"hitCount": len(EPMC), "resultList": {"result": EPMC}})

@@ -1,0 +1,18 @@
+{
+  "mainBinaryName": "helium-workspace",
+  "bundle": {
+    "resources": {
+      "lsp/linux/luau-lsp": "lsp/luau-lsp",
+      "mcp/linux/helium-mcp": "mcp/helium-mcp"
+    },
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "depends": ["gstreamer1.0-plugins-good"]
+      },
+      "appimage": {
+        "bundleMediaFramework": true
+      }
+    }
+  }
+}

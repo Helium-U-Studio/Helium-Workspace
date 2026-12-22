@@ -1,0 +1,268 @@
+# Testing and release
+
+## Commands
+
+| What | Command | Expected |
+|---|---|---|
+| Format | `npm run fmt -- --check` | no output |
+| Rust lint | `npm run clippy` | `Finished`, no warnings |
+| Frontend lint | `npm run lint` | `web/app.js is up to date`, no ESLint output |
+| Rust unit tests | `cargo test --features e2e` (in `src-tauri`) | `106 passed; 0 failed; 1 ignored` |
+| JS unit tests | `npm run test:js` | `pass 76`, `fail 0` (eighteen files, `test/*.test.js`) |
+| Search timing | `cargo test --release ten_thousand -- --nocapture` (in `src-tauri`) | prints build, re-sync and slowest-query times for 10,000 items |
+| Dependency audit | `cargo audit` (in `src-tauri`), `npm audit` | no vulnerabilities |
+| In-app test | `cd src-tauri && cargo build --features e2e && cd .. && sh test/e2e-harness/run.sh` | 127 checks, about 25 minutes. See "2.8 additions" for the last full run |
+| A few in-app checks | `python3 test/e2e-harness/select.py "words from the names" && sh test/e2e-harness/run.sh /tmp/e2e-sel.js` | the chosen checks, plus the title-bar ones and "no script errors" |
+
+The in-app test drives the real window (Linux, under `xvfb-run`). Everything it needs lives in
+`test/e2e-harness/` (since 2.8; before that it lived outside the project and was lost when a
+session ended):
+
+| File | What it does |
+|---|---|
+| `run.sh` | Kills any run left behind, makes the fixtures, starts both stand-ins (and refuses to go on if either did not start), sets every `CAL_TEST_*` variable, runs the app with a fresh data folder, and prints each PASS/FAIL line and the counts. Output: `/tmp/e2e-run.log`; the stand-ins' requests: `/tmp/e2e-server.log` (a path it has no answer for is logged as `MISSING`). |
+| `fixtures.py` | Makes every file the checks pick or open, in `/tmp/e2e` (and `/tmp/vaultpick`, which the vault check names). The VRM sample (pixiv's `VRM1_Constraint_Twist_Sample.vrm`) and whisper.cpp's `for-tests-ggml-tiny.bin` are downloaded once from GitHub into `~/.cache/helium-e2e`. |
+| `server.py` | Plain-HTTP stand-in on port 8766 for every online service: Europe PMC, arXiv (`failme` makes it fail), Gutenberg, PubMed, Crossref, DOAJ, Open Library, INSPIRE, NASA ADS (checks the Bearer token), MDN, Stack Overflow, the DevForum, Unpaywall, downloads, the reader pages, the weather, news feeds, NCBI BLAST and Taxonomy, the speech model, YouTube's playlist page and its follow-up pages, and oEmbed titles. Standard library only. |
+| `imap.py` | Plain-TCP IMAP stand-in on port 8767 for the Gmail check (one account, three unread messages). |
+| `select.py` | Writes `/tmp/e2e-sel.js` holding only the checks whose names contain the words given, with all the helper code between checks kept. |
+
+Rules that keep the checks honest: each stand-in answers the same whatever the search words, so a
+check can name exact titles; the YouTube stand-in pages are the shape of the real ones, read by the
+same `ytlist.js`; the direct (Rust-only) playlist read is deliberately not stood in, so the reader
+window is what is tested; playlists the checks do not name answer slowly with no list in them, so the
+player checks run while a whole-list read is still going, as they always have. After changing anything
+under `web/`, rebuild the binary before a run: the front end is built into it.
+
+Its memory check closes any open panels, runs 2,700 view switches from the Calendar, and takes ten readings (each the lowest of three a second apart). It passes when the page's element count is the same in every round after the warm-up (a DOM leak shows there first) and memory has levelled off: the best-fit trend over the last 1,500 switches adds under 3 MB per 300, or no later reading rises above the warm-up peak by more than 2%. (Since 2.7.0-alpha.3: after the whole run the process holds 1.5 GB and one reading swings by about 30 MB, which tipped the six-point slope either way.) The separate YouTube player is switched off at the start of the run and on only in its own test.
+
+`test/remind.test.js` and `test/zones.test.js` set `TZ=Europe/London` themselves, so the daylight-saving cases run the same on
+any machine. The reminder check in the in-app test moves `Date.now()` forward instead of waiting.
+
+## Leak checks
+
+1. In-app memory check above (process private memory, Linux).
+2. Manual, Windows: open Task Manager → Details, add the Handles and Threads columns. Switch between all sections 100 times, open and close the Widgets and clock panels 50 times, play and stop music 20 times. Memory may step up and settle; handles and threads must return to their starting counts.
+3. Leave it running one hour with music playing; memory should not climb steadily.
+4. Search: open and close the palette (Ctrl+K, Esc) 100 times, typing a query each time. Threads must stay at their starting count (one `search-index` thread for the life of the app); handles may rise by a few while a query runs and must come back.
+5. Drawing and attachments: open and close a card with a video 30 times, and draw and clear 200 strokes; memory settles and handles return to their starting count.
+6. Voice: record and discard 20 times; the Windows microphone-in-use icon goes away after each, and handles return to their starting count.
+7. Capture: take 10 screenshots and 5 short recordings; after each, the system's "sharing" indicator goes away and handles return to their starting count.
+8. Separate player: play and stop a YouTube playlist 20 times with the Helium Player window on; one extra process (and its web view) stays, and its memory settles. Quitting Helium ends it.
+9. Undo: in the developer console, `heliumDiagnostics.history()` reports steps and characters held; `steps` never exceeds 80 and `chars` never exceeds `maxChars`.
+
+## Manual smoke test
+
+1. Start the app: splash, then the main window within 2 seconds.
+2. Create an event, a task, a card, a note; restart; all four are still there.
+3. Ctrl+Z after deleting each; it returns.
+4. Library: add a PDF, an EPUB and a FASTA file; open each; search for a word inside the EPUB.
+5. Set an alarm one minute ahead; it rings with the window in the tray.
+6. Press R, type `test in 1 min`, Enter. Close the window to the tray. A notification arrives within about a minute; the card has Done and Snooze.
+7. Press Ctrl+K, type a word from inside a Library text file; it is listed under Library; Enter opens it.
+8. Settings → Data → Back up now, add an event, Restore… → Restore the backup: the app reloads without the event, and the list now has a "Before a restore" copy.
+9. Settings → Data → Export everything: the zip opens and holds `calendar-data.json` and your library files.
+10. Notes: pick the pen, draw; pick the box tool, drag; erase one stroke; Ctrl+Z. Click into a note, set Title and a font.
+11. Open a card, add a picture and a video; the card shows the picture as its cover; the video plays in the opened card.
+12. Press C; `2 sin(30) + √16` gives 5.
+13. Library: + New document, write a title and text, add a picture and a link; find a word from it with Ctrl+K.
+14. Library: + New bookcase, right-click a shelf → Move to bookcase; click the bookcase.
+15. Notes: ● Voice, speak, Stop and save; the clip appears on the space and plays. This is the only real test of the microphone: it cannot be run on the build machine.
+16. Library → Flashcards: new deck, two cards, Study, answer with 3 and 4; both show a later due day.
+17. Clock → Focus: Start focus, close the window to the tray; the notification arrives when the time is up.
+18. Library → Online: turn it on, search `antibiotic resistance`; results from PubMed, arXiv and Gutenberg appear with labels. Download a Free download item and open it from the Library with the internet off. This is the first run against the live services.
+19. Settings → App → Open PowerShell, then Open as administrator (Windows asks first).
+20. Disconnect the internet: everything except weather, YouTube and Spotify still works, search and reminders included.
+
+### Added in 2.5.0-alpha.4 (do these on Windows; none can be run on the build machine)
+1. Music → add a YouTube playlist link → it plays; the panel lists the songs with titles within a few seconds. Click the fourth song: it plays. ⏭ and ⏮ move by one. Repeat → "Repeat this song": the song restarts at its end. Shuffle on: ⏭ jumps to a random song. Auto next off: playback stops at the end of the song.
+2. Add a Spotify playlist link: the Spotify player shows the playlist and the note under it says the controls are inside the player.
+3. Library → Online → tick only "PubMed (direct)" and search "phage therapy": results with journals and years. Repeat for Crossref, DOAJ and Open Library. On a Crossref result press **Find a free copy**, give an email, press again: the label changes or a message says none is known.
+4. Calendar → New event → Time zone "New York time", 09:00 → the hint shows your local time and the event appears at that local time.
+5. With another program in front, press Ctrl + Alt + H: the window appears with the box. Type "in 2 min test", Enter: the window goes back, and the reminder fires two minutes later.
+6. Close the app to the tray and repeat step 5.
+
+## Release checklist
+
+1. All commands above pass.
+2. Bump the version in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`; update CHANGELOG.
+3. Windows: `scripts/build-windows.sh` (on Linux; it sets the whisper.cpp build options, see docs/SPEECH.md, and needs the `rust-src` component and the `x86_64-pc-windows-gnu` target) or `npx tauri build --bundles nsis` on Windows with `GGML_NATIVE=OFF`; the build signs the exe and installer through `scripts/sign-helium.sh` (certificate in `~/.helium-signing/`, never in the project; `scripts/make-signing-cert.sh` makes a new one only when the old one is gone); sign `WebView2Loader.dll` the same way; check `objdump -p` lists only Windows' own DLLs; zip the folder (never ship a bare .exe).
+4. Mac: push to GitHub; the `Build Helium Workspace` workflow produces the .dmg.
+5. Tag `vX.Y.Z`.
+
+## 2.7 additions
+- In-app tests (test/e2e.js) for the Desktop panel and background, web apps, the new games, the Lab, the workspace lock, share files, ADS and MDN (against the stand-in server, `/ads` checks the Bearer token), habits, contrast, motion, the day agenda, the quiz and code blocks.
+- Node tests: `test/games3.test.js`, `test/lab.test.js`, `test/habits.test.js` (run habits under two time zones: `TZ=Europe/London` and `TZ=America/New_York`).
+- Rust tests: `lock.rs` (on, lock, unlock, recovery, change, off; damaged and foreign files), `share.rs`, storage with the lock on, ADS and MDN parsers.
+- The harness ignores Monaco's own "Canceled" promise rejections when an editor closes (the app does too).
+
+## 2.8 additions
+- The in-app test setup is in the project: `test/e2e-harness/` (see the table above).
+- In-app check "Find in this playlist" (2.8 item 3): searching mid-read and across all 400 songs, case and accents ignored, real positions kept, the no-match line and its Clear button, focus, caret and text kept through the panel's repaints, a result past song 200 playing and the list coming back, markup shown as text, and Esc.
+- Node test `test/plfind.test.js`: folding (case, accents, ß, full-width letters, spaces), positions and order kept, untitled rows, the cap, bad input, the query length, and regex characters taken as plain text.
+- The screen-capture check's stand-in screen takes a fresh stream from its canvas when WebKitGTK 2.52 has ended the first one (that version ends it as soon as a copy is stopped).
+- `cargo check --features watch-spike` and `cargo clippy --features watch-spike --all-targets -- -D warnings` compile the Watch spike (src-tauri/src/watch_spike.rs). It is never in a release build.
+- **Open:** "built-in screen capture…" failed in all three full runs on 18 Dec and passed in both runs on its own. Late in a full run (the process holds about 1.5 GB) the screenshot is not saved or the stream is not let go within the check's 2.5 s. Not yet known whether the app or the stand-in screen is slow; to find out, run it after the half of the suite before it. "reminders: typed the way you say it…" failed once in three full runs (a card left by an earlier check had no Done button) and passed in the others.
+- **2.8.0-alpha.2 (Watch, Stage mode):** the app is built with Tauri's `unstable` feature (feature `watch`, on by default). A full run with it on (18 Dec, before the Stage check was added): `124 passed, 1 failed` (the screen-capture check above). New checks: "Desktop: Opera GX…", "Watch: …" and "Stage mode for your own video…". The Watch check uses stand-in pages under `/watch/` (server.py), allowed in test builds only by `CAL_TEST_WATCH_LOCAL`: it opens a real child webview, checks it sits on its box, keeps new-window links in the tab, refuses a download, goes into and out of Stage from the app and from inside the page, hides under the palette, stays open in another section, pauses a background tab's video, closes and reopens, clears the browsing data, and has a page try 15 of Helium's commands (all refused; nothing reaches the data file).
+- **Linux test machine limit:** WebKitGTK here cannot play a video from the Library over Tauri's asset protocol (the viewer shows "This file can't be played here"; the same file plays in a Watch tab over http). The Stage check then gives the Stage code a video made from the file's bytes, wired exactly as the viewer wires its own. Library video playback itself is checked on Windows by hand.
+- Not checked here, by hand on Windows and macOS: rows W1 to W15 and Y1 (drawing, memory per tab and the cap, focus, DRM, the site's own fullscreen button, Discord shares), the 6-tab cap's "closed the oldest" toast, and Stage for the YouTube player with a real video.
+- **Full run on 2.8.0-alpha.2 (18 Dec, with Watch and Stage):** `125 passed, 1 failed`: only the screen-capture check above. The memory check levelled off over 2,700 cycles (last 1,500: +13.2 MB per 300 cycles, highest after warm-up 1533 MB against a warm-up peak of 1534 MB).
+- **2.8.0-alpha.3 (Projects):** new in-app check "Projects: …". Fixtures (fixtures.py `projects()`): a git repo `SkyArena` one commit ahead of a local bare upstream, with one changed and two new files (one of them a link to a file outside the project), and two stand-in programs (`/tmp/e2e/bin/code`, `/tmp/e2e/bin/github-desktop`) that write the arguments they were started with to `/tmp/e2e/devlinks.log`; `CAL_TEST_PICK_PROJECT`, `CAL_TEST_VSCODE` and `CAL_TEST_GHDESKTOP` point at them. The test hook `test_devlinks_hide` makes either program look uninstalled. The check adds the folder through the picker, reads the git status line, opens the folder and a file at line 42 (checking the exact argument list), tries `..`, the escaping link, a full path, a missing file and line 0 (none starts anything), opens and clones in GitHub Desktop, refuses an http clone address, shows both not-installed messages, makes a task and a focus session for the project and reads "This week: 25 min focused · 1 open task", uses Enter on the card, and removes the project after asking (its folder untouched). New Rust tests: projects.rs 8 (one per refusal), devlinks.rs 5 (including a stand-in program proving arguments are not run by a shell), gitstatus.rs 5 (not a repo and no search upwards, no commits, ahead/behind and counts, detached, reading changes nothing under .git), storage.rs 1 (version 8 with and without project fields). Node: `projectWeek` in test/habits.test.js.
+- Not checked here, by hand on Windows and macOS: rows D1 to D6 of the test matrix (VS Code and GitHub Desktop really opening, the registry lookup, not-installed on a clean PC, the escaping-link refusal with an NTFS junction, git status on SkyArena and on a 10,000-file repo).
+- **Full run on 2.8.0-alpha.3 (18 Dec, with Projects):** `126 passed, 1 failed`: only the screen-capture check. Memory levelled off over 2,700 cycles (last 1,500: +1.2 MB per 300 cycles; highest after warm-up 1534 MB against a warm-up peak of 1592 MB).
+- **2.8.0-alpha.4:** the Projects check also lists TODO and FIXME (the two in SkyArena, not the one in `node_modules`), opens one at its line, and reads build status from a GitHub stand-in (`server.py` `/github/repos/…`, which also checks the Accept and API-version headers): public without a token, a private repository refused without one, then read with `github_pat_TEST`, a token with a space refused, and the token never in the page or the data file. New Rust tests: todoscan.rs 5, ghactions.rs 3.
+- **2.8.0-alpha.5:** new in-app checks: “Add an event in words…”, “Today screen…”, “Meeting planner…”, and “Year in review… read aloud…” (with a stand-in speech engine that has two local voices and one online voice, since this machine has none). New Node tests: nlevent (9, run in Europe/London: month ends, the leap day, both 2026 clock changes), meeting (4: New York changing three weeks before London, the skipped hour on 29 March, Kolkata's half hour), review (3), speak (3). Not checked here: real voices (Windows and Mac), printing, the weather line on Today (needs a weather fetch).
+- **2.8.0-alpha.5, batch 2:** new in-app check “Importers: …” (fixtures: `Standup.ics` with a New York and an unknown Outlook zone, `SkyArena board.json`, and a `vault/` folder of three linked notes with `.obsidian`). The old “importing a calendar file” check now presses Import in the preview. New tests: importers (5), graph (5, including the layout in slices equal to all at once), ambient (3), ics (a named zone kept), importfolder.rs (3). The memory check now names the part of the page whose element count changed, after one full run (126/131) showed a one-time rise of 27 elements late in the run that did not come back when the check was run with the new ones (16/16).
+
+## PDF passwords, checked with other readers (2.8.0-alpha.5)
+`pdfpass.rs` is unit-tested, but a PDF only counts as protected if other readers agree. On Linux with qpdf, poppler-utils and pypdf:
+```
+cd src-tauri && cargo test --features e2e pdfpass -- --ignored   # writes /tmp/helium-pdfpass-{plain,ascii,accents}.pdf
+qpdf --show-encryption --password='correct horse' /tmp/helium-pdfpass-ascii.pdf   # R = 6, "Supplied password is user password"
+qpdf --check --password='correct horse' /tmp/helium-pdfpass-ascii.pdf             # no warnings
+pdftotext -upw 'correct horse' /tmp/helium-pdfpass-ascii.pdf -                     # Parry window frames six to eleven
+pdftotext /tmp/helium-pdfpass-ascii.pdf -                                          # Incorrect password
+python3 -I -c "import pypdf; r=pypdf.PdfReader('/tmp/helium-pdfpass-accents.pdf'); print(r.decrypt('pässwörd Ünïcode'))"   # 1
+grep -ac 'Parry window' /tmp/helium-pdfpass-ascii.pdf                              # 0: the text is not in the file as plain text
+```
+Results on 18 Dec 2026: all as shown. On a Windows PC: open a copy in Edge and Adobe Reader (row in the test 5 list).
+
+Full run on 18 Dec, evening (2.8.0-alpha.5 with items 24 and 26): 132 of 134. Screen capture as always; "Stage mode for your own video" failed once on its reminder-card step and passed alone right after (timing, not reproduced).
+
+## 2.9 additions
+- "Watch collections and sleep (2.9)": the 2.8 → collections reader (a 2.8.0-alpha.5 `watch` object, hand-edited shapes, the 48/12 limits), the two rows, moving by menu and by drag, the remembered collection and site, arrow keys, Ctrl+Tab from inside a site and from the app, the state words, the four unload spikes, the cap putting the oldest to sleep, auto-sleep's rules (driven through `heliumDiagnostics.watchIdle(ms)`, a clock offset, so it needs no waiting), and open / unload ×100 (`test_mem` and `test_proc_counts`: memory, threads, file handles and processes within 5%).
+- The stand-in server has `/watch/spa` (pushState, a session cookie and a persistent cookie, a sound) for the spikes.
+- A Windows lint of the whole app is now part of each Watch change: `scripts/build-windows.sh` settings with `cargo clippy --release --target x86_64-pc-windows-gnu -Zbuild-std=std,panic_abort -- -D warnings` (the WebView2 calls only compile there).
+- "Stream privacy (2.9)": seeds unique words into Sensitive events, tasks, a card, a sticky note, a document, a Library file and a Life Note, plus the greeting name, an email address, a weather place and a private Watch site; turns Private on with the button; visits every section, every calendar view, every Library tab and Ctrl+K, and checks that no seed is in `document.documentElement.outerHTML`, `document.body.innerText` or `document.title`, nor in the native window title (`test_window_title`) or any OS notification payload (`test_notify_log`); that the private Watch site is never shown and reads "Private site"; that Strict hides an ordinary title; holding notifications and releasing them on Off; that Off asks (Show / Stay private); that the hotkey turns it on and never off (`test_privacy_hotkey`); that `privacy.json` holds no content; and ×100 off/on leaves the element count, held list and veil as they were, with no seed in any file but the data file.
+- `test/privacy-secrets.test.js` (in `npm run test:js`) fails when a password, recovery-key or token field is made anywhere but `secretInput()`.
+- "Windows Hello (stand-in) and Library files sealed under the lock (2.9)": `CAL_TEST_HELLO` (run.sh) stands in for Windows Hello on Linux. A Library text file and a media picture are plain, then sealed in the background after the lock goes on (no plain bytes left on disk); the picture still draws and the text reads through `heliumfile:`, a range comes back 206 with `Content-Range`; a Watch tab asking for the same address is refused; Hello needs the password first, unlocks after the key is forgotten (`test_lock_forget`), is offered first on the lock screen and opens it; a new password turns Hello off; turning the lock off opens the files again. `lockfiles.rs` unit tests cover every piece edge, a changed or cut file, the locked refusal, path checks and on/off; `lock.rs` tests the third key copy.
+- "Language servers in Library › Code (2.9)": needs `sh scripts/fetch-luau-lsp.sh linux` once (run.sh then sets `CAL_TEST_LUAU_LSP`). Luau: ready, a `--!strict` type error underlined on its line, `Anchored` in the editor's own suggest list for a Part, hover, F12 into another file through `require("./Util")`; Python (pyright, when installed) underlines a str-for-int; Rust says how to install rust-analyzer when it is rustup's stand-in; TypeScript's own checker underlines; none of the last 20 server messages holds the real folder; turning Luau off and on; no growth over 100 open/close and 20 restarts (processes, threads and handles equal); 0 servers after the folder switch.
+- `lsp::tests::a_real_luau_server_round_trip` (Rust) runs the fetched Linux luau-lsp when it is there and skips otherwise.
+- "Watch side panel (2.9)": the tree matches the collections and sites in order, states as dot classes and words, picking a site in another collection switches both rows, fold remembered and unfold, the side and tab right-click menus are the same, arrows move along it, × unloads (the row turns Sleeping), the sleep select is the Settings value and sets it, the tools are there, a drag onto another collection moves a site, hidden in other sections.
+- "Streaming hide-list (2.9)" (3.0.0-alpha.1): `hideSeed` makes one of every kind (hidden by container, by id, by the word rule "zebraword"); with Private on the check walks every section, calendar view and side tab, each board, every Library tab, the Lab notebook, the clock panel and three Ctrl+K searches, and fails if any seed word is anywhere in the page (text or attributes). Also: counts leave hidden things out, the right-click row hides at once, the data file still holds everything, the words are not in `privacy.json`, and all is back when Private is off.
+- "Strips and the Private button fit": strips squeezed to 60 % (and to a fractional width); the last and first tabs whole and unfaded; the hint gone; the Private button holds its word.
+- "Background saves stay cheap": 10,000 events (3.8 MB of data): the undo copy took 56 ms and building the data 27 ms here, so saving is not what pauses the app at that size; a quiet save adds no undo step; a pause line reaches hang.log.
+- "Assistants (3.0)": needs `sh scripts/build-mcp-helper.sh linux` once (run.sh sets `CAL_TEST_MCP_HELPER` from `mcp-helper/target/release`; build it with `(cd mcp-helper && cargo build --release)`). The check starts the real helper as Claude would and sends MCP lines: off by default and no `mcp.json`; initialize and 10 tools; reads return the shared seeds and none of the Sensitive, hide-listed, word-rule, locked, board (area off) or path strings; a hidden note by id reads as missing; a write to a read-only area is refused; Deny adds nothing, Allow adds the task with markup escaped; the log; nothing left waiting; off removes the file. Unit tests: `cargo test mcp` (the door) and `(cd mcp-helper && cargo test)` (the helper).
+- "MCP button (3.0)" (3.0.0-alpha.3): the button is at the bottom left of the side bar and reads Off; the panel opens above it with the focus inside; three tabs; the set-up lines name helium-mcp and --data; Turn on → On; Private covers the paths; permissions set from the panel are saved; a real helium-mcp connection sends `mcp-conn` events and the line says “Last used at”; Activity lists the call; arrows move between tabs; Esc (focus back on the button) and an outside click close it; Settings opens it; Turn off closes the door.
+- "Lab › Online and Library › Browser (3.0.1)": each surface gets its own collections (`surface` on each collection) and its own sites; the offered sites add in one press; a real page from the stand-in opens in the Lab; leaving the tool hides the tab and keeps it loaded; Watch still shows only its own. Two of its sites (pathbank.org, pubmed.ncbi.nlm.nih.gov) will not load in a sandbox without network, which is expected and does not fail the check.
+- "Sequence ID quality control (3.0.1)": a 1,200-base clean read says nothing; 350 bases warns; 6% ambiguous warns with the count; 27F plus reverse-complemented 1492R gives the warning and a "Trim the primers (1242 → 1200 bases)" button; trimming, Undo and what the run keeps are all checked.
+- "Lab trait table (3.0.1)": 41 built-ins listed; a bad genus name refused; a genus added by hand, given traits (one value, two values, Variable, intrinsic resistance) and saved to `settings.prefs.traitTable`; it then ranks first against matching ticks; a built-in changed and put back; the filter; export through Rust.
+- "Sequence ID chimera check (3.0.1)" and "Sequence ID second marker gene (3.0.1)": the stand-in BLAST server answers with *Pseudomonas* instead of *Staphylococcus* when the query holds `ALT_MARKER` (`TTTTTTTTTTTT`, `test/e2e-harness/server.py`), which is how two halves of one read, or a marker gene and the 16S read, are made to disagree. Both tests drive the clock with `heliumDiagnostics.seqTest({ tick: true })`.
+- `node test/calibration.test.js`: the Sequence ID calibration harness. It reports genus and species top-1 and top-3 accuracy from `test/fixtures/calibration.json`, which is empty until the department supplies isolates with a known answer; with no cases it logs that and passes. It asserts no accuracy threshold on purpose.
+- "reminders: typed the way you say it…" counts only cards whose kind is "Reminder" or "Missed reminder" (3.0.1). Saving the first reminder also raises the "Start Helium Workspace with Windows?" prompt as an alert card, which is another feature's and would otherwise be counted, and whether it is still on screen depends on which checks ran before. Each step now acts on the reminder's own card rather than whichever alert happens to be first.
+- "Strips at their own width and the Lab tool list (3.0.1 test 2)": shows the Library hint as on a screen over 1500 px, then gives the bar room for the strip but not the strip and the hint, and redraws four times: the last tab must be whole (or the strip faded) and all four redraws must agree. Then a bar at 60 % of the strip: cut, faded, hint gone, the same four times. Then the wheel over the strip, one step per event, must visit every tab in order including Browser and loop back, and Browser reached by the wheel must be whole. Then the Lab's Forensic Microbiology tools must stack (each below the last), sit inside the side panel, and the panel must not scroll sideways. On the 3.0.1-alpha.1 front end this check fails exactly as in the owner's recordings (`cut/nofade/block`; the wheel goes online → shelves; Lab panel 605 px of content in 231 px); on 3.0.1-alpha.2 it passes.
+- "Browser side panels and offered sites (3.0.1 test 3)": Lab › Online has the Watch side panel (title "Lab sites", its own collections, "needs internet") and no one-tool list; + Site there offers at least 20 sites in at least four groups; Library › Browser has the panel titled "Browser" in place of the shelves; a site added in the Library shows in its panel with a state word and is picked from it; the same address can then be added in the Lab; Watch keeps its own panel.
+- "Chess (3.0.1 test 3)": from the start position e2 offers e3 and e4; e4 is played and the computer replies from a worker (`worker` true, `inPage` false); an illegal move is refused; Undo takes both moves back; a pawn reaching the eighth rank asks, and the knight is made; your mate ends the game, says so, marks the king and counts one win once; the computer finds its own mate in one; black is at the bottom when you play black and Flip turns it; the arrow keys follow the board; leaving the tab ends the worker and coming back resumes the computer's turn. `test/chess.test.js` checks the rules against the published perft totals for five positions.
+- "Sequence formats and BLAST views (3.0.1 test 4)": FASTQ pasted lists both reads with length and mean quality; a real AB1 trace (Biopython's 3730.ab1) dropped on the Sequence section is read there (1165 bases, its sample name) and kept in the Library; the quality trim is offered, done and undone; while waiting the status reads `Next check in … s, at HH:MM` with NCBI's estimate and no bare count of seconds; when done, Descriptions has NCBI's nine columns (total score 2795 and length 1520 from the stand-in's two-HSP hit), the Graphic summary draws 4 lines for 3 subjects, clicking a line opens Alignments with `Query  1 …  60` / `Sbjct  11 …  70` rows and a Plus/Minus second HSP (400 → 341), and Taxonomy's hit counts lead back to Descriptions.
+- "Files dropped anywhere (3.0.1 test 4)": a .txt and an .epub dropped on the Calendar land on Documents and Books; a 9 MB file goes over in parts and its bytes are checked on disk; a PDF dropped on the Desktop gets a `file` icon and a Library item; `test_site_drop` with a `watch-…` label imports a file by path (a `main` label does nothing); `library_reveal` answers; a one-off reminder's notification body says "Due …".
+## 3.0.1 test 5 (3.0.1-alpha.5)
+
+- **Full run (20 Dec, 3.0.1-alpha.5):** `157 passed, 3 failed`. All three passed when re-run
+  together on their own, and two of the three were test code, not app code:
+  - "built-in screen capture…" — the known flake recorded above; passed alone.
+  - "2.7 Lab: its own section…" — its expected section list was
+    `Forensic Microbiology,Bench,Online` and the new Gene forensics section is now between the
+    first two. Expectation updated.
+  - "Watch collections and sleep (2.9)…" — it asserted `W().groups.length === 1` and
+    `W().groups[0]`, but collections are one list across the surfaces, each tagged with its own.
+    The new Galaxy check merely visits Lab › Online and Library › Browser, which gives those
+    surfaces a collection, so Watch's was no longer the only one or the first. The check now
+    filters by `surface === 'watch'`, which is what it always meant.
+  - The memory check levelled off: over the last 1,500 of 2,700 cycles the trend was **−51.1 MB**
+    per 300, the highest after warm-up (2113 MB) stayed under the warm-up peak (2117 MB), and the
+    page's element count was steady at 2,957 every round.
+- **Numbers:** 193 JS tests, 162 Rust tests (2 ignored), 160 in-app checks.
+- `test/genetools.test.js` (31 tests): the restriction positions of all 36 enzymes on linear and
+  circular sequences, the melting temperatures across seven lengths and five GC levels, and the
+  global alignment scores of twelve mutated pairs all agree with **Biopython** to the digit —
+  `Bio.Restriction`, `Bio.SeqUtils.MeltingTemp` with `nn_table=DNA_NN3` and `saltcorr=5`, and
+  `Bio.Align.PairwiseAligner` on the same scoring. The reference values are in
+  `test/fixtures/genetools-biopython.json`, written by `test/fixtures/make-genetools-biopython.py`.
+  Also: ambiguity codes in a recognition site, a site on the reverse strand, fragments summing to
+  the sequence, a circular sequence cut once giving one fragment, single cutters and non-cutters
+  being exclusive, local alignment finding a buried shared stretch, the alignment cap refusing
+  rather than filling memory, guide positions that read back correctly on both strands, each
+  nuclease's own PAM and length, poly-T and repeat penalties, primer pairs that are really in the
+  sequence, microvariant alleles, one differing locus excluding, amelogenin never counting as a
+  locus, mixtures and their contributor floor, and a match probability that stays `null` until
+  frequencies are supplied.
+  - Two faults were found by writing these tests: `tmNN` used Owczarzy's salt correction and a
+    concentration term four times too large (52 °C for the M13 primer is right; 69 °C was not), and
+    `sexOf`, `mixture`, `compare` and `rmp` threw on a malformed argument instead of answering.
+- `test/traits.test.js` (8 tests): every genus has the core traits, every value is one the editor
+  offers, Gram stain agrees with the vancomycin/daptomycin/aztreonam/colistin rules and oxygen with
+  the metronidazole/aminoglycoside ones, the classic separable pairs stay separable, and merge,
+  originOf and reset behave.
+- New in-app checks: "Lab trait table (3.0.1 test 5)…", "Lab: the Gene forensics section…",
+  "Lab: primers come back matched in Tm…", "Lab: STR profiles are compared locus by locus…",
+  "Lab and Library: the Galaxy servers…", "Sequence ID: the NCBI connection check…".
+- **The NCBI connection check is only checked against the stand-in here.** `blast.ncbi.nlm.nih.gov`
+  and `eutils.ncbi.nlm.nih.gov` are both refused from this build machine (HTTP 403 at its proxy),
+  so a real end-to-end BLAST has never been run from here, in this build or any before it. That is
+  the reason the button exists: it runs the real thing on the machine the app is installed on and
+  reports each step. Against the stand-in all four steps pass. It is checked for real by hand.
+- Writing that check found two faults in it: it matched lower-case status words where
+  `parse_status` answers in upper case (so a perfectly healthy WAITING read as a failure), and the
+  stand-in server had no taxon 562, so the taxonomy step failed for want of test data rather than
+  for any fault in the app. Both fixed.
+- Not checked here, by hand on Windows: rows 8.1 to 8.6 (the Galaxy sites really opening and
+  keeping a sign-in) and 10.4, L.1 to L.5 of the test-5 checklist (memory and handle counts in Task
+  Manager).
+
+## 3.0.1 test 5b (3.0.1-alpha.6): the ambient sounds
+
+- `test/ambient.test.js` grew from 3 tests to 10. The ones worth knowing:
+  - **nothing a sound is built from ever clips**: every layer's peak is inside ±1, and no run of
+    three samples sits flat at the peak, which is what a clipped peak looks like. Hard clipping was
+    most of why these sounded harsh.
+  - **a ringing burst has a pitch in it**: measured by zero-crossing rate against a plain burst, so
+    "it sounds like water rather than a tick" is a number rather than an opinion.
+  - **the swell gathers slowly and breaks quickly**, no two waves the same length, and the rise
+    takes longer than the fall — the test finds the peaks and compares the gaps.
+  - `normalize` keeps the ratios between samples; `softLimit` only ever turns a signal down.
+- New in-app check: "Ambient: unticking a sound stops it, and unticking the last one stops
+  everything (3.0.1 test 5)". It **fails on alpha.5**: it plays two sounds, unticks one and checks
+  that one really goes and the other stays, that the saved mix agrees, that ticking it back on
+  brings it back, and that unticking the last one stops the mixer and closes the audio context.
+  The existing 2.8c check never unticked anything while playing, which is why this got through.
+- **What cannot be checked here:** whether they actually sound good. `node
+  scripts/ambient-preview.mjs dist/ambient-preview 15` renders each sound to a .wav for listening.
+  What was measured from those files instead: spectral centroid (rain 4.0 kHz, wind 1.3 kHz, fire
+  0.8 kHz, white 6.0 kHz), stereo correlation (0.00 on every one — fully wide, where it used to be
+  mono), and the level swing over time (waves 15.9 dB, which is a real swell; white 0.2 dB, which
+  is right for white noise). The listening is by hand.
+
+## 3.0.1 test 5b (3.0.1-alpha.6): full screen
+
+- New in-app checks: "The window commands still work once a site tab exists (3.0.1 test 5)",
+  "F11 is full screen and says so…", "Stage is borderless on Watch, Lab and Library…".
+- **The first of those is the regression test for decision 040** and it fails on alpha.5: it makes
+  a site tab, then calls `is_fullscreen`, `set_fullscreen`, `toggle_fullscreen` twice,
+  `apply_settings` (theme and zoom), `alarm_ring`, `alarm_stop` and `quick_capture_test`, and
+  checks the quick capture box really opened rather than the command merely answering. Before the
+  fix every one of them failed once the tab existed.
+- The F11 check also toggles in and out **30 times** and asserts the "Leave full screen" pill is
+  never there more than once, is in the document while full screen is on, and is gone when it is
+  off. That is the leak check for the one node this change adds.
+- The Stage check runs on all three surfaces and then puts Stage on top of an F11 full screen, to
+  prove leaving Stage gives back the full screen it found rather than switching it off.
+- **Three of these checks had to be moved** to run after "Watch: empty at first…" and
+  "Lab › Online and Library › Browser (3.0.1)…", because they add sites and those checks want the
+  surfaces empty. Running them earlier broke both, and also the Galaxy check, whose offered-sites
+  block only shows on an empty surface — that one now presses **+ Site** first, which shows the
+  block either way and makes it independent of order.
+- **Not checkable here:** whether Windows really covers the taskbar for a window built with
+  `decorations(false)`. The Linux build shows the state flipping and the page following it. The Windows side is by hand.
+
+- `test/seqformats.test.js`: every sample in `test/fixtures/seqformats/` (12 formats Biopython wrote, two AB1 traces and a SnapGene file from Biopython's own tests) reads exactly as Biopython reads it, qualities included; FASTQ edge cases (wrapped, a quality line starting with @, a damaged read), SAM flags, GFF3, SCF v2 and v3 built byte by byte, gzip, trimming, the record cap, and 3,000 random inputs that must not throw.
+
+## 3.1 test 1 (3.1.0-alpha.1): Projects
+Run on 21 Dec 2026, on Linux:
+- `npm run lint`: clean. `npm run test:js`: 212 passed (12 new in `test/pages.test.js`, also run with `TZ=America/New_York`).
+- `cargo fmt --check`, `cargo clippy --features e2e --all-targets -- -D warnings`: clean. `cargo test --features e2e`: 169 passed, 2 ignored. New: `docmedia.rs` (5), the 8 to 9 migration, page pictures sealed and opened with the workspace lock, pages in search.
+- In-app suite: **170 of 171**. The one that fails is "built-in screen capture", as in every full run (2.8 additions, above). New checks: "Projects (3.1): …" (6) and "Library documents: Link to item works when several items match", which fails without its fix.
+- Drawing with 10,000 cards and 2,000 pages: 20 to 68 ms a section when run alone, 73 to 108 ms at the end of a full run (budget 100 ms).
+- Leaks: opening and closing a page 100 times leaves the element count the same; memory level over 2,700 cycles.
+- The front end was also run in Chromium (headless, Windows user agent, Helium's own content policy, a stand-in for Rust) with real keys, mouse drags and clipboard: typing, checklists, table keys, a 3000 px picture pasted, a Google Docs paste with undo and redo, both drags, and typing in a 205,000-character page (6 ms at worst). That run is not in the project.
+- Built for Windows with MinGW and packed; the front end read back out of the exe equals `web/`. **Not run on Windows or macOS.**
+
+To check for growth by hand: Task Manager › Helium Workspace, note the memory, open and close a page with pictures 100 times, wait a minute, compare.

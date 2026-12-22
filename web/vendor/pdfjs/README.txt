@@ -1,0 +1,1 @@
+pdf.js 6.5.438 (pdfjs-dist), Apache-2.0, from npm. Copied unchanged: build/pdf.min.mjs, build/pdf.worker.min.mjs, standard_fonts/, cmaps/, and the no-WebAssembly fallbacks for JPEG 2000 and JBIG2 images. See LICENSE.

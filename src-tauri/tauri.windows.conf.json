@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "lsp/windows/luau-lsp.exe": "lsp/luau-lsp.exe",
+      "mcp/windows/helium-mcp.exe": "mcp/helium-mcp.exe"
+    }
+  }
+}

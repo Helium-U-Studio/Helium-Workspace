@@ -1,0 +1,184 @@
+# Builds Helium Workspace for Windows, Mac and Linux and puts the finished files in a DRAFT release
+# of this repository. Nobody else sees a draft until someone presses Publish. How to: docs/RELEASING.md
+#
+# Runs by hand from the Actions tab, or when a tag such as v3.1.0 is pushed. By hand it can also be a
+# trial: the files are then only kept with the run.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Put the files in a draft release
+        type: boolean
+        default: false
+      systems:
+        description: Which systems to build (a release needs all)
+        type: choice
+        options: [all, windows and linux, windows, linux, mac]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test:js
+      - name: The tag matches the version
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          [ "$TAG" = "v$VER" ] || { echo "The tag is $TAG but the version is $VER"; exit 1; }
+      - name: Which systems to build
+        id: pick
+        env:
+          SYSTEMS: ${{ inputs.systems || 'all' }}
+        run: |
+          # Linux: the oldest Ubuntu that has webkit2gtk 4.1, as a build runs on systems as new as this or newer
+          W='{"name":"Windows","os":"windows-latest","plat":"windows","targets":""}'
+          M='{"name":"Mac","os":"macos-latest","plat":"macos","targets":"aarch64-apple-darwin,x86_64-apple-darwin"}'
+          L='{"name":"Linux","os":"ubuntu-22.04","plat":"linux","targets":""}'
+          case "$SYSTEMS" in
+            all) LIST="$W,$M,$L" ;;
+            'windows and linux') LIST="$W,$L" ;;
+            windows) LIST="$W" ;;
+            linux) LIST="$L" ;;
+            mac) LIST="$M" ;;
+            *) echo "Unknown choice: $SYSTEMS"; exit 1 ;;
+          esac
+          echo "matrix={\"include\":[$LIST]}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.test.outputs.matrix) }}
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      # whisper.cpp (speech-to-text) is built for a common CPU, not the build machine's (docs/SPEECH.md)
+      GGML_NATIVE: 'OFF'
+      # aws-lc needs NASM on Windows, or this to use the assembled parts it ships with
+      AWS_LC_SYS_PREBUILT_NASM: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+
+      - name: Linux libraries
+        if: matrix.plat == 'linux'
+        run: |
+          sudo apt-get update
+          # libunwind-dev is named so that apt may swap out the machine's libunwind-14-dev, which GStreamer clashes with
+          sudo apt-get install -y libunwind-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libgtk-3-dev libasound2-dev \
+            libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev cmake libclang-dev clang \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev libfuse2 file patchelf xdg-utils
+
+      - run: npm ci
+      - name: The Luau language server (pinned, checksum checked)
+        run: sh scripts/fetch-luau-lsp.sh ${{ matrix.plat }}
+      - name: helium-mcp
+        if: matrix.plat != 'windows'
+        run: sh scripts/build-mcp-helper.sh ${{ matrix.plat }}
+      - name: helium-mcp (Windows)
+        if: matrix.plat == 'windows'
+        run: |
+          (cd mcp-helper && cargo build --release --locked)
+          mkdir -p src-tauri/mcp/windows
+          cp mcp-helper/target/release/helium-mcp.exe src-tauri/mcp/windows/
+
+      - name: Build for Windows
+        if: matrix.plat == 'windows'
+        run: npx tauri build --bundles nsis || { echo "Trying the installer once more, in case a download failed"; sleep 60; npx tauri bundle --bundles nsis; }
+      - name: Build for Mac (Apple and Intel in one)
+        if: matrix.plat == 'macos'
+        run: npx tauri build --target universal-apple-darwin --bundles app,dmg || { echo "Trying the package once more"; sleep 60; npx tauri bundle --target universal-apple-darwin --bundles app,dmg; }
+      - name: Build for Linux
+        if: matrix.plat == 'linux'
+        env:
+          GGML_AVX: 'ON'
+          GGML_AVX2: 'ON'
+          GGML_FMA: 'ON'
+          GGML_F16C: 'ON'
+          GGML_BMI2: 'ON'
+          GGML_SSE42: 'ON'
+        run: npx tauri build --bundles deb,appimage || { echo "Trying the packages once more, in case a download failed"; sleep 60; npx tauri bundle --bundles deb,appimage; }
+
+      - name: The app starts and stays open (Windows)
+        if: matrix.plat == 'windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "src-tauri/target/release/Helium Workspace.exe" -PassThru
+          Start-Sleep -Seconds 20
+          $log = Join-Path $env:APPDATA "Helium Workspace/crash.log"
+          if (Test-Path $log) { Get-Content $log; throw "Helium Workspace wrote a crash log" }
+          if ($p.HasExited) { throw "Helium Workspace closed by itself (exit code $($p.ExitCode))" }
+          Stop-Process -Id $p.Id -Force
+      - name: The app starts and stays open (Mac)
+        if: matrix.plat == 'macos'
+        run: |
+          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/Helium Workspace.app"
+          codesign --verify --deep "$APP"
+          lipo -info "$APP/Contents/MacOS/Helium Workspace"
+          open "$APP"; sleep 20
+          pgrep -f "Helium Workspace.app/Contents/MacOS" || { echo "Helium Workspace closed by itself"; exit 1; }
+          pkill -f "Helium Workspace.app/Contents/MacOS" || true
+
+      - name: Collect the downloads
+        run: sh scripts/collect-release.sh ${{ matrix.plat }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: helium-${{ matrix.plat }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag' || (inputs.publish && inputs.systems == 'all')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write # to make the draft release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          (cd release && sha256sum * > SHA256SUMS.txt)
+          node scripts/release-notes.mjs "$VER" > notes.md
+          PRE=; case "$VER" in *-*) PRE=--prerelease;; esac
+          gh release create "v$VER" release/* --repo "$REPO" --target "$GITHUB_SHA" --draft $PRE --title "Helium Workspace $VER" --notes-file notes.md

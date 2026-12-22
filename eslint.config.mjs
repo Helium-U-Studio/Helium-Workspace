@@ -1,0 +1,21 @@
+import js from '@eslint/js';
+import globals from 'globals';
+
+export default [
+  { ignores: ['node_modules/**', 'src-tauri/**', 'web/src/**', 'web/vendor/**', 'web-dist/**', 'release/**'] }, // web/src parts are linted joined, as web/app.js
+  js.configs.recommended,
+  {
+    files: ['web/*.js', 'test/*.js'],
+    languageOptions: {
+      ecmaVersion: 2023,
+      sourceType: 'script',
+      globals: { ...globals.browser, module: 'readonly', require: 'readonly', CalendarRecurrence: 'readonly', CalendarICS: 'readonly', CozyMusic: 'readonly', Remind: 'readonly', Exporter: 'readonly', Calc: 'readonly', Srs: 'readonly', Refs: 'readonly', Fidget: 'readonly', Pet: 'readonly', G2048: 'readonly', Games: 'readonly', Games2: 'readonly', Games3: 'readonly', Chess: 'readonly', LabCalc: 'readonly', Habits: 'readonly', Sheet: 'readonly', SeqId: 'readonly', SeqFormats: 'readonly', SeqTraits: 'readonly', GeneTools: 'readonly', PlFind: 'readonly', NLEvent: 'readonly', Meeting: 'readonly', Review: 'readonly', Speak: 'readonly', Importers: 'readonly', Graph: 'readonly', Ambient: 'readonly', Lsp: 'readonly' },
+    },
+    rules: {
+      'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
+      'no-empty': ['error', { allowEmptyCatch: true }],
+    },
+  },
+  { files: ['test/*.test.js'], languageOptions: { sourceType: 'commonjs', globals: globals.node } },
+  { files: ['scripts/*.mjs', 'eslint.config.mjs'], languageOptions: { sourceType: 'module', globals: globals.node } },
+];

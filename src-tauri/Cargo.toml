@@ -1,0 +1,86 @@
+[package]
+name = "calendar"
+version = "3.1.0"
+edition = "2021"
+description = "Helium Workspace by Helium U Studios"
+authors = ["Helium U Studios"]
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# random token for the local connection to the separate YouTube player (already in the build through other crates)
+getrandom = "0.2.17"
+# Gmail alerts: TLS to imap.gmail.com, with the same settings and root certificates ureq already uses
+rustls = { version = "0.23.49", default-features = false, features = ["std", "tls12", "logging", "aws_lc_rs"] }
+webpki-roots = "1.0.12"
+tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset"] }
+png = "0.18"
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+ureq = { version = "3", features = ["json"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-flac", "symphonia-wav", "symphonia-vorbis", "symphonia-aac", "symphonia-isomp4"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+# Vault: Argon2id turns the vault password into a key (RustCrypto, pure Rust, no default features)
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+# Vault: AES-256-GCM and random numbers; already in the build for rustls, used here directly
+aws-lc-rs = "1.20.0"
+zeroize = "1.9.2"
+# Offline speech-to-text: whisper.cpp 1.8.3 (MIT) through its Rust binding (Unlicense); see
+# docs/SPEECH.md. Built from vendor/whisper-rs-sys (patched for MinGW, see its PATCHES.md).
+whisper-rs = "0.16.0"
+tauri-plugin-global-shortcut = "2"
+# Project git status (2.8b, decision 027): libgit2 built in, no network or credential features.
+# Helium only reads: never fetch, push or any remote call.
+git2 = { version = "=0.21.0", default-features = false, features = ["vendored-libgit2"] }
+# Standard PDF password protection (2.8c item 26): AES-256 (PDF 2.0) copies of Library PDFs.
+lopdf = { version = "=0.48.0", default-features = false }
+# already built for Tauri's URL handling; used to refuse PDF passwords that readers would normalise differently
+unicode-normalization = "=0.1.26"
+
+[features]
+# In-app test hooks (scripted runs, stubbed file pickers). Never enabled in release builds.
+e2e = []
+# 2.8 spike: proves the child-webview API Watch needs compiles (src/watch_spike.rs). Turns on
+# Tauri's `unstable` feature, which is not covered by semver. Never enabled in release builds.
+watch-spike = ["tauri/unstable", "dep:webview2-com"]
+# 2.8 Watch: tabs inside the main window (src/watch.rs). Needs Tauri's `unstable` feature (child
+# webviews), which is not covered by semver: tauri stays pinned exactly while this is on.
+watch = ["tauri/unstable", "dep:webview2-com"]
+default = ["watch"]
+
+# Argon2 runs ~50x slower unoptimised; the vault's 64 MiB setting would take seconds in debug runs
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[target.'cfg(windows)'.dependencies]
+# the same version Tauri's WebView2 bindings and cpal already build; used by reroute.rs (process loopback)
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_Security", "Foundation", "Security_Credentials", "Security_Cryptography", "Storage_Streams"] }
+# the #[implement] macro (the activation callback) names windows_core directly
+windows-core = "=0.62.2"
+# only for the watch-spike feature: the WebView2 interfaces behind a child webview (already in
+# the build through tauri, pinned to the version Cargo.lock holds)
+webview2-com = { version = "=0.39.1", optional = true }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_Security_Credentials", "Win32_System_Registry", "Win32_Security"] }
+
+# whisper-rs-sys with three MinGW build fixes (vendor/whisper-rs-sys/PATCHES.md)
+[patch.crates-io]
+whisper-rs-sys = { path = "vendor/whisper-rs-sys" }

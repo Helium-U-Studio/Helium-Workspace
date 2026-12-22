@@ -1,0 +1,60 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Helium Workspace",
+  "version": "3.1.0",
+  "identifier": "com.heliumustudios.calendar",
+  "build": {
+    "frontendDist": "../web-dist",
+    "beforeBuildCommand": "npm run build:web"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' heliumlive2d: http://heliumlive2d.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: heliumfile: http://heliumfile.localhost heliumlive2d: http://heliumlive2d.localhost; media-src 'self' blob: heliumfile: http://heliumfile.localhost; font-src 'self'; connect-src ipc: http://ipc.localhost heliumfile: http://heliumfile.localhost blob: heliumlive2d: http://heliumlive2d.localhost; frame-src heliumfile: http://heliumfile.localhost https://www.youtube-nocookie.com https://open.spotify.com",
+      "assetProtocol": {
+        "enable": true,
+        "scope": {
+          "allow": []
+        }
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "Helium U Studios",
+    "copyright": "© 2026 Helium U Studios",
+    "license": "MIT",
+    "category": "Productivity",
+    "shortDescription": "Calendar, tasks, boards, sticky notes and cozy music",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "displayLanguageSelector": false
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "signingIdentity": "-"
+    },
+    "resources": {
+      "../LICENSE": "LICENSE.txt",
+      "../docs/licences/THIRD-PARTY.txt": "THIRD-PARTY.txt",
+      "../starter-library/": "starter-library/",
+      "lsp/globalTypes.PluginSecurity.d.luau": "lsp/globalTypes.PluginSecurity.d.luau"
+    }
+  },
+  "mainBinaryName": "Helium Workspace"
+}

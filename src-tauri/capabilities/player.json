@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "player",
+  "description": "The separate YouTube player window: it only hears commands and passes YouTube's replies back",
+  "windows": ["player"],
+  "permissions": ["core:event:default"]
+}

@@ -1,0 +1,51 @@
+ID   iso1; ; ; DNA; ; UNC; 173 BP.
+XX
+AC   iso1;
+XX
+DE   isolate 1 16S
+XX
+OS   .
+OC   .
+XX
+FH   Key             Location/Qualifiers
+FH
+XX
+SQ   Sequence 173 BP; 39 A; 45 C; 51 G; 38 T; 0 other;
+     cgattcaaat gacggcagca ggccgggagt ccctgagagg cttgttccgg aaatgtgcca        60
+     tctgcgtgcg aacgcagcgt aagaggaggg ctagctgcgt cgagatcggg atctcaaaac       120
+     catcgaagtc tcctttactt ctctcaaggc cctgcgagat attatccggt gtc              173
+//
+ID   iso2; ; ; DNA; ; UNC; 173 BP.
+XX
+AC   iso2;
+XX
+DE   isolate 2 16S
+XX
+OS   .
+OC   .
+XX
+FH   Key             Location/Qualifiers
+FH
+XX
+SQ   Sequence 173 BP; 42 A; 40 C; 44 G; 47 T; 0 other;
+     ggttagcatc gacttttcac cagattcacc gttaaaatgc agaaggaatt cgtcttaaag        60
+     tttacgttac gcccgtggac agaattactg gccaagtgtt tcgggctacc ggcgaatcgg       120
+     gcgaaagacc taactcgtct cggcgtttgg ttagctgtta catggagtct acc              173
+//
+ID   iso3; ; ; DNA; ; UNC; 173 BP.
+XX
+AC   iso3;
+XX
+DE   isolate 3 16S
+XX
+OS   .
+OC   .
+XX
+FH   Key             Location/Qualifiers
+FH
+XX
+SQ   Sequence 173 BP; 48 A; 49 C; 46 G; 30 T; 0 other;
+     agcactgacc acagaagagc ctcagactcc gtatccgtgt gctatagagc acaaccatct        60
+     tgccatggta cggtgacgaa gtgacatcac agcgaaacga aatccgcggt tacttaggct       120
+     gccattggtt gcggaatggc gacacgctag atccacaagg cacaccgagg gcc              173
+//

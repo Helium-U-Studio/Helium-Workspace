@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8" />
+  <title>Helium Workspace</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="titlebar">
+    <div class="brand">
+      <img class="brand-logo" src="assets/logo.png" alt="" />
+      <div class="views mode" id="mode">
+        <button data-mode="desktop" title="Desktop: your main page, with your programs, today and web search">Desktop</button>
+        <button data-mode="calendar" title="Calendar (B to switch)">Calendar</button>
+        <button data-mode="boards" title="Projects: boards, documentation, backlog and roadmap (B to switch)">Projects</button>
+        <button data-mode="notes" title="Sticky notes">Notes</button>
+        <button data-mode="library" title="Library and Life Notes (L)">Library</button>
+        <button data-mode="lab" title="Lab: Sequence ID, sequences, colonies, timers, dilutions, notebook, ID key">Lab</button>
+        <button data-mode="watch" title="Watch: sites you add yourself, inside Helium (needs internet)">Watch</button>
+        <button data-mode="settings" class="gear" title="Settings (Ctrl+,)" aria-label="Settings"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.5 7.5 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg></button>
+      </div>
+    </div>
+    <div class="nav" id="cal-nav">
+      <button class="btn ghost" id="btn-today" title="Today (T)">Today</button>
+      <button class="icon-btn" id="btn-prev" title="Previous (←)" aria-label="Previous">&#x2039;</button>
+      <button class="icon-btn" id="btn-next" title="Next (→)" aria-label="Next">&#x203A;</button>
+      <h1 id="title"></h1>
+    </div>
+    <div class="nav" id="board-nav" hidden>
+      <h1 id="board-title"></h1>
+      <button class="btn primary" id="btn-new-card" title="Add a card to this board (N)">+ Card</button>
+      <input id="board-filter" class="board-filter" placeholder="Filter cards…" />
+      <select id="board-sort" class="board-sort" title="Order cards by">
+        <option value="manual">My order</option>
+        <option value="priority">Priority</option>
+        <option value="due">Due date</option>
+      </select>
+      <label class="check"><input type="checkbox" id="board-hide-done" /> Hide done</label>
+      <span class="board-progress" id="board-progress" hidden><span class="track"><i id="board-progress-bar"></i></span><b id="board-progress-text"></b></span>
+    </div>
+    <div class="nav" id="notes-nav" hidden>
+      <button class="btn primary" id="btn-new-note" title="New sticky note">+ Note</button>
+      <button class="btn" id="btn-add-media" title="Put pictures, videos or sound (MP3 and more) on the space, or drop them in from your folders">+ Media</button>
+      <button class="btn" id="btn-voice" title="Record a voice note onto the space (needs a microphone; stays on this computer)">● Voice</button>
+      <button class="btn" id="btn-add-yt" title="Put a YouTube video on the space (or paste a YouTube link with Ctrl + V)">+ YouTube</button>
+      <div class="zoom-ctl" title="Ctrl + wheel also zooms">
+        <button class="icon-btn" id="notes-zoom-out" aria-label="Zoom out">&minus;</button>
+        <button class="zoom-val" id="notes-zoom" title="Back to 100%">100%</button>
+        <button class="icon-btn" id="notes-zoom-in" aria-label="Zoom in">+</button>
+        <button class="btn ghost" id="notes-fit" title="Show everything">Fit</button>
+      </div>
+      <span class="hint" id="notes-hint">Drag to select · Space+drag or wheel to move · right-click for more</span>
+      <span class="sel-count" id="notes-sel" hidden></span>
+    </div>
+    <div class="nav" id="library-nav" hidden>
+      <div class="views" id="lib-tabs"><button data-lib-tab="shelves">Library</button><button data-lib-tab="life">Life Notes</button><button data-lib-tab="graph" title="Documents and the items they link to, as a graph">Graph</button><button data-lib-tab="cards">Flashcards</button><button data-lib-tab="sheets">Sheets</button><button data-lib-tab="code" title="Write and save code files, in the editor VS Code uses">Code</button><button data-lib-tab="vault" title="Files encrypted on this computer, opened with a password">Vault</button><button data-lib-tab="online" title="Search and download papers and books (needs internet)">Online</button><button data-lib-tab="browser" title="Websites in their own tabs inside Helium, with their own sign-ins (needs internet)">Browser</button></div>
+      <span class="hint">Kept on this computer · works offline · right-click for more</span>
+    </div>
+    <div class="nav" id="lab-nav" hidden>
+      <div class="views" id="lab-sections" role="tablist" aria-label="Lab sections"></div>
+      <span class="hint">On this computer · Sequence ID searches need internet</span>
+    </div>
+    <div class="nav" id="watch-nav" hidden>
+      <div class="views watch-row" id="watch-groups" role="tablist" aria-label="Watch collections"></div>
+      <span class="hint">Needs internet · T for Stage, Esc to leave</span>
+    </div>
+    <div class="nav" id="settings-nav" hidden><h1>Settings</h1></div>
+    <button class="music-btn" id="btn-search" title="Search everything (Ctrl+K)" aria-label="Search everything"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <button class="music-btn pv-btn" id="btn-private" aria-pressed="false" aria-label="Private: streaming safe"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a12 12 0 0 1-3.2 4.3M6.6 6.6C4.4 8 2.9 10.1 2 12c1 2.5 5 7 10 7 1.7 0 3.3-.5 4.6-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg><span id="pv-label"></span></button>
+    <button class="music-btn" id="btn-music" title="Cozy music (P)" aria-label="Cozy music"><span class="eq"><i></i><i></i><i></i></span><svg class="mb-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 18.5a2.5 2.5 0 1 1-2-2.45V5.8l12-2.3v12a2.5 2.5 0 1 1-2-2.45V7.9l-8 1.55z"/></svg></button>
+    <div class="clock" id="clock" role="button" tabindex="0" title="Alarms (A)"><b id="clock-time"></b><span id="clock-date"></span><span class="clock-alarm" id="clock-alarm" hidden><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg><span id="clock-alarm-time"></span></span></div>
+    <button class="widgets-btn" id="btn-widgets" title="Widgets (W)" aria-label="Widgets"></button>
+    <div class="views" id="views" role="tablist">
+      <button data-view="day" title="Day (D)">Day</button>
+      <button data-view="week" title="Week (W)">Week</button>
+      <button data-view="month" title="Month (M)">Month</button>
+      <button data-view="year" title="Year (Y)">Year</button>
+    </div>
+    <div class="win-controls" id="win-controls" hidden>
+      <button id="win-min" title="Minimise" aria-label="Minimise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+      <button id="win-max" title="Maximise" aria-label="Maximise"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11"/></svg></button>
+      <button id="win-close" class="close" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    </div>
+  </header>
+
+  <aside class="sidebar">
+    <div id="side-cal">
+      <div class="new-row">
+        <button class="btn primary new-btn" id="btn-new" title="New event (N)"><span>+</span> Event</button>
+        <button class="btn new-btn" id="btn-new-task" title="New task (K)"><span>+</span> Task</button>
+      </div>
+      <div class="nl-add">
+        <input id="nl-input" class="plain-input" type="text" placeholder="Add an event: lunch friday 1pm" aria-label="Add an event in words, for example lunch with Sam friday 1pm" aria-describedby="nl-preview" autocomplete="off" spellcheck="false" />
+        <div id="nl-preview" class="nl-preview" aria-live="polite" hidden></div>
+      </div>
+      <section class="mini" id="mini"></section>
+      <section class="upcoming">
+        <div class="tabs">
+          <button data-tab="upcoming">Agenda</button>
+          <button data-tab="tasks">Tasks<span class="badge" id="task-badge" hidden></span></button>
+          <button data-tab="cats">Categories</button>
+        </div>
+        <ul id="upcoming"></ul>
+        <div id="tasks" hidden></div>
+        <div id="cats" hidden></div>
+      </section>
+    </div>
+    <div id="side-desk" hidden></div>
+    <div id="side-library" hidden></div>
+    <div id="side-lab" hidden></div>
+    <div id="side-watch" hidden></div>
+    <div id="side-boards" hidden>
+      <div id="ws-tree"></div>
+      <button class="add-task" id="btn-new-ws">+ New project</button>
+    </div>
+    <footer class="side-foot">
+      <button class="mcp-btn mcp-off" id="btn-mcp" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mcp-pop" title="Assistants (MCP): connect Claude to Helium. Off.">
+        <span class="mcp-dot" aria-hidden="true"></span><span class="mcp-word">MCP</span><span class="mcp-state">Off</span>
+      </button>
+      <div class="foot-links">
+        <button class="link" id="btn-test">Test notification</button>
+        <button class="link" id="btn-data">Data folder</button>
+        <button class="link" id="btn-import" title="Add a calendar file (.ics) or a Helium share file a friend sent you">Import</button>
+      </div>
+      <span class="hint">Ctrl+K search · N event · K task</span>
+    </footer>
+  </aside>
+
+  <main id="view"></main>
+
+  <!-- Event / task / card editor -->
+  <div class="overlay" id="overlay" hidden>
+    <form class="modal" id="form" autocomplete="off">
+      <div class="modal-head">
+        <input id="f-title" class="title-input" placeholder="Add title" maxlength="200" />
+        <button type="button" class="icon-btn" id="f-close" aria-label="Close">&#x2715;</button>
+      </div>
+      <div class="type-toggle" id="f-type">
+        <button type="button" data-type="event">Event</button>
+        <button type="button" data-type="task">Task</button>
+      </div>
+      <p class="series-note" id="f-series-note" hidden>Repeats — changes apply to every occurrence.</p>
+
+      <div class="row" id="f-flags-row">
+        <label class="check" id="f-nodate-wrap"><input type="checkbox" id="f-nodate" /> No due date</label>
+        <label class="check" id="f-allday-wrap"><input type="checkbox" id="f-allday" /> <span id="f-allday-label">All day</span></label>
+      </div>
+      <div class="row when" id="f-when-row">
+        <div class="field"><label for="f-sdate" id="f-start-label">Starts</label>
+          <div class="pair"><input type="date" id="f-sdate" required /><input type="time" id="f-stime" step="300" /></div></div>
+        <div class="field" id="f-end-field"><label for="f-edate">Ends</label>
+          <div class="pair"><input type="date" id="f-edate" required /><input type="time" id="f-etime" step="300" /></div></div>
+      </div>
+
+      <div class="row" id="f-tz-row">
+        <div class="field"><label for="f-tz">Time zone</label>
+          <select id="f-tz"></select>
+          <span class="set-hint" id="f-tz-hint" aria-live="polite"></span></div>
+      </div>
+
+      <div class="row" id="f-repeat-row">
+        <div class="field"><label for="f-freq">Repeat</label>
+          <select id="f-freq">
+            <option value="none">Does not repeat</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+            <option value="yearly">Yearly</option>
+          </select></div>
+        <div class="field small" id="f-interval-wrap"><label for="f-interval">Every</label>
+          <div class="pair"><input type="number" id="f-interval" min="1" max="99" value="1" /><span id="f-interval-unit">day</span></div></div>
+      </div>
+      <div class="row" id="f-days-wrap">
+        <div class="field"><label>On</label><div class="days" id="f-days"></div></div>
+      </div>
+      <div class="row" id="f-until-wrap">
+        <div class="field"><label for="f-until-mode">Ends</label>
+          <div class="pair">
+            <select id="f-until-mode"><option value="never">Never</option><option value="on">On date</option></select>
+            <input type="date" id="f-until" />
+          </div></div>
+      </div>
+
+      <div class="row">
+        <div class="field" id="f-reminder-field"><label for="f-reminder">Reminder</label>
+          <select id="f-reminder">
+            <option value="">None</option>
+            <option value="0">At the time</option>
+            <option value="5">5 minutes before</option>
+            <option value="10">10 minutes before</option>
+            <option value="15">15 minutes before</option>
+            <option value="30">30 minutes before</option>
+            <option value="60">1 hour before</option>
+            <option value="120">2 hours before</option>
+            <option value="1440">1 day before</option>
+            <option value="10080">1 week before</option>
+          </select></div>
+        <div class="field"><label for="f-category">Category</label><select id="f-category"></select></div>
+      </div>
+      <div class="field"><label>Colour</label><div class="swatches" id="f-colors"></div></div>
+      <div class="row">
+        <div class="field small" id="f-priority-field"><label for="f-priority">Priority</label>
+          <select id="f-priority">
+            <option value="0">None</option><option value="1">Low</option><option value="2">Medium</option>
+            <option value="3">High</option><option value="4">Urgent</option>
+          </select></div>
+        <div class="field small" id="f-project-field"><label for="f-project">VS Code project</label>
+          <select id="f-project"></select></div>
+        <div class="field small" id="f-sensitive-field"><label class="pv-check" for="f-sensitive"><input type="checkbox" id="f-sensitive"> Sensitive</label>
+          <span class="set-hint">Covered while Private is on</span>
+          <label class="pv-check" for="f-streamhide" title="Not drawn at all while Private is on: no row, no bar, not in search or counts"><input type="checkbox" id="f-streamhide"> Hide while streaming</label></div>
+        <div class="field" id="f-board-field"><label for="f-board">Board · list</label>
+          <div class="pair"><select id="f-board"></select><select id="f-list"></select></div></div>
+        <div class="field small" id="f-milestone-field"><label for="f-milestone">Milestone</label>
+          <select id="f-milestone"></select></div>
+      </div>
+      <div class="field" id="f-pages-field" hidden><label>In the documentation</label><div class="f-pages" id="f-pages"></div></div>
+
+      <div class="field" id="f-attach-field"><label for="f-attach-add">Pictures and videos</label>
+        <div class="att-grid" id="f-attach"></div>
+        <button type="button" class="btn ghost" id="f-attach-add" title="Or drop files here">+ Add picture, video or sound</button></div>
+      <div class="field" id="f-check-field"><label for="f-check-add">Checklist</label>
+        <div id="f-checklist"></div>
+        <input id="f-check-add" class="plain-input" placeholder="Add an item and press Enter" maxlength="200" /></div>
+
+      <div class="field"><label>Description</label>
+        <div class="rt-bar" id="f-rt-bar">
+          <button type="button" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+          <button type="button" data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+          <button type="button" data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+          <button type="button" data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button>
+          <span class="sep"></span>
+          <button type="button" data-cmd="h3" title="Heading">H</button>
+          <button type="button" data-cmd="insertUnorderedList" title="Bullet list">•&#8201;List</button>
+          <button type="button" data-cmd="insertOrderedList" title="Numbered list">1.&#8201;List</button>
+          <span class="sep"></span>
+          <button type="button" data-cmd="image" title="Add an image (or paste / drop one in)">Image</button>
+          <button type="button" data-cmd="removeFormat" title="Clear formatting">Clear</button>
+        </div>
+        <div class="rt" id="f-desc" contenteditable="true" data-placeholder="Add a description…"></div>
+        <input type="file" id="f-img-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden /></div>
+
+      <p class="error" id="f-error" hidden></p>
+
+      <div class="modal-foot">
+        <div class="del-group" id="f-del-group">
+          <button type="button" class="btn danger" id="f-delete">Delete</button>
+          <button type="button" class="btn danger ghost" id="f-delete-one" hidden>Delete this one</button>
+          <button type="button" class="btn danger" id="f-delete-all" hidden>Delete all</button>
+        </div>
+        <div class="spacer"></div>
+        <button type="button" class="btn ghost" id="f-tpl" title="Fill this in from a template, or save it as one">Templates</button>
+        <button type="button" class="btn ghost" id="f-dup" hidden title="Make a copy">Duplicate</button>
+        <button type="button" class="btn ghost" id="f-share" hidden>Share</button>
+        <button type="button" class="btn" id="f-done" hidden>Mark complete</button>
+        <button type="button" class="btn ghost" id="f-cancel">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Small name dialog: categories, workspaces, boards, lists -->
+  <div class="overlay" id="name-overlay" hidden>
+    <form class="modal small" id="name-form" autocomplete="off">
+      <div class="modal-head">
+        <h2 id="name-heading"></h2>
+        <button type="button" class="icon-btn" id="name-close" aria-label="Close">&#x2715;</button>
+      </div>
+      <input id="name-input" class="plain-input" maxlength="60" placeholder="Name" required />
+      <div class="swatches" id="name-colors"></div>
+      <label class="name-limit" id="name-limit-wrap" hidden>Card limit <input type="number" id="name-limit" class="plain-input" min="0" max="999" placeholder="None" /><span class="set-hint">The count turns red when the list has more cards than this</span></label>
+      <div class="modal-foot">
+        <button type="button" class="btn danger" id="name-delete">Delete</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn ghost" id="name-cancel">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Share -->
+  <div class="overlay" id="share-overlay" hidden>
+    <div class="modal share">
+      <div class="modal-head">
+        <h2>Share</h2>
+        <button type="button" class="icon-btn" id="share-close" aria-label="Close">&#x2715;</button>
+      </div>
+      <canvas id="share-canvas" width="1200" height="630"></canvas>
+      <p class="series-note">Paste the image or text into iMessage, Discord or any chat. Send the .ics file and your friend can add it to their own calendar.</p>
+      <div class="share-actions">
+        <button type="button" class="btn primary" data-share="img">Copy image</button>
+        <button type="button" class="btn" data-share="text">Copy text</button>
+        <button type="button" class="btn" data-share="ics">Save .ics file</button>
+        <button type="button" class="btn ghost" data-share="png">Save image</button>
+        <button type="button" class="btn ghost" data-share="helium" title="A file a friend opens in Helium, with or without a password">Helium file…</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="news-overlay" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="news-title">
+      <div class="modal-head">
+        <h2 id="news-title">Updates</h2>
+        <div class="fg-tabs" role="tablist"><button type="button" class="fg-tab" id="news-tab-changes" role="tab">What’s new</button><button type="button" class="fg-tab" id="news-tab-coming" role="tab">Coming next</button></div>
+        <button type="button" class="icon-btn" id="news-close" aria-label="Close">&#x2715;</button>
+      </div>
+      <div class="news-body" id="news-body" tabindex="0"></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="qc-overlay" hidden>
+    <form class="modal small qc-box" id="qc-form" role="dialog" aria-modal="true" aria-labelledby="qc-title">
+      <h2 id="qc-title">Quick capture</h2>
+      <input class="plain-input" id="qc-input" maxlength="300" autocomplete="off" placeholder="A task, or “tomorrow 9am call the lab”" aria-describedby="qc-hint" />
+      <div class="set-hint" id="qc-hint" aria-live="polite"></div>
+      <div class="modal-foot"><button type="button" class="btn ghost" id="qc-cancel">Cancel</button><button type="submit" class="btn primary">Save</button></div>
+    </form>
+  </div>
+
+  <div class="overlay" id="confirm-overlay" hidden>
+    <div class="modal small">
+      <p id="confirm-text" class="confirm-text"></p>
+      <div class="modal-foot">
+        <div class="spacer"></div>
+        <button type="button" class="btn ghost" id="confirm-no">Cancel</button>
+        <button type="button" class="btn danger" id="confirm-yes">Delete</button>
+      </div>
+    </div>
+  </div>
+  <div class="overlay" id="restore-overlay" hidden>
+    <div class="modal" role="dialog" aria-labelledby="restore-title">
+      <div class="modal-head">
+        <h2 id="restore-title">Restore from a backup</h2>
+        <button type="button" class="icon-btn" id="restore-close" aria-label="Close">&#x2715;</button>
+      </div>
+      <p class="series-note">Restoring replaces your events, tasks, boards, notes and settings with the backup. What you have now is saved as a backup first, so you can come back. Library files are not changed.</p>
+      <div class="rs-list" id="restore-list"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn ghost" id="restore-file">From a file…</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn" id="restore-now">Back up now</button>
+      </div>
+    </div>
+  </div>
+  <div class="palette" id="palette" hidden>
+    <div class="pal-box" role="dialog" aria-label="Search everything">
+      <input id="pal-input" class="pal-input" type="text" placeholder="Search everything · ? searches the web · &gt; for actions" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" />
+      <div class="pal-list" id="pal-list" role="listbox" aria-label="Results"></div>
+      <div class="pal-foot"><span id="pal-note" aria-live="polite"></span><span class="pal-keys"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> open · <kbd>Esc</kbd> close</span></div>
+    </div>
+  </div>
+  <aside class="widgets" id="widgets" hidden aria-label="Widgets">
+    <div class="widgets-head"><h2>Widgets</h2><button class="icon-btn" id="widgets-close" aria-label="Close">&#x2715;</button></div>
+    <div class="widgets-body" id="widgets-body"></div>
+  </aside>
+  <div class="online-dock" id="online-dock" hidden>
+    <div class="od-head">
+      <span class="od-live">Online</span><span class="od-name" id="od-name"></span>
+      <button class="btn ghost wg-mini" id="od-app" hidden title="Play it in the Spotify app instead">Open in Spotify</button>
+      <button class="icon-btn" id="od-hide" title="Hide the player completely (it keeps playing). Bring it back from the Music button" aria-label="Hide the player">&#x25BE;</button>
+      <button class="icon-btn" id="od-stage" title="Stage: the video fills the window (Esc to leave)" aria-label="Stage mode">&#x26F6;</button>
+      <button class="icon-btn" id="od-min" title="Make smaller / bigger">&#x2212;</button>
+      <button class="icon-btn" id="od-close" title="Stop and close">&#x2715;</button>
+    </div>
+    <div class="od-frame" id="od-frame"></div>
+    <div class="set-hint od-spot" id="od-spot" hidden>Spotify only lets other apps press play and pause. Pick songs, skip, shuffle and repeat inside the Spotify player above, or use Open in Spotify.</div>
+    <div class="od-list" id="od-list" hidden></div>
+  </div>
+  <div class="voice-pill" id="cap-pill" hidden role="status" aria-live="polite"><span class="voice-dot" aria-hidden="true"></span><span>Recording the screen</span><span class="set-hint" id="cap-sound"></span><b id="cap-time">00:00</b><button type="button" class="btn primary" id="cap-stop">Stop and save</button></div>
+  <div class="voice-pill" id="voice-pill" hidden role="status" aria-live="polite"><span class="voice-dot" aria-hidden="true"></span><span>Recording</span><span class="voice-level" id="voice-level" title="Microphone level" aria-hidden="true"></span><b id="voice-time">00:00</b><button type="button" class="btn primary" id="voice-stop">Stop and save</button><button type="button" class="btn ghost" id="voice-cancel">Discard</button></div>
+  <div class="ctx-menu" id="ctx-menu" hidden role="menu"></div>
+  <div class="toast" id="toast" hidden></div>
+  <div class="alerts" id="alerts" aria-live="polite"></div>
+  <div class="music-pop" id="music-pop" hidden></div>
+  <div class="music-pop alarm-pop" id="alarm-pop" hidden></div>
+  <div class="music-pop mcp-pop" id="mcp-pop" role="dialog" aria-label="Assistants (MCP)" hidden></div>
+  <div class="music-pop calc-pop" id="calc-pop" hidden role="dialog" aria-label="Calculator"></div>
+  <div class="alarm-ring" id="alarm-ring" hidden>
+    <div class="ar-box" role="alertdialog" aria-labelledby="ar-time">
+      <div class="ar-bell"><svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg></div>
+      <div class="ar-time" id="ar-time"></div>
+      <div class="ar-label" id="ar-label"></div>
+      <div class="ar-actions">
+        <button class="btn big" id="ar-snooze">Snooze</button>
+        <button class="btn primary big" id="ar-dismiss">Dismiss</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="recurrence.js"></script>
+  <script src="ics.js"></script>
+  <script src="remind.js"></script>
+  <script src="export.js"></script>
+  <script src="calc.js"></script>
+  <script src="srs.js"></script>
+  <script src="refs.js"></script>
+  <script src="whatsnew.js"></script>
+  <script src="fidget.js"></script>
+  <script src="pet.js"></script>
+  <script src="g2048.js"></script>
+  <script src="games.js"></script>
+  <script src="games2.js"></script>
+  <script src="games3.js"></script>
+  <script src="chess.js"></script>
+  <script src="sheet.js"></script>
+  <script src="traits.js"></script>
+  <script src="seqformats.js"></script>
+  <script src="genetools.js"></script>
+  <script src="seqid.js"></script>
+  <script src="lab.js"></script>
+  <script src="habits.js"></script>
+  <script src="plfind.js"></script>
+  <script src="nlevent.js"></script>
+  <script src="meeting.js"></script>
+  <script src="review.js"></script>
+  <script src="speak.js"></script>
+  <script src="importers.js"></script>
+  <script src="graph.js"></script>
+  <script src="ambient.js"></script>
+  <script src="lsp.js"></script>
+  <script src="pages.js"></script>
+  <script src="bridge.js"></script>
+  <script src="app.js"></script>
+  <div id="pv-veil" hidden aria-hidden="true"></div>
+</body>
+</html>

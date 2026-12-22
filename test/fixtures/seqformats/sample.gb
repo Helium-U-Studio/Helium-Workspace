@@ -1,0 +1,42 @@
+LOCUS       iso1                     173 bp    DNA              UNK 01-JAN-1980
+DEFINITION  isolate 1 16S.
+ACCESSION   iso1
+VERSION     iso1
+KEYWORDS    .
+SOURCE      .
+  ORGANISM  .
+            .
+FEATURES             Location/Qualifiers
+ORIGIN
+        1 cgattcaaat gacggcagca ggccgggagt ccctgagagg cttgttccgg aaatgtgcca
+       61 tctgcgtgcg aacgcagcgt aagaggaggg ctagctgcgt cgagatcggg atctcaaaac
+      121 catcgaagtc tcctttactt ctctcaaggc cctgcgagat attatccggt gtc
+//
+LOCUS       iso2                     173 bp    DNA              UNK 01-JAN-1980
+DEFINITION  isolate 2 16S.
+ACCESSION   iso2
+VERSION     iso2
+KEYWORDS    .
+SOURCE      .
+  ORGANISM  .
+            .
+FEATURES             Location/Qualifiers
+ORIGIN
+        1 ggttagcatc gacttttcac cagattcacc gttaaaatgc agaaggaatt cgtcttaaag
+       61 tttacgttac gcccgtggac agaattactg gccaagtgtt tcgggctacc ggcgaatcgg
+      121 gcgaaagacc taactcgtct cggcgtttgg ttagctgtta catggagtct acc
+//
+LOCUS       iso3                     173 bp    DNA              UNK 01-JAN-1980
+DEFINITION  isolate 3 16S.
+ACCESSION   iso3
+VERSION     iso3
+KEYWORDS    .
+SOURCE      .
+  ORGANISM  .
+            .
+FEATURES             Location/Qualifiers
+ORIGIN
+        1 agcactgacc acagaagagc ctcagactcc gtatccgtgt gctatagagc acaaccatct
+       61 tgccatggta cggtgacgaa gtgacatcac agcgaaacga aatccgcggt tacttaggct
+      121 gccattggtt gcggaatggc gacacgctag atccacaagg cacaccgagg gcc
+//

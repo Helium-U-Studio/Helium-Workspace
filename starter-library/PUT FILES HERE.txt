@@ -1,0 +1,3 @@
+Anything in this folder ships with Helium Workspace and is added to everyone's Library the first
+time they open it (each file once). Only include things you are allowed to share: public-domain
+or openly licensed works, or your own writing.

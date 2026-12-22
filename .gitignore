@@ -1,0 +1,12 @@
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+*.pfx
+dist/
+/web-dist/
+/release/
+src-tauri/lsp/windows/
+src-tauri/lsp/macos/
+src-tauri/lsp/linux/
+mcp-helper/target/
+src-tauri/mcp/

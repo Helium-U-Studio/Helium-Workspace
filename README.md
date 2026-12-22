@@ -1,0 +1,48 @@
+# Helium Workspace
+
+A desktop workspace by **Helium U Studios**: calendar, tasks, projects with boards and documentation, notes, a library, music and a small lab. It works offline and keeps everything on your computer. No account, no tracking.
+
+## Download
+
+Go to **[Releases](../../releases/latest)** and pick the file for your computer.
+
+| Your computer | File |
+|---|---|
+| Windows 10 or 11 | the one ending in `-Windows.zip`: open it, then run the setup inside |
+| Mac, macOS 10.15 or later (Apple or Intel) | the one ending in `-Mac.dmg`: open it and drag Helium Workspace to Applications |
+| Linux, most systems | the one ending in `-Linux.AppImage` |
+| Ubuntu 22.04 or later, Debian 12 or later | the one ending in `-Linux.deb` |
+
+## Opening it the first time
+
+Your computer warns you, because this small studio does not pay for a certificate. Only download Helium from this page.
+
+**Windows.** "Windows protected your PC" appears. Press **More info**, then **Run anyway**.
+
+**Mac.** The first time you open it, macOS refuses. Then:
+1. Open **System Settings › Privacy & Security** and scroll down.
+2. Next to the message about Helium Workspace, press **Open Anyway** and enter your password.
+
+If it says the app is damaged, open Terminal and run `xattr -cr "/Applications/Helium Workspace.app"`, then open it again.
+
+**Linux AppImage.** Allow it to run, then open it: `chmod +x Helium-Workspace-*.AppImage`. If it asks for FUSE, install `libfuse2`.
+
+**Linux .deb.** `sudo apt install ./Helium-Workspace-*-Linux.deb`
+
+## Good to know
+
+- Your data stays in a folder on your computer. In the app, **Data folder** (bottom left) opens it. Settings › Backup makes copies.
+- Helium does not check for updates by itself. Come back here for a new version and install it over the old one; your data stays.
+- Some features are Windows only: Gmail alerts, Windows Hello, and playing YouTube through Helium's own sound.
+- On Linux, the Desktop cannot start your other programs yet.
+- To check a download, compare it with `SHA256SUMS.txt` in the same release.
+
+## Problems and ideas
+
+Open an [issue](../../issues). Say which system you use and which version (the name of the file you downloaded has it).
+
+## The source
+
+It is all here. How to build it, what each part does and how it is tested: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How to use the app: [the user guide](docs/USER-GUIDE.md). What changed: [CHANGELOG.md](CHANGELOG.md).
+
+© 2026 Helium U Studios. Free under the [MIT licence](LICENSE). The open-source parts it is built from keep their own licences: [docs/licences/THIRD-PARTY.txt](docs/licences/THIRD-PARTY.txt).

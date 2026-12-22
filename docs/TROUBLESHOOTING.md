@@ -1,0 +1,175 @@
+# Troubleshooting and known issues
+
+| Problem | Cause | Fix |
+|---|---|---|
+| "Windows protected your PC" | The app is signed with the studio's own certificate, which Windows does not know | More info → Run anyway |
+| macOS says the app is damaged | Ad-hoc signed, not notarised | `xattr -cr "/Applications/Helium Workspace.app"` |
+| Nothing opens on Windows | WebView2 missing | Install "WebView2 Runtime" from Microsoft, or use the installer, which fetches it |
+| It shows a message at start and closes | Start-up failure | Send `crash.log` from the data folder |
+| Window freezes or pauses, also after sitting idle | Not known yet (3.0 test 1 records it) | Send `hang.log` from the data folder: it notes both a frozen window (with what the program was in) and a paused page (with the slow jobs just before) |
+| "Saved by a newer version" | Data file is from a later release | Update the app; nothing is overwritten meanwhile |
+| "Your data file was damaged" | Interrupted write or disk fault | The backup was opened; the damaged file is kept as `calendar-data.corrupt-*.json` |
+| Reminders did not fire | App was quit, or the PC asleep | Keep it in the tray; turn on Start with Windows. A reminder missed this way shows as "Missed reminder" at the next start |
+| Search says "Indexing…" | The index is being built (first start after an update, or after it was deleted) | Wait a few seconds; titles are matched meanwhile |
+| Search says "Full search is unavailable" | `index.sqlite` could not be created or read (disk full, folder not writable) | Free space or fix permissions, then restart. Close the app and delete `index.sqlite*` to force a rebuild; no data is in it |
+| A file's text is not found by search | Only the first 2 MB of a file's text is indexed; PDFs, pictures, sound and video have no text | Search by title or tag |
+| Restore says "not a Helium Workspace backup" | The file is not JSON, or not one of this app's data files | Pick a `helium-…json` or `calendar-data…json` file |
+| Restore says "saved by a newer version" | The backup is from a later release | Update the app first |
+| Online library: "no internet connection" | Offline, or a firewall blocks the app | Followed topics still show their last copy; downloaded items are in the Library |
+| Online library: "is busy and asked us to slow down" | The service limits how often it is asked | Wait a minute. arXiv searches are spaced 3 seconds apart on purpose |
+| "The site did not send the file itself" | The link led to a login, cookie or error page instead of the file | Use Open page and download in the browser, then + Add files |
+| A Free download result has no Download button | It is already in your Library (the button says Open) | Open it |
+| "Could not open the terminal" | PowerShell is missing or blocked by policy | Open it from the Start menu |
+| "Could not use the microphone" | No microphone, or it is blocked | Windows Settings → Privacy & security → Microphone: allow desktop apps. Check the microphone is the default input |
+| "This computer's web view can't record sound" | The system web view has no recorder (seen on Linux) | Record with another program and add the file with + Media |
+| A voice note will not play elsewhere | It is WebM/Opus sound (`.weba`) | Open it with a browser or VLC |
+| "This space holds 4000 strokes at most" | The drawing limit was reached | Erase some drawing, or Clear |
+| The Widgets panel does not scroll while the pointer is on the weather hours | By design: the wheel there only moves the hours | Move the pointer off the hours row |
+| A reminder typed as `at 5` came out as 17:00 | Bare hours 1 to 7 are read as the afternoon | Type `5am`, or check the preview line before pressing Enter |
+| Spotify plays 30 seconds | Not signed in inside its player | Sign in there, or use Open in Spotify |
+
+## Known limitations
+- News: "did not give a news feed the app can read" means the address is a web page, not a feed. Look for an RSS link on the site. The four starting feeds have not been fetched from the build machine.
+- "Snip the screen" does nothing: the button hands Windows the address `ms-screenclip://capture/image?rectangle`. It needs the Snipping Tool that comes with Windows 11 (or Snip & Sketch on Windows 10). Win + Shift + S does the same job. Not tried on Windows from the build machine.
+- "YouTube handed over the same 200 songs again": YouTube did not move on to later songs for that playlist, so only its first 200 can be played from here. This paging relies on YouTube's `index` setting for embedded players and has not been tried against live YouTube from the build machine.
+- Spotify playlists: next, previous, shuffle, repeat and picking a song happen inside the Spotify player. The app cannot drive them; Spotify's embedded player has no such controls for the host page.
+- YouTube playlist panel says "Waiting for YouTube": the player has not reported its list. Check the internet connection; a private playlist or one whose owner disabled embedding will not load.
+- Quick capture hotkey "Not working: Another program is already using Ctrl + Alt + H": close that program, then switch the setting off and on.
+- Time zones: events imported from `.ics` are stored as local times, without a zone. Search results and the Markdown export show a zoned event's own clock time.
+- Notes on a Library item are not yet found by Ctrl+K search.
+- Online library: three sources so far (Europe PMC, arXiv, Project Gutenberg). The access label is taken from what each service reports and can be wrong for a particular paper. Result fields were written from the services' documentation and tested against a stand-in server, not the live services.
+- Hot topics show the newest matches for your words, not a measure of popularity.
+- The PowerShell buttons have not been run on Windows.
+- Flashcards are plain text (no pictures or formatting), and a deck lists its first 500 cards; all of them are studied.
+- The focus timer counts a whole session or nothing: a session ended with Skip or Reset is not logged. If the app is quit mid-session, the session finishes (and is counted) the next time the app starts after its end time.
+- Voice notes are sound only; there is no speech-to-text yet. Recording was tested with a stand-in recorder, not a real microphone.
+- Written documents keep their pictures inside the data file; a document stops taking pictures at about 4 MB.
+- A shelf can be in one bookcase only, and bookcases cannot be nested.
+- Drawing: strokes cannot be selected, moved or recoloured after they are made; the eraser removes whole strokes. A space holds 4,000 strokes.
+- Handwriting and Casual fonts depend on what the computer has installed; if a font is missing the text falls back to the default font.
+- Attached videos play only in formats the system web view can decode (MP4/H.264 and WebM on Windows).
+- The calculator works with ordinary double-precision numbers (about 15 significant digits); it has no complex numbers or units.
+- A PDF's words are found by Ctrl + K only after you have opened it once in the Library's reader (before that, its title and tags). Scanned PDFs have no text to find.
+- Reminders, alarms and event reminders do not fire while the app is quit (decision 003). They need it open or in the tray.
+- Reminder text is read in English only.
+- The zip from Export everything is not restored by the app; unzip it into the data folder by hand.
+- Undo history is lost when the app closes, and covers fewer than 80 steps when the data is very large (16 MB of text is the cap).
+- Windows and macOS builds are not launched during development here; the in-app tests run on Linux.
+- Events have no time zone of their own.
+- `tsc` type checking is not enabled (decision 004).
+
+## Library › Code says a language server is "not running"
+Press the status bar item: it shows why. **Rust:** "rust-analyzer is not installed" means rustup has only its stand-in; run `rustup component add rust-analyzer`, then press Restart the server. **Python:** install pyright (`npm install -g pyright`, or `pip install pyright`) or pylsp (`pip install python-lsp-server`); Helium looks on PATH and in npm's global folder. **Luau:** "missing from this copy of Helium" means `lsp\luau-lsp.exe` is not beside `Helium Workspace.exe` (keep the zip's folder together) or not in the install folder; reinstall. Antivirus programs sometimes hold back a program the first time it runs; luau-lsp.exe is signed by Helium U Studios as the copy Helium ships, like Helium itself.
+
+## A recording has no sound
+In the screen picker, tick **Share audio** (Windows may call it "Share system audio"). Sound can only be shared from a whole screen or a browser tab on some systems, not from a single window. If the picker shows no audio option, that system does not offer the PC's sound to apps; use **Record the screen** (Snipping Tool) instead.
+
+## The Desktop says a program is not there
+The program was uninstalled or moved after it was added. Remove its icon (Delete) and add it again from **Programs on this PC** or **Add a program…**.
+
+## A usual program is missing from the Desktop
+The Desktop only finds programs with a shortcut in the Start Menu or on a desktop. Use **Add a program…** and pick its .exe (or its shortcut).
+
+## Gmail says it did not accept the email and app password
+Use an app password, not your normal Google password: Google account › Security › 2-Step Verification (must be on) › App passwords. Type the 16 letters with or without the spaces. Work and school accounts may not allow app passwords; their administrator decides.
+
+## The Helium Player window does not open
+The app plays YouTube in its own dock instead and says so. Check that no security program blocked a second copy of Helium Workspace from starting. You can also turn the separate window off: Settings › Music › Play YouTube in its own window.
+
+## Friends on Discord still hear the music
+Check that "Play YouTube in its own window" is on, and that you are sharing the Helium Workspace window, not the whole screen or the Helium Player window. If they still hear it, tell me: it means Discord picks up the player another way.
+
+## Voice notes record but play silent
+No sound reached the app. Check Windows Settings › Privacy & security › Microphone › "Let desktop apps access your microphone", that the microphone is not muted, and pick it in Settings › Sound › Microphone. Settings › Sound › Test the microphone says whether sound arrives.
+
+## A long YouTube playlist shows only 200 songs
+YouTube's playlist page could not be read (it changes now and then, and private playlists cannot be read at all). The note under the list says why; the 200-at-a-time pages still work.
+
+## I forgot the vault password
+On the locked vault, choose **Use the recovery key**, type the key you wrote down (capitals,
+dashes and spaces don't matter), and choose a new password. Without the password or the recovery
+key, the vault's files cannot be opened by anyone, including Helium U Studios: that is what
+keeps them safe. A forgotten `.hwlock` password cannot be recovered at all.
+
+## "This vault was made by a newer version of Helium Workspace"
+A backup or a copied data folder came from a newer app. Install that version or newer; the
+vault is left exactly as it is until then.
+
+## A file opened from the vault is still on disk
+Copies opened in other programs are deleted when the vault locks and when the app closes. If
+the program still had the file open, Windows refuses the delete; the copy then goes at the next
+lock or the next start. The program may also keep its own copies or list the file in its recent
+files.
+
+## Speech to text says the processor is too old
+It needs AVX2 (most PCs from 2013 on, every PC that runs Windows 11). Older processors cannot
+run it; the rest of the app is unaffected.
+
+## The speech model will not download
+The download comes from huggingface.co, where whisper.cpp publishes its models. If that site is
+blocked on your network, download `ggml-base.en.bin` on another connection and use **Use a model
+file I have** in Settings › Speech to text. A download that does not match the published checksum
+is never kept.
+
+## Dictate typed nothing
+"No words were heard" means the recording was silent or too quiet: check Settings › Sound ›
+Test the microphone, and the system's microphone privacy setting.
+
+## Forgot the workspace password
+Use **Forgot it? Use your recovery key** on the lock screen. Without the password or the recovery key the workspace cannot be opened, by anyone.
+
+## A backup "was locked with a different workspace password"
+It was made while the workspace lock had another key (for example on another computer). Unlock that workspace and turn its lock off, or restore it there.
+
+## Notifications do not show when Helium runs from the zip
+Helium registers itself with Windows when it starts (2.7). If notifications still do not show, check Windows Settings › System › Notifications › Helium Workspace, and that Focus or Do not disturb is off. **Test notification** says when Windows refused one.
+
+## The code editor shows "could not load"
+The editor files are in the app; this happens only if they were removed. The plain box still edits and saves the code.
+
+## Open in VS Code opens another program
+VS Code was not found (its `vscode://` link is not registered), so the file opened in the program Windows uses for that kind of file. Install VS Code, or use Copy.
+
+## Discord still does not hear YouTube (2.7 test 2)
+Settings › Music › "YouTube in Discord window shares" must be **On**, and Discord must share the **Helium Workspace** window (not a screen). Read the line under the setting: "Could not start" means Windows refused the capture (it needs Windows 11 or an up-to-date Windows 10). If the share is silent with **On**, choose **On, without muting WebView2**. Sharing the whole screen with sound always works.
+
+## "Helium could not read the whole playlist"
+The player still plays the first 200 songs. Press **Read the whole list again**; if it fails again, press **Copy details** and send what it copied. It names the pages the reader went through (for example YouTube's cookie page).
+
+## The 3D character does not appear
+The message names the reason: the file is not a VRM model, or it is missing (choose it again). Very large models (over 100 MB) are refused. The character stands still with Less motion and while Helium is hidden. A model too dark or too small is how the model was made; another model may suit better.
+
+## Open in VS Code is refused in Library › Code
+With the workspace lock on, code files are encrypted on disk, so VS Code would only see scrambled text. Edit them in Helium, or turn the lock off in Settings › Privacy.
+
+## A code file "is not text"
+Library › Code opens text files in UTF-8 up to 4 MB. Other files (pictures, compiled files, files in other encodings) are not opened, so they cannot be damaged by saving.
+
+## Helium closed when I switched on "YouTube in Discord window shares" (2.7 test 3)
+Fixed in test 4: the capture runs in a helper process, so a failure no longer closes Helium. If you are still on test 3, open Helium and switch the setting to **Off** in Settings › Music within a second of starting (it starts itself after 1.5 s), or install test 4, which switches it off by itself after such a crash. crash.log stays empty for this kind of crash; test 4 writes **reroute.log** in the data folder (`%APPDATA%\Helium Workspace\reroute.log`) with each step the helper reached and how it ended.
+
+## Discord: step by step (2.7 test 3)
+1. In Helium, play a YouTube song. Settings › Music › "YouTube in Discord window shares" › **On**, then press **Check it**. "Working: … s passed on" means Helium's side is fine.
+2. In Discord: User Settings › **Voice & Video** › Output Device: the speakers or headset you use.
+3. In the same page, find **Screen Share** and turn on "Use an experimental method to capture audio from applications", if your Discord shows it.
+4. Start the share from a voice channel, pick the **Helium Workspace** window (Applications tab), and make sure **Sound** (or "Also share application audio") is on before Go Live.
+5. Still silent: try Voice & Video › Audio Subsystem › Legacy (Discord restarts), and do not run Discord as administrator while Helium is not (or the other way round).
+6. If **Check it** says "no sound is coming from YouTube", the song is paused or YouTube plays elsewhere: press play in Helium's player.
+
+## A Live2D character does not appear
+The message says why: the core file is not Live2D Cubism Core for Web, the model folder has no `.moc3`, or the model needs a newer core. Use the core from the same Cubism SDK for Web version your model was made for (Cubism 3 or newer).
+
+
+## Projects (2.8b)
+- **"VS Code does not seem to be installed" but it is:** Helium looks where VS Code's installer puts it (the `vscode` link entry it writes in the registry, `%LOCALAPPDATA%\Programs\Microsoft VS Code`, `Program Files`; on a Mac, Applications). A portable VS Code (a zip with a `data` folder) writes no registry entry and is not found. Install it normally, or open the folder from VS Code itself.
+- **"GitHub Desktop does not seem to be installed" but it is:** the same check, for its `x-github-client` entry and `%LOCALAPPDATA%\GitHubDesktop`. Starting GitHub Desktop once puts the entry back.
+- **"Git says this folder belongs to another user account":** git's own safety rule for a repository made by another Windows account (common on a second drive). If the folder is yours, run the `git config --global --add safe.directory "…"` line the message gives, once, in a terminal; then ⋯ › Refresh git status.
+- **"That leads outside SkyArena (through a link)":** the file is a shortcut-like link (a symbolic link or junction) to somewhere outside the project folder. Helium only opens files that are really inside the project; open that file from its real folder.
+- **↑/↓ looks out of date:** Helium never fetches. The numbers are against what your other tool last fetched; fetch in GitHub Desktop, then Refresh.
+- **A project says its folder is not there:** the drive is not connected or the folder moved. Connect the drive and come back to the Desktop; if it moved, remove the project and add the new folder (tasks keep only the project id, so re-link them in the task editor).
+
+## Projects (3.1)
+- **"This picture's file is missing"** on a page: the picture is not in `doc-media` in the data folder. A backup of the data file alone does not hold pictures; copy the `doc-media` folder from an "Export everything" zip.
+- **An older Helium says the data is from a newer version**: 3.1 writes version 9. Use 3.1, or put `calendar-data.v8.backup.json` back in place of `calendar-data.json` to return to what you had before 3.1 (pages made since are not in it).
+- **Turn the workspace lock off in 3.1, not in an older version**: older versions do not know the `doc-media` folder and would leave its pictures sealed.
+- **Bold or a picture went missing when pasting**: text styles other than bold and italic are left out on purpose, and so are pictures that point to the internet. Paste the picture by itself.

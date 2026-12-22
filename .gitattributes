@@ -1,0 +1,3 @@
+# Files are kept exactly as they are on every system. Without this, Git on Windows changes the line
+# endings, and the check that web/app.js matches its parts fails there.
+* -text

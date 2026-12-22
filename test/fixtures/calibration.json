@@ -1,0 +1,6 @@
+{
+  "helium": "seqid-calibration",
+  "version": 1,
+  "note": "Isolates with a known answer, for measuring how often Sequence ID puts the right genus first. EMPTY until there are real cases. Each case: the known genus (and species where known), the 16S read, and the bench ticks as the Sequence ID checklist records them. Add cases and run: node test/calibration.test.js",
+  "cases": []
+}

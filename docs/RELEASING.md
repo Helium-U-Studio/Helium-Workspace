@@ -1,0 +1,58 @@
+# Releasing Helium
+
+The source and the downloads are in one public repository, `Helium-U-Studio/Helium-Workspace` (decision 046).
+GitHub builds all three systems and makes a draft release; a person looks at it and publishes it.
+
+```mermaid
+sequenceDiagram
+  participant Y as You
+  participant G as GitHub Actions
+  participant R as Releases
+  Y->>G: Run workflow, publish ticked
+  G->>G: tests, then Windows, Mac and Linux builds
+  G->>R: a DRAFT with the finished files (only you see it)
+  Y->>R: look, then press Publish release
+  R-->>R: the tag is made and anyone can download
+```
+
+## Release
+
+1. Set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, and write its
+   entry in `CHANGELOG.md` (it becomes the text of the release). If a dependency changed:
+   `python3 scripts/third-party.py`, then the same with `--check`.
+2. Commit and push.
+3. Actions › **Release** › Run workflow. Tick **Put the files in a draft release** and leave the systems on *all*.
+4. When it is green: Releases › the draft › read it, then **Publish release**.
+
+A version with a dash (`3.2.0-alpha.1`) is marked as a pre-release, and the README's download link skips it.
+Pushing a tag such as `v3.1.0` does step 3 as well; the tag must match the version.
+
+**A trial:** the same with the box not ticked. The files are at the bottom of the run's page for 7 days. To
+repeat one system that failed, pick only that system, or use Re-run failed jobs on the same run.
+
+## Before every push
+
+Everything here is public, for good: the files, the history, the names and emails on commits, and the build
+logs. No personal detail, no private project's name, no password or key. When GitHub or GitHub Desktop
+offers to add a licence, choose None: theirs puts the account's name in it.
+
+## Signing
+
+| System | Now | To remove the warning |
+|---|---|---|
+| Windows | unsigned on GitHub | a certificate from a recognised authority |
+| Mac | ad-hoc signed, not notarised | the paid Apple Developer Program, then notarisation in this workflow |
+| Linux | none needed | — |
+
+## Building one yourself
+
+- Windows, on Linux: `sh scripts/build-windows.sh` · on Windows: `npm ci`, then `npx tauri build --bundles nsis`
+- Mac, on a Mac: `npx tauri build --target universal-apple-darwin --bundles app,dmg`
+- Linux, on Ubuntu 22.04 or later: the packages listed in `release.yml`, then `npx tauri build --bundles deb,appimage`
+
+Before each: `npm ci`, `sh scripts/fetch-luau-lsp.sh <system>` and `sh scripts/build-mcp-helper.sh <system>`.
+
+## State
+
+All three were built on GitHub on 22 Dec 2026 (3.1.0-alpha.2). The Windows and Mac apps started there and stayed
+open for 20 seconds; Linux was started by hand on Ubuntu 24.04 the day before. **Nobody has used the Mac version yet.**

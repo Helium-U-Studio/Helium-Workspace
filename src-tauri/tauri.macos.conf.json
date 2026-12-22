@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "lsp/macos/luau-lsp": "lsp/luau-lsp",
+      "mcp/macos/helium-mcp": "mcp/helium-mcp"
+    }
+  }
+}

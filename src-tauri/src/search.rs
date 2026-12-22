@@ -621,7 +621,7 @@ mod tests {
             ],
             "notes": [{ "id": "n1", "title": "Ideas", "html": "<b>Krebs</b>&nbsp;cycle &amp; ATP" }],
             "life": { "posts": [{ "id": "p1", "title": "Sleep", "html": "<p>Seven hours</p>", "tags": ["brain"] }] },
-            "workspaces": [{ "id": "w1", "name": "Vanguards", "boards": [] }],
+            "workspaces": [{ "id": "w1", "name": "Explorers", "boards": [] }],
             "pages": [{ "id": "g1", "ws": "w1", "title": "Combat design", "summary": "How posture feels", "html": "<h1>Clash</h1><p>Both sides <b>recoil</b></p><img data-file=\"17.png\">" }],
             "reminders": [{ "id": "r1", "text": "Call the dentist" }],
             "flash": { "cards": [{ "id": "f1", "deck": "d", "front": "Gram stain steps", "back": "crystal violet, iodine, alcohol, safranin" }] },
@@ -693,7 +693,7 @@ mod tests {
         assert_eq!(find("dentist"), ["reminder:r1"]);
         assert_eq!(find("safranin"), ["flash:f1"]);
         assert_eq!(find("ribosome"), ["library:l1"]);
-        for words in ["combat des", "posture", "recoil", "vanguards"] {
+        for words in ["combat des", "posture", "recoil", "explorers"] {
             assert_eq!(find(words), ["page:g1"], "a project page by {words}");
         }
         assert_eq!(

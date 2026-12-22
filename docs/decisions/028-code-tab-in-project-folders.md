@@ -1,7 +1,7 @@
 # 028: Library › Code can work in a project folder, by project id
 
 ## Context
-Item 24 ("a code folder you choose"). Library › Code edits files in Helium's own `<data>/code` folder. The owner keeps real projects elsewhere (SkyArena on another drive) and since 2.8b adds them as project folders (decision 026). Letting the page name any folder would undo 026's rule that the page never sends a full path.
+Item 24 ("a code folder you choose"). Library › Code edits files in Helium's own `<data>/code` folder. Real projects live elsewhere on the disk, and since 2.8b they can be added as project folders (decision 026). Letting the page name any folder would undo 026's rule that the page never sends a full path.
 
 ## Decision
 - The Code tab offers "Helium's code folder" and each project folder that is present. The page sends a **project id** with each Code call (`bridge.js` `codeUse`); Rust looks the folder up in `projects.json` (`projects::resolve`). No path from the page.

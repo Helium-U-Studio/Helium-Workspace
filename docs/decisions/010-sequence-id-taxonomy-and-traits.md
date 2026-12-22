@@ -1,6 +1,6 @@
 # 010: Sequence ID gets taxonomy per run from E-utilities, and traits from a built-in table
 
-Date: 17 Dec 2026. Status: accepted (defaults chosen while the owner was away; to confirm).
+Date: 17 Dec 2026. Status: accepted.
 
 ## Context
 The Sequence ID tool needs the lineage of each BLAST hit (for the common-ancestry check) and

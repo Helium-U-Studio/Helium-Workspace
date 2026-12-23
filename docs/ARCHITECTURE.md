@@ -1081,6 +1081,68 @@ sequenceDiagram
   H-->>C: content, isError
 ```
 
+### Editing (3.3, decision 048)
+`web/assist-kinds.js` says what each kind of item is, `web/assist.js` reads, checks and works out changes,
+`web/assist-text.js` turns Markdown into rich text. All three are pure and tested in Node.
+`72b-assist-edit.js` gives them a draft and what only the page knows, and keeps an allowed draft.
+
+```mermaid
+flowchart LR
+  T["72b-assist-edit.js<br/>asstDraft, asstCtx, asstShared, asstKeep"] --> A["assist.js<br/>describe, find, get, plan"]
+  A --> K["assist-kinds.js<br/>31 kinds: area, fields, make, apply, drop"]
+  K --> X["assist-text.js<br/>Markdown to rich text"]
+  K --> P["pages.js, srs.js, habits.js, sheet.js, remind.js"]
+  T --> S["72-assistants.js<br/>permissions, question, log"]
+```
+
+```mermaid
+sequenceDiagram
+  participant C as Claude
+  participant T as change_items
+  participant A as Assist.plan
+  participant U as Person
+  C->>T: changes [create, update, delete]
+  T->>T: draft = copies of the parts these kinds may touch
+  T->>A: plan(ctx, draft, changes)
+  alt something is wrong
+    A-->>C: which change, why; nothing changed
+  else nothing would differ
+    T-->>C: unchanged, no question
+  else
+    A-->>T: lines (old -> new), results, which parts
+    opt another window is open
+      T->>T: wait, at most 110 s
+    end
+    T->>U: the list; Deny has the focus
+    U->>T: Allow
+    T->>A: plan again on a new draft
+    alt the words differ
+      T-->>C: something changed meanwhile, nothing kept
+    else
+      T->>T: asstKeep: put the parts in place, save, one undo step, redraw
+      T-->>C: done, with ids
+    end
+  end
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Waiting: another question or window is open
+  [*] --> Asking
+  Waiting --> Asking: it closes
+  Waiting --> Refused: 110 s
+  Asking --> Kept: Allow
+  Asking --> Trusted: Allow for 30 minutes
+  Asking --> Refused: Deny, Esc, 110 s
+  Trusted --> Trusted: adds and changes go in without asking
+  Trusted --> Asking: a delete
+  Trusted --> [*]: 30 minutes, Ask me each time again, Assistants off, locked or closed
+```
+
+Ownership: a draft lives for one call. `asstUI` holds the question on screen, at most 5 waiting, and two timers
+(the question's, the 30 minutes'), each cleared when it ends. Parts a kind does not name are handed over as they
+are and only read; a unit test runs every kind with those parts frozen.
+
 ## PDF reader
 
 `40-pdf.js` shows a Library PDF with pdf.js 6.5.438, bundled in `web/vendor/pdfjs/` (Apache-2.0,

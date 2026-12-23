@@ -2,6 +2,25 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.3.0 — 2026-12-23
+### Added
+- **Claude can edit almost everything in Helium**, through the MCP button. It can now read, add, change and delete events, tasks, categories, reminders and alarms; projects, boards, lists, cards and milestones; documentation pages, Library documents, Life Notes, sticky notes and the Lab notebook; sheets, flashcards, habits, templates, Lab plates and timers; Desktop icons, music links and ordinary settings.
+- On a card it can use every drop-down list (list, priority, category, milestone, repeat, reminder), the checklist, dates and colours.
+- It can write with headings, lists, tick boxes, tables, links and code, add to a text, or change a few words in place and leave the formatting and pictures alone.
+- **You see it first.** Helium shows what would change, old value to new value, and you press Allow or Deny. One question can cover a whole list, such as a new project with its boards and cards. **Allow for 30 minutes** lets Claude work without asking each time; deleting always asks.
+- A new permission level, **Edit**, for each area, and one row that sets them all. What you allowed before stays as it was until you pick a level again.
+- **The version is shown at the top of Settings**, with a button to copy it.
+### Changed
+- A question from Claude waits until you close the window you are working in, starts on Deny, and closes by itself after about two minutes without changing anything.
+### Fixed
+- **Mac:** the section buttons (Desktop, Calendar, Projects…) were squeezed and lay over the calendar's buttons and the Library's tabs. The red, yellow and green buttons now sit in the middle of the top bar.
+- On narrower windows, and with a larger Size in Settings, parts of the top bar lay over each other. They now draw in together.
+- Undo brings back a template you removed.
+### Good to know
+- Claude still cannot see or change Watch, the Vault, the lock, passwords, Gmail, anything Sensitive or on your streaming hide-list, its own permissions, or any setting that goes online.
+- Undo does not cover settings or music links.
+- The Mac fix has not been looked at on a real Mac yet.
+
 ## 3.2.0 — 2026-12-22
 ### Added
 - **Helium updates itself.** Settings › Updates finds a new version on GitHub, downloads it, checks that it is really from Helium U Studios, makes a backup, puts it in place and opens again. Your data stays.

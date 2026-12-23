@@ -180,3 +180,11 @@ The message says why: the core file is not Live2D Cubism Core for Web, the model
 - **An older Helium says the data is from a newer version**: 3.1 writes version 9. Use 3.1, or put `calendar-data.v8.backup.json` back in place of `calendar-data.json` to return to what you had before 3.1 (pages made since are not in it).
 - **Turn the workspace lock off in 3.1, not in an older version**: older versions do not know the `doc-media` folder and would leave its pictures sealed.
 - **Bold or a picture went missing when pasting**: text styles other than bold and italic are left out on purpose, and so are pictures that point to the internet. Paste the picture by itself.
+
+## Claude and the MCP button (3.3)
+
+- **Claude says an area is "not shared", though it is on:** it was set before 3.3. MCP button › Permissions: pick the level again.
+- **Claude does not see the new tools:** restart Claude. It reads the list of tools only when it starts Helium's helper.
+- **"Helium has a window open, so it could not ask":** close the editor or dialog that is open in Helium, then ask Claude again.
+- **"Something changed in Helium while the question was open":** nothing was kept. Ask again; Claude reads the new state first.
+- **Something Claude changed is wrong:** Ctrl+Z, or Settings › Data › Restore for something older.

@@ -417,9 +417,9 @@ textarea { resize: vertical; }
 .ck-row .n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ck-row .icon-btn { width: 22px; height: 22px; font-size: 11px; }
 
-/* macOS: leave room for the traffic-light buttons */
+/* macOS: leave room for the traffic-light buttons. The section buttons keep their own width (until 3.3
+   a width from before they were in the title bar squeezed them under whatever came next). */
 .mac .titlebar { padding-left: 88px; }
-.mac .brand { width: 160px; }
 .mac .brand-dot { display: none; }
 
 /* share */
@@ -798,6 +798,35 @@ body.light .al-time-input { color-scheme: light; }
 /* title bar: the section switch keeps its size; the clock's date makes way on narrower windows */
 .titlebar .brand { flex: none; min-width: 0; }
 @media (max-width: 1560px) { #clock-date { display: none; } }
+/* 3.3: on a narrower window everything in the bar draws in together, so nothing lies over anything else */
+#cal-nav { min-width: 0; overflow: hidden; }
+#cal-nav > * { flex: none; }
+.titlebar #cal-nav h1 { flex: 0 1 auto; min-width: 0; }
+.titlebar .views button { white-space: nowrap; }
+@media (max-width: 1440px) {
+  .titlebar { gap: 10px; }
+  .titlebar .brand { gap: 8px; }
+  #mode button, #views button { padding: 5px 8px; font-size: 13px; }
+  .titlebar #cal-nav h1 { font-size: 15px; margin-left: 4px; }
+  #cal-nav { gap: 2px; }
+  #btn-today { padding: 6px 9px; }
+}
+@media (max-width: 1340px) { .titlebar { gap: 8px; } #mode button, #views button { padding: 5px 6px; } .titlebar .clock { padding: 2px 4px; } }
+@media (max-width: 1240px) { .titlebar { gap: 6px; } #mode button, #views button { font-size: 12.5px; } }
+@media (max-width: 1140px) { .titlebar .clock { display: none; } }
+/* small windows: the sections become a strip that scrolls, and the calendar keeps its arrows */
+@media (max-width: 1080px) {
+  .titlebar .brand { flex: 0 1 auto; }
+  .brand-logo { display: none; }
+  #mode { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  #mode::-webkit-scrollbar { display: none; }
+  #mode button { flex: none; }
+  .titlebar .nav { flex-shrink: 1; overflow: hidden; }
+  .titlebar .nav h1 { min-width: 0; }
+  #btn-today { display: none; }
+  #cal-nav { flex: 0 0 auto; }
+  .titlebar #cal-nav h1 { display: none; }
+}
 @media (max-width: 1180px) { .widgets-btn .wb-temp { display: none; } }
 .mp-online .mp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wx-hours { padding-bottom: 10px; }
@@ -2391,6 +2420,19 @@ input.input::placeholder, textarea.input::placeholder { color: var(--faint); }
 .mcp-denied .mcp-out, .mcp-refused .mcp-out { color: var(--danger, #d9534f); }
 .mcp-allowed .mcp-out { color: #3ccf7a; }
 .mcp-asking { margin: 0; padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, #e0a526 18%, transparent); }
+.mcp-perm-all { border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 2px; }
+.mcp-perm-all .mcp-perm-name { font-weight: 600; }
+.asst-ask .confirm-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(52vh, 460px); overflow: auto; font-size: 14px; line-height: 1.5; border-radius: 8px; }
+.asst-ask .confirm-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.asst-ask .modal-foot { flex-wrap: wrap; gap: 8px; }
+.modal.small.asst-wide { width: min(620px, calc(100vw - 40px)); }
+.mcp-done .mcp-out { color: #3ccf7a; }
+/* which version this is, at the top of Settings (3.3) */
+.set-about { display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-bottom: 26px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.set-about img { width: 44px; height: 44px; border-radius: 50%; flex: none; }
+.set-about .set-label { flex: 1; min-width: 0; }
+.set-about-name { font-weight: 600; }
+.set-version { font-size: 18px; font-weight: 700; user-select: text; }
 .mcp-tabs { display: flex; }
 .mcp-tabs button { flex: 1 1 0; min-width: 0; padding: 5px 8px; white-space: nowrap; }
 

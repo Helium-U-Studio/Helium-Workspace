@@ -154,8 +154,19 @@ jobs:
           codesign --verify --deep "$APP"
           lipo -info "$APP/Contents/MacOS/Helium Workspace"
           open "$APP"; sleep 20
+          # what the window looks like: nobody here has a Mac to look at (kept as "mac-window" below)
+          screencapture -x mac-window.png || true
           pgrep -f "Helium Workspace.app/Contents/MacOS" || { echo "Helium Workspace closed by itself"; exit 1; }
           pkill -f "Helium Workspace.app/Contents/MacOS" || true
+
+      - name: Keep the picture of the Mac window
+        if: matrix.plat == 'macos' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-window
+          path: mac-window.png
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Collect the downloads
         run: sh scripts/collect-release.sh ${{ matrix.plat }}

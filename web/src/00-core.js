@@ -343,7 +343,7 @@
     await writeData();
   }
 
-  const snapshotData = () => ({ events: state.events, categories: state.categories, workspaces: state.workspaces, pages: state.pages, notes: state.notes, links: state.links, alarms: state.alarms, reminders: state.reminders, strokes: state.strokes, flash: state.flash, desktop: state.desktop, sheets: state.sheets, seqRuns: state.seqRuns, lab: state.lab, habits: state.habits, library: state.library, life: state.life });
+  const snapshotData = () => ({ events: state.events, categories: state.categories, workspaces: state.workspaces, pages: state.pages, notes: state.notes, links: state.links, alarms: state.alarms, reminders: state.reminders, strokes: state.strokes, flash: state.flash, desktop: state.desktop, sheets: state.sheets, seqRuns: state.seqRuns, lab: state.lab, habits: state.habits, templates: state.templates, library: state.library, life: state.life });
   const snapshot = () => JSON.stringify(snapshotData());
   // the media folder's files still in use: kept when the folder is tidied at start-up. Anything
   // that keeps a file in the media folder must be listed here, or the file goes on the next start.

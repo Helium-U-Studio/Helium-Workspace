@@ -3989,44 +3989,60 @@ fn main() {
                     .map_err(|e| format!("could not open the splash window: {e}"))?;
             }
 
-            let mut main =
-                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                    .title("Helium Workspace")
-                    .inner_size(1280.0, 820.0)
-                    .min_inner_size(760.0, 520.0)
-                    .center()
-                    .visible(false)
-                    .background_color(bg)
-                    .zoom_hotkeys_enabled(false)
-                    .disable_drag_drop_handler()
-                    .on_new_window({
-                        let h = handle.clone();
-                        move |url, _features| {
-                            let host = url.host_str().unwrap_or("").to_string();
-                            if url.scheme() == "https"
-                                && (host == "accounts.spotify.com"
-                                    || host == "challenge.spotify.com"
-                                    || host.ends_with(".spotify.com")
-                                        && url.path().starts_with("/login"))
-                            {
-                                return tauri::webview::NewWindowResponse::Allow;
-                                // Spotify's sign-in, for full songs in its player
-                            }
-                            if url.scheme() == "https" {
-                                let_browser_come_forward();
-                                let _ = h.opener().open_url(url.as_str(), None::<&str>);
-                                // e.g. "Watch on YouTube"
-                            }
-                            tauri::webview::NewWindowResponse::Deny
-                        }
-                    })
-                    .on_navigation(local_only);
+            // On a Mac the window starts from a configuration, because that is the only way to place its
+            // red, yellow and green buttons: the builder's own traffic_light_position is for a page
+            // that is the window's whole content, and Helium's is a panel in it (Watch, decision 025).
             #[cfg(target_os = "macos")]
-            {
-                main = main
-                    .title_bar_style(tauri::TitleBarStyle::Overlay)
-                    .hidden_title(true);
-            }
+            let start = {
+                let place = tauri::utils::config::WindowConfig {
+                    label: "main".into(),
+                    url: WebviewUrl::App("index.html".into()),
+                    title_bar_style: tauri::TitleBarStyle::Overlay,
+                    hidden_title: true,
+                    // level with the middle of the page's own 52-point bar
+                    traffic_light_position: Some(tauri::utils::config::LogicalPosition {
+                        x: 18.0,
+                        y: 24.0,
+                    }),
+                    ..Default::default()
+                };
+                WebviewWindowBuilder::from_config(app, &place)
+                    .map_err(|e| format!("could not prepare the main window: {e}"))?
+            };
+            #[cfg(not(target_os = "macos"))]
+            let start =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()));
+            let mut main = start
+                .title("Helium Workspace")
+                .inner_size(1280.0, 820.0)
+                .min_inner_size(760.0, 520.0)
+                .center()
+                .visible(false)
+                .background_color(bg)
+                .zoom_hotkeys_enabled(false)
+                .disable_drag_drop_handler()
+                .on_new_window({
+                    let h = handle.clone();
+                    move |url, _features| {
+                        let host = url.host_str().unwrap_or("").to_string();
+                        if url.scheme() == "https"
+                            && (host == "accounts.spotify.com"
+                                || host == "challenge.spotify.com"
+                                || host.ends_with(".spotify.com")
+                                    && url.path().starts_with("/login"))
+                        {
+                            return tauri::webview::NewWindowResponse::Allow;
+                            // Spotify's sign-in, for full songs in its player
+                        }
+                        if url.scheme() == "https" {
+                            let_browser_come_forward();
+                            let _ = h.opener().open_url(url.as_str(), None::<&str>);
+                            // e.g. "Watch on YouTube"
+                        }
+                        tauri::webview::NewWindowResponse::Deny
+                    }
+                })
+                .on_navigation(local_only);
             #[cfg(not(target_os = "macos"))]
             {
                 main = main.decorations(false); // the page draws its own title bar and window buttons

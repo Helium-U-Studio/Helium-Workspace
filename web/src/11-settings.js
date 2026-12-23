@@ -207,12 +207,25 @@
   function renderSettings() {
     return keepPlace(() => renderSettingsNow(), $('#view'));
   }
+  // which Helium this is, at the top of Settings (3.3). The number comes from the app itself.
+  function aboutCard() {
+    const card = el('section', 'set-about');
+    const logo = el('img'); logo.src = 'assets/logo.png'; logo.alt = '';
+    const v = upd.about ? upd.about.version : '';
+    const text = el('div', 'set-label');
+    text.append(el('div', 'set-about-name', 'Helium Workspace'), el('div', 'set-version', v ? `Version ${v}` : 'Version not known outside the app'), el('div', 'set-hint', 'by Helium U Studios'));
+    const news = el('button', 'btn ghost', 'What’s new'); news.type = 'button'; news.onclick = () => openNews('changes');
+    card.append(logo, text, news);
+    if (v) { const copy = el('button', 'btn ghost', 'Copy'); copy.type = 'button'; copy.title = 'Copy the version, for a bug report'; copy.onclick = () => mcpCopy(`Helium Workspace ${v}`, 'the version'); card.append(copy); }
+    return card;
+  }
   function renderSettingsNow() {
     const view = $('#view');
     const old = view.querySelector('.settings');
     const top = old ? old.scrollTop : 0;
     const root = el('div', 'settings');
     const inner = el('div', 'settings-inner');
+    inner.append(aboutCard());
     for (const [title, rows] of settingsSchema()) {
       const sec = el('section', 'set-sec');
       sec.append(el('h2', null, title));

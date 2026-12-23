@@ -285,3 +285,25 @@ To check for growth by hand: Task Manager › Helium Workspace, note the memory,
 - By hand, on Windows and on a Mac, with two real releases: Settings › Updates in the older one, then Update, then
   Restart and update. Expect Helium to close, open by itself, and say "Helium is now …", with everything in place.
   Once with Claude connected to Helium, so that `helium-mcp.exe` is running.
+
+## 3.3: Claude edits, and the top bar
+
+- `node --test test/assist.test.js` (15): Markdown to rich text; every drop-down list of a card; dates over a year
+  end, a leap year and the clock change; a project made in one list; writing; private things; permissions; one
+  mistake stopping the list; every kind added, changed and deleted; the data only its kind names being touched.
+- In the app, "Assistants edit (3.3)": the real helper, as Claude starts it. What was allowed before 3.3 does not
+  grow; Deny keeps nothing; old values to new; undo; waiting for a window; a change made while the question is
+  open; no answer; 30 minutes without asking and a delete that still asks. "Assistants (3.0)" now counts 16 tools.
+- "title bar (3.3)": every pair of controls in the top bar, in seven sections, at five widths (800 to 1600), with
+  the Mac layout and without. It fails on 3.2.0. "Settings (3.3)": the version at the top is the app's own.
+- By hand: connect Claude, set **Everything below** to Edit, ask for a project with a board and a page, press Allow,
+  look at it, press Ctrl+Z. Ask Claude to change a card's priority and list. Ask it to delete the project.
+- By hand on a Mac: the red, yellow and green buttons are level with **Desktop**; nothing in the top bar lies over
+  anything else, in the Calendar and in the Library; the same after full screen. The Release workflow keeps a
+  picture of the window under Artifacts, `mac-window`.
+- Growth over time: ask for 100 changes in a row, or open and close the MCP panel 100 times, and watch the memory
+  in Task Manager. `heliumDiagnostics.assistants()` shows nothing waiting and at most 100 lines in the log.
+- Run on 23 Dec 2026, on Linux: 227 JS tests, 173 Rust tests (2 ignored) and 3 helper tests passed; in the app
+  175 of 176 (the one that fails is "built-in screen capture", as before). 100 changes among 10,000 cards are worked
+  out in about 70 ms in Node. **Not run on Windows or macOS.** The Mac layout was drawn on Linux; the place of the
+  Mac's own window buttons was not seen.

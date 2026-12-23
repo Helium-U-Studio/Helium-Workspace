@@ -33,6 +33,7 @@ Helium installs only updates signed with this project's key, so a release needs 
    `python3 scripts/third-party.py`, then the same with `--check`.
 2. Commit and push.
 3. Actions › **Release** › Run workflow. Tick **Put the files in a draft release** and leave the systems on *all*.
+   The Mac job keeps a picture of the window (the run's page › Artifacts › `mac-window`): look at it.
 4. When it is green: Releases › the draft › read it, then **Publish release**. From that moment every Helium that
    looks for updates finds it, so try the setup from the draft first.
 
@@ -69,4 +70,5 @@ Before each: `npm ci`, `sh scripts/fetch-luau-lsp.sh <system>` and `sh scripts/b
 ## State
 
 3.1.0 was built on GitHub and published on 22 Dec 2026. The Windows and Mac apps started there and stayed
-open for 20 seconds; Linux was started by hand on Ubuntu 24.04 the day before. **Nobody has used the Mac version yet.**
+open for 20 seconds; Linux was started by hand on Ubuntu 24.04 the day before. The Mac version was first
+opened by a person on 23 Dec 2026: it works, with its top bar wrong, which 3.3.0 changes.

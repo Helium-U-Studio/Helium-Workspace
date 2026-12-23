@@ -92,6 +92,28 @@
       await check(`title bar (${mode}): controls clickable and nothing spills out`, !dragging.length && !spill.length, [...dragging, ...spill].join(', '));
     });
   }
+  await safe('title bar (3.3): nothing lies over anything else, on a Mac or not, from the smallest window to a wide one', async () => {
+    const wasMac = document.body.classList.contains('mac'), bad = [], widths = [];
+    // the part of an element that can be seen: cut by every box around it that hides what sticks out
+    const seen = (e) => { let r = e.getBoundingClientRect(), box = { l: r.left, r: r.right }; for (let p = e.parentElement; p && !p.classList.contains('titlebar'); p = p.parentElement) if (getComputedStyle(p).overflowX !== 'visible') { r = p.getBoundingClientRect(); box = { l: Math.max(box.l, r.left), r: Math.min(box.r, r.right) }; } return box; };
+    const prefs = (zoom) => inv('apply_settings', { p: { theme: 'dark', zoom, closeToTray: true, spellcheck: false } });
+    let shot = 5;
+    for (const zoom of [0.8, 1, 1.1, 1.25, 1.6]) {
+      await prefs(zoom); await wait(350); widths.push(innerWidth);
+      for (const mac of [false, true]) {
+        document.body.classList.toggle('mac', mac);
+        for (const m of ['calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings']) {
+          q(`[data-mode=${m}]`).click(); await wait(120);
+          const list = [...document.querySelectorAll('.titlebar button, .titlebar h1, .titlebar .clock, .titlebar input:not([type=checkbox]), .titlebar select, .titlebar .brand-logo')].filter((e) => e.offsetParent && e.getClientRects().length && !e.closest('.win-controls[hidden]')).map((e) => ({ e, ...seen(e) })).filter((x) => x.r - x.l > 1);
+          for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) { const w = Math.min(list[a].r, list[b].r) - Math.max(list[a].l, list[b].l); if (w > 2 && !list[a].e.contains(list[b].e) && !list[b].e.contains(list[a].e)) bad.push(`${mac ? 'mac' : 'other'} ${innerWidth} ${m}: ${list[a].e.id || list[a].e.textContent.trim().slice(0, 12)} / ${list[b].e.id || list[b].e.textContent.trim().slice(0, 12)} ${Math.round(w)}px`); }
+          if (list.some((x) => x.r > innerWidth + 1)) bad.push(`${mac ? 'mac' : 'other'} ${innerWidth} ${m}: runs off the window`);
+          if (m === 'calendar' && mac && zoom !== 0.8 && zoom !== 1.1) { say('SHOT-' + shot++); await wait(500); }
+        }
+      }
+    }
+    document.body.classList.toggle('mac', wasMac); await prefs(1); q('[data-mode=calendar]').click(); await wait(300);
+    await check('title bar (3.3): nothing lies over anything else, on a Mac or not, from the smallest window to a wide one', !bad.length, `widths ${widths.join(', ')}; ${bad.length ? `${bad.length}: ${bad.slice(0, 14).join('; ')}` : 'none'}`);
+  });
   q('[data-mode=calendar]').click();
 
   await safe('window buttons are shown (Windows/Linux)', async () => {
@@ -5700,7 +5722,7 @@
     const doorOpen = !!cfg && D.assistants().status.on === true && !!D.assistants().status.helper;
     const r = await talk([rpc(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } }), JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), rpc(2, 'tools/list'),
       call(3, 'helium_overview'), call(4, 'list_events', { from: today, to: today }), call(5, 'list_tasks', { open_only: true }), call(6, 'list_notes'), call(7, 'read_note', { id: S.hiddenPost }), call(8, 'list_boards'), call(9, 'add_event', { title: 'ASSTwrite', start: `${today}T10:00` }), call(10, 'read_note', { id: S.note }), call(11, 'list_events', { from: '2026-01-01', to: '2026-12-31' })]);
-    const inited = r[0].result && r[0].result.serverInfo.name === 'helium-workspace' && r[1].result.tools.length === 12;
+    const inited = r[0].result && r[0].result.serverInfo.name === 'helium-workspace' && r[1].result.tools.length === 16;
     const all = r.slice(2).map(text).join('\n');
     const leaks = ['ASSTsecretEvent', 'ASSThiddenPost', 'ASSThiddenTopic', 'ebraword', 'ASSTlockedNote', 'ASSTboardCard', '/tmp/e2e'].filter((w) => all.includes(w));
     const shared = text(r[3]).includes('ASSTplainEvent') && text(r[4]).includes('ASSTplainTask') && text(r[5]).includes('ASSTnote') && text(r[9]).includes('ASSTnote body text');
@@ -5734,6 +5756,129 @@
       `off at first ${offFirst} (“${refusedOff.slice(0, 60)}”); door open ${doorOpen}; initialize and 10 tools ${inited}; leaks [${leaks.join(', ')}]; shared items seen ${shared}; hidden note reads as missing ${hiddenSameAsMissing}; area off refused ${areaOff}; read-only area refuses a write ${readOnlyKept}; 62-day cap ${capped}; Deny: ${deniedOk}; Allow: ${allowedOk} (markup escaped); log [${log.slice(-4).join(', ')}] ${logged}; nothing waiting ${nothingWaiting}; off: file gone ${gone}, “${afterOff.slice(0, 50)}”`);
   });
 
+  await safe('Assistants edit (3.3): what was allowed before 3.3 does not grow; a whole project in one question; drop-down lists; Deny has the focus; undo; 30 minutes without asking, never for a delete; it waits for an open window; private things stay unseen', async () => {
+    const D = window.heliumDiagnostics;
+    const rpc = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', id, method, params });
+    const call = (name, args = {}) => rpc(1, 'tools/call', { name, arguments: args });
+    const talk = async (name, args) => { const r = (await inv('test_mcp_talk', { lines: [call(name, args)] })).map((l) => JSON.parse(l))[0]; const t = r.result.content[0].text; return { bad: r.result.isError, text: t, v: r.result.isError ? null : r.result.structuredContent }; };
+    const change = (...changes) => talk('change_items', { changes });
+    const box = q('#confirm-overlay');
+    const waitAsk = async (n = 60) => { for (let i = 0; i < n && box.hidden; i++) await wait(100); return box.hidden ? '' : q('#confirm-text').textContent; };
+    const yes = async (p) => { const asked = await waitAsk(); q('#confirm-yes').click(); return { asked, ...(await p) }; };
+    const out = {};
+    const day = new Date(); const today = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+    const S = D.asstSeed(today);
+    // as set before 3.3: only titles
+    await D.assistantsSet({ on: true, areas: { boards: 'read', notes: 'write', calendar: 'read' } });
+    const oldList = await talk('list_boards'), oldNew = await talk('find_items', { kind: 'card' });
+    out.noGrowth = !oldList.bad && /ASSTboardCard/.test(oldList.text) && oldNew.bad && /not shared/.test(oldNew.text);
+    const all = Object.fromEntries(['calendar', 'tasks', 'boards', 'pages', 'notes', 'library', 'study', 'lab', 'app'].map((a) => [a, 'edit']));
+    await D.assistantsSet({ on: true, areas: all, full: Object.fromEntries(Object.keys(all).map((a) => [a, true])) });
+    // private things: not found by any kind, and kinds that do not exist are refused
+    const kinds = (await talk('describe_items')).v.kinds.map((k) => k.kind);
+    let seen = '';
+    for (const kind of kinds) seen += (await talk('find_items', { kind, limit: 200 })).text;
+    const leaks = ['ASSTsecretEvent', 'ASSThiddenPost', 'ASSThiddenTopic', 'ebraword', 'ASSTlockedNote', '/tmp/e2e'].filter((w) => seen.includes(w));
+    const none = []; for (const kind of ['watch', 'vault', 'assistants', 'gmail']) none.push((await talk('find_items', { kind })).bad);
+    out.private = kinds.length === 31 && !leaks.length && seen.includes('ASSTplainEvent') && none.every(Boolean);
+    // one question for a whole project; Deny is what a stray key would press
+    const steps0 = D.history().steps;
+    const build = [
+      { action: 'create', kind: 'project', ref: 'p', fields: { name: 'ASSTgame', first_board: 'Combat' } },
+      { action: 'create', kind: 'milestone', ref: 'm', fields: { project: '$p', title: 'ASSTalpha', start: '2027-02-01' } },
+      { action: 'create', kind: 'card', ref: 'c', fields: { board: 'ASSTgame / Combat', list: 'In Progress', title: 'ASSTdash <b>x</b>', milestone: '$m', priority: 'High', checklist: ['Feel', 'Test'] } },
+      { action: 'create', kind: 'page', fields: { project: '$p', title: 'ASSTdesign', cards: ['$c'], text: '# Pillars\n\nParry in **200 ms** <img src=x onerror=alert(1)>\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n- [ ] tune' } }];
+    let p = change(...build);
+    const asked = await waitAsk();
+    out.question = /these 4 changes/.test(asked) && /1\. Add project “ASSTgame”/.test(asked) && /priority: High/.test(asked) && document.activeElement === q('#confirm-no') && !!q('#confirm-trust');
+    say('SHOT-8'); await wait(500);
+    q('#confirm-no').click();
+    const no = await p;
+    out.denied = no.bad && /denied/.test(no.text) && !D.asstHas('ASSTalpha') && D.history().steps === steps0;
+    const made = await yes(change(...build));
+    if (made.bad) throw new Error(`making it: ${made.text} (asked “${made.asked}”)`);
+    const cardId = made.v && made.v.changes[2].id, pageId = made.v && made.v.changes[3].id;
+    const c1 = (await talk('get_item', { kind: 'card', id: cardId })).v, p1 = (await talk('get_item', { kind: 'page', id: pageId })).v;
+    out.made = c1.list === 'In Progress' && c1.priority === 'High' && c1.milestone === 'ASSTalpha' && c1.checklist.length === 2 && c1.title === 'ASSTdash <b>x</b>'
+      && p1.text === '# Pillars\n\nParry in **200 ms** <img src=x onerror=alert(1)>\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n- [ ] tune' && p1.cards[0] === cardId;
+    // the drop-down lists, shown old -> new
+    const ch = await yes(change({ action: 'update', kind: 'card', id: cardId, fields: { list: 'Done', priority: 'Low', category: null, due: today, reminder: '1 hour before' } }));
+    const c2 = (await talk('get_item', { kind: 'card', id: cardId })).v;
+    out.lists = /list: In Progress → Done/.test(ch.asked) && /priority: High → Low/.test(ch.asked) && c2.list === 'Done' && c2.done === true && c2.reminder === '1 hour before' && c2.due === today;
+    const wrong = await change({ action: 'update', kind: 'card', id: cardId, fields: { priority: 'Huge' } });
+    out.wrong = wrong.bad && /one of: None, Low, Medium, High, Urgent/.test(wrong.text) && box.hidden;
+    // words changed in place in the real text, and the page on screen follows
+    await yes(change({ action: 'update', kind: 'page', id: pageId, fields: { replace_text: [{ find: '200 ms', with: '150 ms' }], append_text: '## Next' } }));
+    const p2 = (await talk('get_item', { kind: 'page', id: pageId })).v;
+    const twice = await change({ action: 'update', kind: 'page', id: pageId, fields: { replace_text: [{ find: 'a', with: 'b' }] } });
+    out.words = p2.text.includes('**150 ms**') && p2.text.endsWith('## Next') && twice.bad && /times/.test(twice.text);
+    // undo takes back one question's worth
+    key('z'); await wait(400);
+    out.undone = (await talk('get_item', { kind: 'page', id: pageId })).v.text.includes('200 ms');
+    // it waits while a window is open, then asks
+    q('[data-mode=calendar]').click(); await wait(300);
+    q('#btn-new').click(); await wait(300);
+    p = change({ action: 'update', kind: 'card', id: cardId, fields: { title: 'ASSTwaited' } });
+    await wait(1200);
+    const held = box.hidden && !q('#overlay').hidden;
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await wait(200);
+    const later = await yes(p);
+    out.waits = held && q('#overlay').hidden && !later.bad && D.asstHas('ASSTwaited');
+    // something changed while the question was open: nothing is kept
+    p = change({ action: 'update', kind: 'card', id: cardId, fields: { title: 'ASSTlate' } });
+    await waitAsk();
+    D.asstRename('ASSTwaited', 'ASSTmine');
+    q('#confirm-yes').click();
+    const late = await p;
+    out.meanwhile = late.bad && /changed in Helium while/.test(late.text) && D.asstHas('ASSTmine') && !D.asstHas('ASSTlate');
+    // nobody answers: it closes by itself and keeps nothing
+    D.assistantsAskMs(1500);
+    const silent = await change({ action: 'update', kind: 'card', id: cardId, fields: { title: 'ASSTsilent' } });
+    D.assistantsAskMs(0);
+    out.expires = silent.bad && /in time/.test(silent.text) && box.hidden && !q('#confirm-trust') && !D.asstHas('ASSTsilent');
+    // 30 minutes without asking, but a delete still asks
+    p = change({ action: 'update', kind: 'card', id: cardId, fields: { title: 'ASSTtrust1' } });
+    await waitAsk(); q('#confirm-trust').click(); await p;
+    const t2 = await change({ action: 'update', kind: 'card', id: cardId, fields: { title: 'ASSTtrust2' } });
+    out.trust = !t2.bad && D.asstHas('ASSTtrust2') && box.hidden && D.mcpPanel().button === 'No asking';
+    p = change({ action: 'delete', kind: 'project', id: made.v.changes[0].id });
+    const del = await waitAsk();
+    out.deleteAsks = /Delete project “ASSTgame” with 1 board, 1 card, 1 milestone and 1 page/.test(del) && !q('#confirm-trust') && q('#confirm-yes').textContent === 'Delete';
+    q('#confirm-yes').click(); await p;
+    out.deleted = !D.asstHas('ASSTtrust2') && (await talk('get_item', { kind: 'page', id: pageId })).bad;
+    q('#btn-mcp').click(); await wait(200); q('#mcp-pop [data-mcp-tab=permissions]').click(); await wait(200);
+    say('SHOT-2'); await wait(400);
+    [...q('#mcp-pop').querySelectorAll('.mcp-asking .link')].find((b) => /each time/.test(b.textContent)).click(); await wait(100);
+    out.stopTrust = !D.assistantsTrusted();
+    q('#mcp-pop [data-mcp-tab=connect]').click(); await wait(100); // as the next check expects to find it
+    q('#btn-mcp').click();
+    // a setting, by its own choices; the permissions themselves are not among them
+    const set = await yes(change({ action: 'update', kind: 'setting', id: 'theme', fields: { value: 'Light' } }));
+    const light = document.body.classList.contains('light');
+    await yes(change({ action: 'update', kind: 'setting', id: 'theme', fields: { value: 'Dark' } }));
+    out.settings = /Theme.*\n.*value: .* → Light/.test(set.asked) && light && !document.body.classList.contains('light') && (await change({ action: 'update', kind: 'setting', id: 'assistants', fields: { value: 'on' } })).bad;
+    // a template of your own can be deleted and brought back (undo did not cover them before 3.3)
+    const tpl = (await yes(change({ action: 'create', kind: 'template', fields: { name: 'ASSTtpl', kind: 'card' } }))).v.changes[0].id;
+    await yes(change({ action: 'delete', kind: 'template', id: tpl }));
+    const tGone = (await talk('get_item', { kind: 'template', id: tpl })).bad;
+    key('z'); await wait(400);
+    out.template = tGone && !(await talk('get_item', { kind: 'template', id: tpl })).bad;
+    await yes(change({ action: 'delete', kind: 'template', id: tpl }));
+    out.log = D.assistants().log.some((e) => e.outcome === 'done') && D.assistants().log.length <= 100 && (await inv('test_mcp_waiting')) === 0;
+    await D.assistantsSet({ on: false, areas: {} }); D.asstUnseed(S); await wait(300);
+    const bad = Object.entries(out).filter(([, v]) => !v).map(([k]) => k);
+    await check('Assistants edit (3.3): what was allowed before 3.3 does not grow; a whole project in one question; drop-down lists; Deny has the focus; undo; 30 minutes without asking, never for a delete; it waits for an open window; private things stay unseen',
+      !bad.length, bad.length ? `failed: ${bad.join(', ')}; kinds ${kinds.length}; leaks [${leaks}]; question “${asked.slice(0, 300)}”; made ${JSON.stringify(made.v || made.text).slice(0, 200)}; card ${JSON.stringify(c1).slice(0, 300)}; page ${JSON.stringify(p1 && p1.text)}; delete “${del}”; late ${late.text}; silent ${silent.text}` : `${Object.keys(out).length} parts: ${Object.keys(out).join(', ')}`);
+  });
+
+  await safe('Settings (3.3): the version stands at the top', async () => {
+    q('[data-mode=settings]').click(); await wait(400);
+    const conf = await inv('update_about'), shown = q('.set-about .set-version');
+    say('SHOT-3'); await wait(300);
+    const top = shown && shown.getBoundingClientRect().top < window.innerHeight / 2;
+    await check('Settings (3.3): the version stands at the top', !!shown && shown.textContent === `Version ${conf.version}` && top, `“${shown && shown.textContent}”, app says ${conf.version}, in the upper half ${top}`);
+  });
+
   await safe('MCP button (3.0): bottom left in the side bar, shows Off / On / Connected; its panel turns Assistants on and off, gives the set-up lines (covered while Private is on), sets permissions, lists activity; Esc and an outside click close it', async () => {
     const D = window.heliumDiagnostics;
     q('[data-mode=calendar]').click(); await wait(300);
@@ -5760,7 +5905,7 @@
     q('#mcp-pop [data-mcp-area=calendar][data-mcp-level=read]').click(); await wait(150);
     q('#mcp-pop [data-mcp-area=tasks][data-mcp-level=write]').click(); await wait(150);
     const permsSet = D.assistants().prefs.areas.calendar === 'read' && D.assistants().prefs.areas.tasks === 'write' && q('#mcp-pop [data-mcp-area=tasks][data-mcp-level=write]').getAttribute('aria-checked') === 'true'
-      && !q('#mcp-pop [data-mcp-area=boards][data-mcp-level=write]');
+      && ['off', 'read', 'write', 'edit'].every((l) => !!q(`#mcp-pop [data-mcp-area=boards][data-mcp-level=${l}]`)) && D.assistants().prefs.full.tasks === true;
     const saved = await (async () => { await wait(400); const d = await inv('load_data'); return d.settings.prefs.assistants.areas.tasks === 'write'; })();
     // Claude connects: the button hears it, and the panel says when it was last used
     const ev0 = D.mcpPanel().connEvents;

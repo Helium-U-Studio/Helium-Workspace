@@ -26,6 +26,7 @@
     const m = state.mode;
     document.body.dataset.mode = m;
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+    if ($('#mode').scrollWidth > $('#mode').clientWidth) $('#mode button.active').scrollIntoView({ block: 'nearest', inline: 'nearest' }); // a small window: the strip scrolls
     $('#cal-nav').hidden = m !== 'calendar';
     $('#views').hidden = m !== 'calendar';
     $('#board-nav').hidden = m !== 'boards';

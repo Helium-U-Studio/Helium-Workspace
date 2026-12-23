@@ -510,6 +510,8 @@ In the event, task or card editor, **Templates** fills the item in from a templa
 
 ## Updating Helium (3.2, needs internet)
 
+The version you have is at the top of **Settings**.
+
 **Settings › Updates › Check for updates.** When there is a new version:
 
 1. **Update** downloads it. You can keep working, or press **Stop**.
@@ -649,17 +651,25 @@ Helium does not read these sites; it shows them.
 - Sites that use DRM (Netflix, Disney+, Prime Video and similar) may refuse to play inside Helium. That is their choice; Helium does not work around it.
 - Right-click a tab, or select it and press Delete, to remove it (Undo is offered). **Settings › Privacy › Clear Watch browsing data** signs you out of every Watch site and deletes what they stored. That data is not encrypted by the workspace lock.
 
-## Assistants: connecting Claude (3.0)
+## Assistants: connecting Claude (3.0, editing since 3.3)
 The quickest way in is the **MCP** button at the bottom left of the side bar. Its dot shows the state (grey Off, amber On, green Connected, pulsing amber when Claude is waiting for your Allow). Press it for the switch, the set-up steps with Copy buttons (Connect), the areas (Permissions) and what Claude asked for (Activity). The same controls are in Settings › Assistants.
 
-Settings › **Assistants** › Let Claude connect › On. Then choose, area by area, Off, Read, or Read and add (Calendar events, Tasks, Sticky notes and Life Notes; Boards and the Library list are read-only).
+Settings › **Assistants** › Let Claude connect › On. Then choose, area by area, **Off**, **Read**, **Add** (read and add) or **Edit** (read, add, change and delete). **Everything below** sets them all at once.
+
+If you used this before 3.3, your areas stay as they were (titles and dates only) until you pick a level again.
 
 1. Press **Copy the set-up lines**.
 2. In Claude Desktop: Settings › Developer › Edit Config, paste them into the file (inside the outer `{ }`; if there is already an `mcpServers` section, add the `helium-workspace` entry to it), save, and restart Claude. In Claude Code: `claude mcp add helium-workspace -- "<the command>" --data "<the folder>"` with the two values from the copied lines.
 3. Ask Claude something like “what is on my calendar this week?”. Helium must be running and unlocked.
 
-- When Claude wants to add an event, a task or a note, Helium shows it with **Allow** and **Deny**. Nothing is added until you press Allow; Ctrl+Z undoes it. Claude cannot change or delete anything.
-- Never shared: anything Sensitive, on the streaming hide-list, locked, or in the Vault; passwords; file paths.
+- **What it can edit:** events, tasks, categories, reminders, alarms; projects, boards, lists, cards (with every drop-down list and the checklist), milestones; documentation pages and columns; Library documents, shelves, tags and document templates; Life Notes, topics, sticky notes; sheets; flashcards, habits, templates; the Lab notebook, plates and timers; Desktop icons and folders, music links, and ordinary settings (theme, size, week start, default reminders, focus lengths, world clocks).
+- **Writing:** Claude can write a page or document with headings, lists, tick boxes, tables, links and code; add to it; or change a few words in place, which keeps your formatting and pictures. Replacing a whole text loses text sizes and fonts, and the question says if pictures would go.
+- **You see each change first.** Helium lists what would change, old value to new value. **Deny** is already chosen, so a key pressed by accident changes nothing. **Allow** keeps all of it. If you do not answer in about two minutes it closes and nothing is changed. If you have a window open, the question waits until you close it.
+- **Allow for 30 minutes** lets Claude add and change without asking. Deleting always asks. The MCP button then says **No asking**; stop it under Permissions › **Ask me each time again**. Something Claude reads could contain text meant to mislead it, so use this when you are watching.
+- **Undo:** Ctrl+Z takes back everything one question covered, except settings and music links.
+- **Never shared or changed:** Watch; the Vault, the lock, passwords, tokens and Gmail; anything Sensitive, locked, or on the streaming hide-list; what Claude itself is allowed to do; programs' paths, files and code; any setting that goes online.
+- Claude cannot add pictures or files.
+- Things to ask: “Make a project for my new game with a board, milestones and a design page”, “Move every High priority card that is overdue to In Progress”, “Tidy the Combat page and add a table of parry timings”.
 - What Claude reads becomes part of your chat with Claude (it goes to Anthropic). Helium itself sends nothing anywhere.
 - Turn it off in the same place: Helium stops listening at once.
 - ChatGPT is not supported yet (it cannot connect to a program on your own computer).

@@ -195,6 +195,7 @@
     api.onUpdateProgress((p) => { upd.got = p.got || 0; upd.total = p.total || 0; updPaint(); });
     try {
       upd.about = await api.updateAbout();
+      if (state.mode === 'settings') render(); // the version at the top of Settings
       const done = await api.updateFinished();
       if (done && done.ok) toast(`Helium is now ${done.to}.`, { label: 'What’s new', fn: () => openNews('changes') }, { safe: true });
       else if (done) toast(`The update to ${done.to} did not go in. Helium is still ${upd.about.version}. Try again in Settings › Updates.`, null, { safe: true });

@@ -73,7 +73,10 @@
   // The app's own rich text as Markdown. Only walks nodes it knows; anything else becomes text.
   // `pages`: a project page. Its pictures become links to their files (doc-media/, as in the full
   // export), headings keep their depth below `level`, and code, tables and checklists are written out.
-  function htmlToMd(html, { pages = false, level = 1 } = {}) {
+  // `asst`: for an assistant that may write it back (72b-assist-edit.js): the same as for a page, with
+  // pictures as numbered places, links inside Helium, and highlights, so that nothing is lost on the way.
+  function htmlToMd(html, { pages = false, level = 1, asst = false } = {}) {
+    let pics = 0;
     const root = document.createElement('template').content; // inert
     const box = document.createElement('div');
     root.append(box);
@@ -85,7 +88,13 @@
       if (node.nodeType === Node.TEXT_NODE) return node.textContent.replace(/\s+/g, ' ');
       if (node.nodeType !== Node.ELEMENT_NODE) return '';
       const inner = () => [...node.childNodes].map(walk).join('');
-      if (pages) {
+      if (asst) {
+        if (node.tagName === 'IMG') return ` ![picture](picture:${++pics}) `;
+        if (node.tagName === 'MARK') { const t = inner().trim(); return t ? `==${t}==` : ''; }
+        const to = node.tagName === 'A' ? node.getAttribute('href') || '' : '';
+        if (/^#(page|lib):/.test(to)) return `[${inner().trim() || 'link'}](${to})`;
+      }
+      if (pages || asst) {
         const t = node.tagName;
         if (t === 'IMG') return `\n\n![${mdLine(node.getAttribute('alt')) || 'picture'}](doc-media/${node.dataset.file})\n\n`;
         if (/^H[1-4]$/.test(t)) return `\n\n${'#'.repeat(Math.min(6, level + Number(t[1])))} ${mdLine(inner())}\n\n`;

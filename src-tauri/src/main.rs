@@ -36,10 +36,13 @@ mod share;
 mod storage;
 mod stt;
 mod synth;
+mod system;
 mod toast_id;
 mod todoscan;
 mod updates;
 mod vault;
+mod vaultdir;
+mod vaultold;
 #[cfg(feature = "watch")]
 mod watch;
 #[cfg(feature = "watch-spike")]
@@ -104,6 +107,8 @@ struct AppState {
     backup_checked: Mutex<Option<Instant>>,
     /// the vault's key while it is unlocked, and its auto-lock watcher (vault.rs)
     vault: Arc<vault::Vault>,
+    /// keep awake, and what airplane mode turned off (system.rs)
+    system: system::Kept,
     /// offline speech-to-text: one job at a time (stt.rs)
     stt: stt::Stt,
     /// 2.9 Stream privacy: the switch, held notifications, windows it hid (privacy.rs)
@@ -2698,6 +2703,24 @@ fn library_open(app: AppHandle, state: State<'_, AppState>, file: String) -> Res
         .map_err(e2s)
 }
 
+// ---------------------------------------------------------------- the computer's switches (system.rs)
+
+/// Wi-Fi, Bluetooth, sound, brightness and the rest, as they are now; null where not possible
+#[tauri::command]
+async fn system_status(app: AppHandle) -> Result<Value, String> {
+    off_the_pool(move || Ok(app.state::<AppState>().system.status())).await
+}
+/// Programs making sound, for the mixer
+#[tauri::command]
+async fn system_apps(app: AppHandle) -> Result<Value, String> {
+    off_the_pool(move || Ok(app.state::<AppState>().system.apps())).await
+}
+/// Changes one of them
+#[tauri::command]
+async fn system_set(app: AppHandle, what: String, value: Value) -> Result<(), String> {
+    off_the_pool(move || app.state::<AppState>().system.set(&what, &value)).await
+}
+
 // ---------------------------------------------------------------- vault (vault.rs)
 // Every call runs on a blocking thread: making a key takes about half a second and adding a big
 // file takes as long as reading it. Passwords arrive as plain strings over IPC and are moved into
@@ -2713,6 +2736,27 @@ async fn with_vault<T: Send + 'static>(
         work(&state.vault, &state.data_dir)
     })
     .await
+}
+/// Documents › Helium Vault, until the user chooses another folder
+fn vault_default_place(app: &AppHandle) -> PathBuf {
+    #[cfg(feature = "e2e")]
+    if let Some(d) = std::env::var_os("CAL_TEST_VAULT_DIR") {
+        return PathBuf::from(d);
+    }
+    app.path()
+        .document_dir()
+        .or_else(|_| app.path().home_dir())
+        .unwrap_or_default()
+        .join(vaultdir::FOLDER_NAME)
+}
+/// Files Explorer or Finder asked Helium to open. Only `.hwvault` and `.hwlock` files are kept; the
+/// page is told that some came and asks what they are, by name.
+fn files_opened(app: &AppHandle, files: impl Iterator<Item = PathBuf>) {
+    if let Some(state) = app.try_state::<AppState>() {
+        if state.vault.arrive(files) {
+            let _ = app.emit_to("main", "vault-arrived", ());
+        }
+    }
 }
 #[tauri::command]
 async fn vault_status(app: AppHandle) -> Result<Value, String> {
@@ -2738,12 +2782,8 @@ async fn vault_recover(app: AppHandle, code: String, password: String) -> Result
     with_vault(app, move |v, d| v.recover(d, code, password)).await
 }
 #[tauri::command]
-async fn vault_lock(app: AppHandle) -> Result<(), String> {
-    with_vault(app, |v, _| {
-        v.lock();
-        Ok(())
-    })
-    .await
+async fn vault_lock(app: AppHandle) -> Result<Vec<String>, String> {
+    with_vault(app, |v, _| Ok(v.lock())).await
 }
 #[tauri::command]
 async fn vault_change_password(
@@ -2758,14 +2798,15 @@ async fn vault_change_password(
 fn vault_set_idle(state: State<'_, AppState>, minutes: u64) {
     state.vault.set_idle(minutes);
 }
-/// Picks files and encrypts them into the vault (the originals stay where they are)
+/// Picks files and encrypts them into the vault. The originals stay until the page has asked the
+/// user and calls `vault_delete_originals`
 #[tauri::command]
 async fn vault_add(app: AppHandle) -> Result<Value, String> {
     let picked = pick_files(&app, "Add files to the vault", "Files to encrypt", &[]);
     if picked.is_empty() {
         return Ok(Value::Null);
     }
-    with_vault(app, move |v, _| v.add(&picked)).await
+    with_vault(app, move |v, d| v.add(&picked, &vaultdir::Roots::here(d))).await
 }
 /// Encrypts a Library file into the vault under `name`; the page removes the Library item only
 /// after this has succeeded (the add checks the sealed copy opens first)
@@ -2835,6 +2876,82 @@ async fn vault_rename(app: AppHandle, id: String, name: String) -> Result<Value,
 async fn vault_delete(app: AppHandle, id: String) -> Result<Value, String> {
     with_vault(app, move |v, _| v.delete(&id)).await
 }
+/// Deletes the originals the user ticked (numbers from the last `vault_add` or `vault_lock_file`)
+#[tauri::command]
+async fn vault_delete_originals(app: AppHandle, which: Vec<usize>) -> Result<Value, String> {
+    with_vault(app, move |v, _| Ok(v.delete_originals(&which))).await
+}
+/// Makes a text file or a document inside the vault: `{ id, files }`
+#[tauri::command]
+async fn vault_new(app: AppHandle, name: String, text: String) -> Result<Value, String> {
+    let text = Zeroizing::new(text);
+    with_vault(app, move |v, _| v.new_file(&name, text.as_bytes())).await
+}
+/// Saves what the vault's editor holds, encrypted: `{ size, modified }`
+#[tauri::command]
+async fn vault_save(app: AppHandle, id: String, text: String) -> Result<Value, String> {
+    let text = Zeroizing::new(text);
+    with_vault(app, move |v, _| v.save(&id, text.as_bytes())).await
+}
+/// Chooses where a new vault's folder goes, or where an older vault moves to; the status after,
+/// or null when cancelled
+#[tauri::command]
+async fn vault_choose_place(app: AppHandle) -> Result<Value, String> {
+    let title = "Where should the vault folder be?";
+    let Some(d) = pick_folder_for(&app, title, "CAL_TEST_PICK_VAULTDIR") else {
+        return Ok(Value::Null);
+    };
+    with_vault(app, move |v, data| {
+        v.set_place(vaultdir::folder_for(&d));
+        v.status(data)
+    })
+    .await
+}
+/// Moves the vault folder (or, when it is not there, says where it is now); the list, or null
+#[tauri::command]
+async fn vault_move(app: AppHandle) -> Result<Value, String> {
+    let title = "Where should the vault folder be?";
+    let Some(d) = pick_folder_for(&app, title, "CAL_TEST_PICK_VAULTDIR") else {
+        return Ok(Value::Null);
+    };
+    with_vault(app, move |v, data| v.move_to(data, &d)).await
+}
+#[tauri::command]
+async fn vault_hide_names(app: AppHandle, hide: bool) -> Result<Value, String> {
+    with_vault(app, move |v, d| v.hide_names(d, hide)).await
+}
+#[tauri::command]
+async fn vault_delete_kept(app: AppHandle) -> Result<(), String> {
+    with_vault(app, |v, d| v.delete_kept(d)).await
+}
+/// Opens the vault folder in Explorer or Finder, with file `id` selected when there is one
+#[tauri::command]
+async fn vault_show(app: AppHandle, id: Option<String>) -> Result<(), String> {
+    let opener = app.clone();
+    let one = id.is_some();
+    let p = with_vault(app, move |v, _| v.place_of(id.as_deref())).await?;
+    #[cfg(feature = "e2e")]
+    if std::env::var_os("CAL_TEST_NO_OPEN").is_some() {
+        return Ok(());
+    }
+    if one {
+        return opener.opener().reveal_item_in_dir(p).map_err(e2s);
+    }
+    opener
+        .opener()
+        .open_path(p.to_string_lossy(), None::<&str>)
+        .map_err(e2s)
+}
+/// The vault and locked files that were double-clicked: `{ vault: [names], locks: [names] }`
+#[tauri::command]
+async fn vault_arrivals(app: AppHandle) -> Result<Value, String> {
+    with_vault(app, |v, d| Ok(v.arrivals(d))).await
+}
+/// Those files as list entries, once the vault is open: `{ files, failed }`
+#[tauri::command]
+async fn vault_visit(app: AppHandle) -> Result<Value, String> {
+    with_vault(app, |v, _| v.visit()).await
+}
 /// Picks files for Lock a file (`kind` "lock") or Unlock a file ("unlock"); returns their names.
 /// The paths stay here; the page refers to them by number.
 #[tauri::command]
@@ -2846,14 +2963,18 @@ async fn vault_pick(app: AppHandle, kind: String) -> Result<Vec<String>, String>
     };
     with_vault(app, move |v, _| Ok(v.set_picked(picked))).await
 }
-/// Locks picked file `i` into `<name>.hwlock` beside it: `{ name, folder, shown }`, where `shown`
-/// is the number to pass to `vault_show_folder`
+/// Locks picked file `i` into `<name>.hwlock` beside it: `{ name, folder, shown, originals }`,
+/// where `shown` is the number to pass to `vault_show_folder`, and `originals` is as in `vault_add`
 #[tauri::command]
 async fn vault_lock_file(app: AppHandle, i: usize, password: String) -> Result<Value, String> {
     let password = Zeroizing::new(password);
-    with_vault(app, move |v, _| {
-        let out = vault::lock_file(&v.picked(i)?, password)?;
-        Ok(written(v, out))
+    with_vault(app, move |v, d| {
+        let src = v.picked(i)?;
+        let was = vault::seen(&src);
+        let out = vault::lock_file(&src, password)?;
+        let mut r = written(v, out);
+        r["originals"] = v.locked_original(&src, was, &vaultdir::Roots::here(d));
+        Ok(r)
     })
     .await
 }
@@ -3623,8 +3744,12 @@ fn main() {
                     .unwrap_or_else(|_| tauri::http::Response::new(Vec::new())),
             }
         })
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_main(app)
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            show_main(app);
+            files_opened(
+                app,
+                args.into_iter().skip(1).map(|a| Path::new(&cwd).join(a)),
+            );
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -3796,6 +3921,9 @@ fn main() {
                     lock_seal_text,
                     lock_open_text,
                     library_set_text,
+                    system_status,
+                    system_apps,
+                    system_set,
                     vault_status,
                     vault_create,
                     vault_unlock,
@@ -3809,6 +3937,16 @@ fn main() {
                     vault_export,
                     vault_open,
                     vault_rename,
+                    vault_delete_originals,
+                    vault_new,
+                    vault_save,
+                    vault_choose_place,
+                    vault_move,
+                    vault_hide_names,
+                    vault_delete_kept,
+                    vault_show,
+                    vault_arrivals,
+                    vault_visit,
                     vault_delete,
                     vault_pick,
                     vault_lock_file,
@@ -3915,6 +4053,8 @@ fn main() {
                     #[cfg(feature = "e2e")]
                     test_file_has,
                     #[cfg(feature = "e2e")]
+                    test_open_file,
+                    #[cfg(feature = "e2e")]
                     test_read_bytes,
                     #[cfg(feature = "e2e")]
                     test_devlinks_hide,
@@ -3959,9 +4099,12 @@ fn main() {
             // copies opened from the vault in other programs never outlive a run of the app
             vault::clear_open_dir();
             let vault = Arc::new(vault::Vault::default());
+            vault.set_place(vault_default_place(&handle));
+            // a vault file or locked file that was double-clicked; the page asks for it when ready
+            vault.arrive(std::env::args_os().skip(1).map(PathBuf::from));
             let on_lock = handle.clone();
-            vault.start_watcher(move || {
-                let _ = on_lock.emit("vault-locked", ());
+            vault.start_watcher(move |unsaved| {
+                let _ = on_lock.emit("vault-locked", unsaved);
             });
             reroute::init(dir.clone());
             let dir_for_privacy = dir.clone();
@@ -3969,6 +4112,7 @@ fn main() {
                 stt: stt::Stt::default(),
                 updates: updates::Updates::default(),
                 vault,
+                system: system::Kept::default(),
                 search,
                 backup_checked: Mutex::new(None),
                 data_dir: dir,
@@ -4132,6 +4276,12 @@ fn main() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 leaving(app);
+            }
+            // macOS hands double-clicked files over as an event, not as arguments
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                show_main(app);
+                files_opened(app, urls.iter().filter_map(|u| u.to_file_path().ok()));
             }
             // stay alive in the tray when the window is hidden
             if let tauri::RunEvent::ExitRequested {
@@ -4512,6 +4662,12 @@ fn test_dir_files(path: String) -> Vec<(String, u64)> {
     walk(Path::new(&path), Path::new(&path), &mut out);
     out.sort();
     out
+}
+/// Scripted tests only: as if a file had been double-clicked in Explorer.
+#[cfg(feature = "e2e")]
+#[tauri::command(async)]
+fn test_open_file(app: AppHandle, path: String) {
+    files_opened(&app, std::iter::once(PathBuf::from(path)));
 }
 /// Scripted tests only: whether a file holds `needle` (None when it can't be read)
 #[cfg(feature = "e2e")]

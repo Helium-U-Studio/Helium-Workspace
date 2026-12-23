@@ -134,6 +134,20 @@ Added in 3.3.2 (all optional; schema stays 9):
 
 3.3.1 opens a file with these: a living wallpaper shows as the default background, and the cards lie as they did before.
 
+Added in 3.4.0 (all optional; schema stays 9):
+
+| Where | Field | Notes |
+|---|---|---|
+| `settings.prefs.look` | unchanged | `"current"` is shown as Helium |
+| `settings.prefs.grabScroll` | boolean | `false` turns dragging the background off |
+| `settings.prefs.fsBar` | `"keep"` or `"hide"` | the bar in full screen; anything but `hide` keeps it |
+| `settings.prefs.widgets` | `["clock", "day", …]` | which widgets show, in order; missing means all. Unknown names are left out |
+| `settings.prefs.clockFace` | `white`, `black`, `numbers`, `lines`, `clear` or `digital` | |
+| `desktop.look.quote` | boolean | the line under the greeting (true unless it is false) |
+| `desktop.cards.v` | 1 | set once the new cards (`clock`, `controls`, `mixer`) have been added to `hidden`, so they start off |
+
+3.3.2 opens a file with these and leaves out what it does not know when it saves. The computer's switches are never stored.
+
 ### Project pages (version 9)
 
 `{ id, ws, parent, pos, column, order, title, summary, banner, html, cards, sensitive?, created, updated }`
@@ -363,11 +377,17 @@ Not part of `calendar-data.json` or backups. Holds the speech model (`ggml-base.
 whisper.cpp `.bin` the user chose); a `.part` file is a download in progress and is removed if it
 fails. Delete the folder to remove the model; Settings › Speech to text can get it again.
 
-## The vault folder (`vault/`, 2.6.0-alpha.1)
+## The vault (`vault/` and the *Helium Vault* folder)
 
-Not part of `calendar-data.json`. `vault/vault.json` holds the format name and version (1), the
-Argon2id settings, the vault key sealed with the password and with the recovery key, and the
-sealed list of files; `vault/<id>.hwv` are the files, sealed in 1 MiB pieces. A locked file is a
-single `*.hwlock`. Byte layouts, the list's fields and the rules for each are in docs/VAULT.md.
-Nothing in this folder is readable without the password or the recovery key; the search index
-never sees it.
+Not part of `calendar-data.json`, and not in the daily backups; Export everything includes both.
+
+| What | Holds |
+|---|---|
+| `vault/vault.json`, version 2 (3.4.0) | Argon2id settings, the vault key sealed with the password and with the recovery key, where the folder is, whether names are hidden |
+| *Helium Vault* folder: `*.hwvault` | one encrypted file each, with its own key and name sealed at the front |
+| the same folder: `Helium vault key - keep this.json` | a copy of the header |
+| `vault/before-3.4/` | the vault as it was in version 1 (2.6.0 to 3.3.2): `<id>.hwv` files and the old `vault.json`. Kept until the user deletes it |
+| `*.hwlock`, anywhere | one file with its own password; unchanged since 2.6.0 |
+
+Migration from version 1 runs at the first unlock, can be stopped at any point and carries on at the next. Byte layouts and how
+to go back are in docs/VAULT.md. Nothing here is readable without the password or the recovery key; the search never sees it.

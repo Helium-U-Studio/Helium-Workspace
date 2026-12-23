@@ -2,7 +2,7 @@
   // Cards that each show something live from one part of the app and open it with a click. The
   // user picks which cards show (state.desktop.cards.hidden). Everything is built from state on
   // each render; the big clock is one timeout, re-armed each minute only while it is on screen.
-  const HD_CARDS = [['today', 'Today'], ['tasks', 'Tasks'], ['focus', 'Focus'], ['boards', 'Projects'], ['reading', 'Continue reading'], ['flash', 'Flashcards'], ['notes', 'Notes'], ['life', 'Life Notes'], ['habits', 'Habits'], ['news', 'News'], ['status', 'At a glance']];
+  const HD_CARDS = [['today', 'Today'], ['tasks', 'Tasks'], ['focus', 'Focus'], ['boards', 'Projects'], ['reading', 'Continue reading'], ['flash', 'Flashcards'], ['notes', 'Notes'], ['life', 'Life Notes'], ['habits', 'Habits'], ['news', 'News'], ['status', 'At a glance'], ['clock', 'Clock'], ['controls', 'Controls'], ['mixer', 'Sound mixer']];
   const HD_ROWS = 5; // rows in a list card
   const HD_TASKS = 6;
   const hd = { clock: 0 };
@@ -36,6 +36,12 @@
     c.append(head, ...body.filter(Boolean));
     return c;
   }
+  // the clock from Widgets, and the places of the world clock beside it
+  function hdClockCard() {
+    const row = el('div', 'hd-faces'); row.append(clockWidget());
+    for (const [name, , tz] of savedCities().slice(0, 3)) { const c = el('span', 'wg-city'); c.append(clockFace('lines', tz), el('b', null, name)); row.append(c); }
+    return hdCard('clock', 'Clock', '◷', null, row);
+  }
   function hdRow(text, hint, onClick, dot) {
     const r = el(onClick ? 'button' : 'div', 'hd-row' + (onClick ? ' hd-link' : ''));
     if (dot) { const d = el('span', 'wg-dot'); d.style.background = dot; r.append(d); }
@@ -47,6 +53,21 @@
   const hdBar = (frac) => { const b = el('div', 'hd-bar'); const f = el('div', 'hd-bar-fill'); f.style.width = `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`; b.append(f); b.setAttribute('role', 'progressbar'); b.setAttribute('aria-valuenow', String(Math.round(frac * 100))); b.setAttribute('aria-valuemin', '0'); b.setAttribute('aria-valuemax', '100'); return b; };
   const hdEmpty = (t) => el('p', 'set-hint hd-empty', t);
 
+  // a line from history, a new one every day; a click shows another (quotes.js)
+  let quoteMore = 0;
+  function quoteLine(now) {
+    const day = Math.floor(R.startOfDay(now) / R.DAY);
+    const b = el('button', 'hd-quote');
+    b.type = 'button'; b.title = 'Show another';
+    const paint = () => {
+      const q = window.Quotes.forDay(day, quoteMore);
+      b.replaceChildren(el('q', null, q.text), el('span', 'hd-quote-who', `${q.who}, ${q.src || 'attributed'}`));
+    };
+    b.onclick = () => { quoteMore++; paint(); if (!calmMotion()) b.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' }); };
+    paint();
+    return b;
+  }
+
   // ---- the top: greeting, clock, note to self, search, quick actions ----
   function hdHero() {
     const now = new Date();
@@ -57,11 +78,12 @@
     const look = deskLook();
     hero.dataset.clock = look.clock;
     left.append(...[look.greet ? el('div', 'hd-greet', look.name ? `${greeting(now)}, ${pvText(look.name)}` : greeting(now)) : null, look.clock === 'off' ? null : clock].filter(Boolean), el('div', 'hd-date', now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })));
+    if (look.quote) left.append(quoteLine(now));
     const self = vPosts().filter((p) => p.pinned && textOf(p.html));
     if (self.length) {
       const day = Math.floor(R.startOfDay(now) / R.DAY);
       const p = self[day % self.length];
-      const line = el('button', 'hd-self', pvItemHidden(p, 'body') ? PV_BAR : `“${p.title || textOf(p.html).slice(0, 90)}”`);
+      const line = el('button', 'hd-self', pvItemHidden(p, 'body') ? PV_BAR : `Note to self: ${p.title || textOf(p.html).slice(0, 90)}`);
       line.title = 'Your pinned note to self: open it';
       line.onclick = () => goLibrary('life', () => { lifeUI.topic = 'all'; lifeUI.post = p.id; renderLibrary(); });
       left.append(line);
@@ -256,7 +278,7 @@
     const look = deskLook();
     const dash = el('div', `hd hd-style-${lookNow() === 'current' ? look.style : 'frost'} hd-${look.density}`);
     const hidden = hdHidden();
-    const makers = { today: hdToday, tasks: hdTasks, focus: hdFocus, boards: hdBoards, reading: hdReading, flash: hdFlash, notes: hdNotes, life: hdLife, habits: hdHabits, news: hdNews, status: hdStatus };
+    const makers = { today: hdToday, tasks: hdTasks, focus: hdFocus, boards: hdBoards, reading: hdReading, flash: hdFlash, notes: hdNotes, life: hdLife, habits: hdHabits, news: hdNews, status: hdStatus, clock: hdClockCard, controls: () => hdCard('controls', 'Controls', '⌘', null, sysBox('controls')), mixer: () => hdCard('mixer', 'Sound mixer', '♫', null, sysBox('mixer')) };
     const grid = el('div', 'hd-grid');
     // placed by hand: the cards are in the page in the order they are read (78-free-cards.js)
     const shown = look.order.filter((id) => !hidden.has(id) && makers[id]);

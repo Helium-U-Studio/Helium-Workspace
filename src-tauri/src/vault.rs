@@ -1,14 +1,18 @@
 //! The vault (Library › Vault) and locked files: files encrypted on this computer with a key made
-//! from a password. Format, threads and decisions: docs/VAULT.md and decision 011.
+//! from a password. Format, threads and decisions: docs/VAULT.md, decisions 011 and 053.
+//! The files themselves and the folder they are in: vaultdir.rs. Storage before 3.4: vaultold.rs.
 //!
 //! Only this module ever holds a key or a password. The page gets names, sizes and, for viewing,
 //! decrypted bytes. Keys are wiped (`zeroize`) when the vault locks and whenever they are dropped.
 
+use crate::vaultdir::{self, Front, Label, Origin, Roots};
+use crate::vaultold;
 use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -23,9 +27,8 @@ const SALT_LEN: usize = 16;
 pub(crate) const NONCE_LEN: usize = 12;
 pub(crate) const PREFIX_LEN: usize = 8;
 /// `vault.json` versions this build reads
-const FORMAT_VERSION: u64 = 1;
+const FORMAT_VERSION: u64 = 2;
 const FORMAT_NAME: &str = "helium-vault";
-const FILE_MAGIC: &[u8; 4] = b"HWV1";
 const LOCK_MAGIC: &[u8] = b"HWLOCK1\n";
 /// the end of a locked file's one-line header must come within this many bytes
 const LOCK_HEADER_MAX: usize = 1024;
@@ -35,6 +38,8 @@ pub const MAX_FILE: u64 = 8 << 30;
 pub const VIEW_MAX: u64 = 300 << 20;
 const MAX_FILES: usize = 10_000;
 const NAME_MAX: usize = 255;
+/// the name of a file that has none
+pub(crate) const NAME_FALLBACK: &str = "file";
 pub const MIN_PASSWORD: usize = 8;
 const MAX_PASSWORD: usize = 1024;
 /// how often the watcher looks at whether the vault should lock itself
@@ -44,6 +49,8 @@ pub const IDLE_DEFAULT: Duration = Duration::from_secs(10 * 60);
 const IDLE_MAX_MIN: u64 = 240;
 /// the folder (in the system's temporary folder) for copies opened in other programs
 const OPEN_DIR: &str = "helium-vault-open";
+/// the ending of a document written in the vault
+const DOC_EXT: &str = "hdoc";
 pub(crate) const RECOVERY_BYTES: usize = 20;
 const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -78,43 +85,76 @@ pub(crate) fn kdf_now() -> Kdf {
 
 pub(crate) type Key = Zeroizing<[u8; KEY_LEN]>;
 
-/// One file in the open vault. `key` is wiped when the entry is dropped.
+/// One file in the open vault. Its key (in `front`) is wiped when the entry is dropped.
 struct Entry {
-    id: String,
+    /// what the page calls it by
+    handle: String,
+    path: PathBuf,
     name: String,
-    size: u64,
     kind: &'static str,
-    added: u64,
-    key: Key,
+    front: Front,
+    seen: Seen,
 }
 
 /// The unlocked vault: its key and its list.
 struct Open {
-    dir: PathBuf,
+    folder: PathBuf,
+    /// names in the folder are letters and digits
+    hide: bool,
     key: Key,
     files: Vec<Entry>,
+    /// files of this vault that were opened from somewhere else
+    guests: Vec<Entry>,
+    /// files in the folder that cannot be opened, and why
+    bad: Vec<(String, String)>,
     used: Instant,
 }
 
-/// The vault's state, kept in the app's state. The lock is held for the whole of each call, so
-/// list writes never interleave. Lock order: this is never taken while another app lock is held.
+/// A decrypted copy another program was given. It holds no key, so it outlives a lock while that
+/// program still has the file open.
+struct Outside {
+    handle: String,
+    name: String,
+    copy: PathBuf,
+    /// what it held when it was last the same as the vault's
+    sum: Vec<u8>,
+    seen: Seen,
+}
+
+/// The vault's state, kept in the app's state. The `open` lock is held for the whole of each call,
+/// so writes never interleave. Lock order: `outside`, then `open`, then the small ones; none of
+/// them is taken while another app lock is held.
 pub struct Vault {
     open: Mutex<Option<Open>>,
+    outside: Mutex<Vec<Outside>>,
     idle: Mutex<Duration>,
     /// closing this channel stops the watcher thread
     stop: Mutex<Option<Sender<()>>>,
+    /// where a new vault's folder goes
+    place: Mutex<PathBuf>,
     /// files the user last picked for Lock a file / Unlock a file; the page refers to them by
     /// number, so it can never name a path itself
     picked: Mutex<Vec<PathBuf>>,
+    /// files encrypted last whose originals may be deleted, by number too
+    originals: Mutex<Vec<(PathBuf, Seen)>>,
+    /// files double-clicked in Explorer that the page has not asked about yet
+    arrived: Mutex<Vec<PathBuf>>,
+    /// those that wait for the vault to be unlocked
+    visits: Mutex<Vec<PathBuf>>,
 }
 
 impl Default for Vault {
     fn default() -> Self {
         Vault {
             open: Mutex::new(None),
+            outside: Mutex::new(Vec::new()),
             idle: Mutex::new(IDLE_DEFAULT),
             stop: Mutex::new(None),
+            place: Mutex::new(PathBuf::from(vaultdir::FOLDER_NAME)),
             picked: Mutex::new(Vec::new()),
+            originals: Mutex::new(Vec::new()),
+            arrived: Mutex::new(Vec::new()),
+            visits: Mutex::new(Vec::new()),
         }
     }
 }
@@ -149,15 +189,20 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// The vault's folder inside the app's data folder
+/// Where Helium keeps the vault's header, inside its data folder. The files are in the folder the
+/// user chose (vaultdir.rs).
 pub fn dir(data: &Path) -> PathBuf {
     data.join("vault")
 }
-fn header_path(vdir: &Path) -> PathBuf {
-    vdir.join("vault.json")
+/// The folder the vault's files are in, for a full export; `None` with no vault or an older one
+pub fn files_folder(data: &Path) -> Option<PathBuf> {
+    let h = read_header(&header_path(&dir(data))).ok()??;
+    (version_of(&h) > 1)
+        .then(|| folder_of(&h))
+        .filter(|p| p.is_dir())
 }
-fn file_path(vdir: &Path, id: &str) -> PathBuf {
-    vdir.join(format!("{id}.hwv"))
+pub(crate) fn header_path(vdir: &Path) -> PathBuf {
+    vdir.join("vault.json")
 }
 /// The folder for copies opened in other programs (cleared on lock, exit and start)
 pub fn open_dir() -> PathBuf {
@@ -170,10 +215,6 @@ pub(crate) fn random<const N: usize>() -> Result<[u8; N], String> {
     let mut b = [0u8; N];
     aws_lc_rs::rand::fill(&mut b).map_err(|_| "The system gave no random numbers.".to_string())?;
     Ok(b)
-}
-fn new_id() -> Result<String, String> {
-    let b: [u8; 16] = random()?;
-    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 pub(crate) fn aead(key: &[u8; KEY_LEN]) -> Result<LessSafeKey, String> {
     UnboundKey::new(&AES_256_GCM, key)
@@ -214,7 +255,7 @@ pub(crate) fn kdf_from(v: &Value) -> Result<Kdf, String> {
         p: n("p")?,
     })
 }
-fn b64(v: &Value, name: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn b64(v: &Value, name: &str) -> Result<Vec<u8>, String> {
     v.get(name)
         .and_then(Value::as_str)
         .and_then(|s| B64.decode(s).ok())
@@ -253,6 +294,50 @@ pub(crate) fn open_blob(
     Ok(Some(buf))
 }
 
+/// Seals `plain` with a fresh random nonce, as bytes: the nonce, then the sealed data and its tag
+pub(crate) fn seal_bytes(key: &[u8; KEY_LEN], aad: &[u8], plain: &[u8]) -> Result<Vec<u8>, String> {
+    let nonce: [u8; NONCE_LEN] = random()?;
+    let mut buf = Vec::with_capacity(NONCE_LEN + plain.len() + TAG);
+    buf.extend_from_slice(&nonce);
+    buf.extend_from_slice(plain);
+    let tag = aead(key)?
+        .seal_in_place_separate_tag(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(aad),
+            &mut buf[NONCE_LEN..],
+        )
+        .map_err(|_| "Could not encrypt.".to_string())?;
+    buf.extend_from_slice(tag.as_ref());
+    Ok(buf)
+}
+/// Opens what `seal_bytes` made, in place; `None` when the key is wrong or anything was changed
+pub(crate) fn open_bytes(
+    key: &[u8; KEY_LEN],
+    aad: &[u8],
+    sealed: &mut [u8],
+) -> Option<Zeroizing<Vec<u8>>> {
+    let (nonce, data) = sealed.split_at_mut_checked(NONCE_LEN)?;
+    let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
+    let plain = aead(key)
+        .ok()?
+        .open_in_place(nonce, Aad::from(aad), data)
+        .ok()?;
+    Some(Zeroizing::new(plain.to_vec()))
+}
+/// A file's key as text for its sealed front part, and back
+pub(crate) fn key_text(key: &Key) -> String {
+    B64.encode(&key[..])
+}
+pub(crate) fn key_of(text: &str) -> Option<Key> {
+    let raw = Zeroizing::new(B64.decode(text).ok()?);
+    if raw.len() != KEY_LEN {
+        return None;
+    }
+    let mut key: Key = Zeroizing::new([0u8; KEY_LEN]);
+    key.copy_from_slice(&raw);
+    Some(key)
+}
+
 /// Writes `bytes` to `path` safely: a temporary file, flushed to disk, then renamed over it.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
@@ -265,7 +350,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// Fills `buf` from `r` until it is full or the input ends; returns how much was read.
-fn read_full(r: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
+pub(crate) fn read_full(r: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
     let mut at = 0;
     while at < buf.len() {
         match r.read(&mut buf[at..]) {
@@ -362,7 +447,7 @@ fn seal_stream(
 
 /// Opens the pieces on `r` into `w`; fails (without having shown anything wrong) when a piece
 /// was changed, swapped, dropped or cut short.
-fn open_stream(
+pub(crate) fn open_stream(
     key: &[u8; KEY_LEN],
     prefix: &[u8; PREFIX_LEN],
     head: &[u8],
@@ -401,10 +486,6 @@ fn open_stream(
     }
 }
 
-fn file_head(id: &str) -> Vec<u8> {
-    [b"helium-vault-file".as_slice(), id.as_bytes()].concat()
-}
-
 /// What the page does with a file: show a PDF, a picture or text in the app, or nothing.
 fn kind_of(name: &str) -> &'static str {
     let ext = Path::new(name)
@@ -415,13 +496,17 @@ fn kind_of(name: &str) -> &'static str {
     match ext.as_str() {
         "pdf" => "pdf",
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => "image",
-        "txt" | "md" | "csv" | "json" | "log" | "tsv" => "text",
+        "txt" | "md" | "csv" | "json" | "log" | "tsv" | "ini" | "cfg" | "conf" | "yaml" | "yml"
+        | "toml" | "xml" | "html" | "htm" | "css" | "js" | "ts" | "py" | "rs" | "lua" | "luau"
+        | "c" | "h" | "cpp" | "cs" | "java" | "sql" | "sh" | "bat" | "ps1" | "srt" => "text",
+        // a document written in the vault: a web page Helium made (docs/VAULT.md)
+        DOC_EXT => "doc",
         _ => "other",
     }
 }
 
 /// A name that is safe as a file name on Windows and macOS (no folders, no reserved characters).
-fn clean_name(name: &str) -> String {
+pub(crate) fn clean_name(name: &str) -> String {
     let mut s: String = name
         .chars()
         .map(|c| {
@@ -434,7 +519,7 @@ fn clean_name(name: &str) -> String {
         .collect();
     s = s.trim().trim_matches('.').trim().to_string();
     if s.is_empty() {
-        s = "file".into();
+        s = NAME_FALLBACK.into();
     }
     if s.chars().count() > NAME_MAX {
         s = s.chars().take(NAME_MAX).collect();
@@ -507,14 +592,13 @@ pub(crate) fn recovery_bytes(text: &str) -> Option<Zeroizing<[u8; RECOVERY_BYTES
     (at == RECOVERY_BYTES).then_some(out)
 }
 
-// ---------------------------------------------------------------- the vault header and list
+// ---------------------------------------------------------------- the vault's header
 
 const AAD_PASS: &[u8] = b"helium-vault v1 password";
 const AAD_RECOVERY: &[u8] = b"helium-vault v1 recovery";
-const AAD_INDEX: &[u8] = b"helium-vault v1 index";
 
-fn read_header(vdir: &Path) -> Result<Option<Value>, String> {
-    let bytes = match fs::read(header_path(vdir)) {
+pub(crate) fn read_header(path: &Path) -> Result<Option<Value>, String> {
+    let bytes = match fs::read(path) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("Could not read the vault: {e}")),
@@ -524,136 +608,201 @@ fn read_header(vdir: &Path) -> Result<Option<Value>, String> {
     if v.get("format").and_then(Value::as_str) != Some(FORMAT_NAME) {
         return Err("The vault file is damaged (format).".into());
     }
-    let ver = v.get("version").and_then(Value::as_u64).unwrap_or(0);
-    if ver > FORMAT_VERSION {
+    if version_of(&v) > FORMAT_VERSION {
         return Err("This vault was made by a newer version of Helium Workspace. Update the app to open it.".into());
     }
     Ok(Some(v))
 }
+fn version_of(header: &Value) -> u64 {
+    header.get("version").and_then(Value::as_u64).unwrap_or(0)
+}
+fn save_header(vdir: &Path, header: &Value) -> Result<(), String> {
+    fs::create_dir_all(vdir).map_err(|e| format!("Could not save the vault: {e}"))?;
+    let bytes = serde_json::to_vec_pretty(header).map_err(|e| e.to_string())?;
+    write_atomic(&header_path(vdir), &bytes).map_err(|e| format!("Could not save the vault: {e}"))
+}
+fn folder_of(header: &Value) -> PathBuf {
+    PathBuf::from(header.get("folder").and_then(Value::as_str).unwrap_or(""))
+}
+/// Whether the header kept in `folder` is this vault's; `None` when there is none there.
+pub(crate) fn holds(folder: &Path, id: &str) -> Option<bool> {
+    match read_header(&folder.join(vaultdir::HEADER_COPY)) {
+        Ok(None) => None,
+        Ok(Some(h)) => Some(h.get("id").and_then(Value::as_str) == Some(id)),
+        // unreadable or from a newer version: somebody's vault, and not one to write over
+        Err(_) => Some(false),
+    }
+}
+/// Keeps the folder's copy of the header the same as Helium's own, without the parts that only
+/// mean something on this computer. A missing folder is not made here.
+fn save_copy(folder: &Path, header: &Value) -> Result<(), String> {
+    let mut h = header.clone();
+    if let Some(o) = h.as_object_mut() {
+        o.remove("folder");
+        o.remove("hide");
+    }
+    let bytes = serde_json::to_vec_pretty(&h).map_err(|e| e.to_string())?;
+    let path = folder.join(vaultdir::HEADER_COPY);
+    if fs::read(&path).is_ok_and(|was| was == bytes) {
+        return Ok(());
+    }
+    write_atomic(&path, &bytes).map_err(|e| format!("Could not write to the vault folder: {e}"))
+}
 
-/// Seals the list with the vault key, in a buffer that is wiped afterwards.
-fn seal_index(key: &[u8; KEY_LEN], files: &[Entry]) -> Result<Value, String> {
-    let mut list = Vec::with_capacity(files.len());
-    for e in files {
-        list.push(json!({
-            "id": e.id, "name": e.name, "size": e.size, "kind": e.kind, "added": e.added,
-            "key": B64.encode(&e.key[..]),
-        }));
-    }
-    let mut v = json!({ "files": list });
-    let plain = Zeroizing::new(serde_json::to_vec(&v).map_err(|e| e.to_string())?);
-    wipe_keys(&mut v);
-    seal_blob(key, AAD_INDEX, &plain)
+// ---------------------------------------------------------------- the open vault's list
+
+/// How a file looked when it was read: its length and when it was last written
+pub(crate) type Seen = Option<(u64, SystemTime)>;
+pub(crate) fn seen(p: &Path) -> Seen {
+    let m = fs::metadata(p).ok()?;
+    Some((m.len(), m.modified().ok()?))
 }
-/// Wipes the key strings in a list read or built as JSON
-fn wipe_keys(v: &mut Value) {
-    if let Some(files) = v.get_mut("files").and_then(Value::as_array_mut) {
-        for f in files {
-            if let Some(Value::String(s)) = f.get_mut("key") {
-                s.zeroize();
-            }
-        }
-    }
+fn ms(t: SystemTime) -> u64 {
+    t.duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
-fn open_index(key: &[u8; KEY_LEN], header: &Value) -> Result<Vec<Entry>, String> {
-    let blob = header
-        .get("index")
-        .ok_or("The vault file is damaged (list).")?;
-    let plain =
-        open_blob(key, AAD_INDEX, blob)?.ok_or("The vault's list is damaged or was changed.")?;
-    let mut v: Value =
-        serde_json::from_slice(&plain).map_err(|_| "The vault's list is damaged.".to_string())?;
-    let mut out = Vec::new();
-    for f in v
-        .get("files")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .take(MAX_FILES)
-    {
-        let s = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        let mut raw = Zeroizing::new(
-            f.get("key")
-                .and_then(Value::as_str)
-                .and_then(|k| B64.decode(k).ok())
-                .unwrap_or_default(),
-        );
-        let id = s("id");
-        if raw.len() != KEY_LEN || id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
-            raw.zeroize();
-            continue;
-        }
-        let mut key: Key = Zeroizing::new([0u8; KEY_LEN]);
-        key.copy_from_slice(&raw);
-        let name = clean_name(&s("name"));
-        out.push(Entry {
+fn name_of(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
+impl Entry {
+    fn new(handle: String, path: PathBuf, front: Front) -> Entry {
+        let name = vaultdir::shown_name(&path, &front.name);
+        Entry {
+            handle,
             kind: kind_of(&name),
             name,
-            id,
-            size: f.get("size").and_then(Value::as_u64).unwrap_or(0),
-            added: f.get("added").and_then(Value::as_u64).unwrap_or(0),
-            key,
-        });
+            seen: seen(&path),
+            path,
+            front,
+        }
     }
-    wipe_keys(&mut v);
-    Ok(out)
+    fn json(&self, folder: &Path) -> Value {
+        let inside = self
+            .path
+            .parent()
+            .and_then(|p| p.strip_prefix(folder).ok())
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        json!({
+            "id": self.handle, "name": self.name, "size": self.front.size, "kind": self.kind,
+            "added": self.front.added, "modified": self.seen.map_or(0, |(_, t)| ms(t)),
+            "in": inside,
+        })
+    }
+    fn label(&self) -> Label<'_> {
+        Label {
+            id: self.front.id,
+            name: &self.front.name,
+            added: self.front.added,
+        }
+    }
 }
 
 impl Open {
-    /// Writes the list into `vault.json`, keeping the sealed keys as they are.
-    fn save(&self) -> Result<(), String> {
-        let mut header = read_header(&self.dir)?.ok_or("The vault file is missing.")?;
-        header["index"] = seal_index(&self.key, &self.files)?;
-        let bytes = serde_json::to_vec_pretty(&header).map_err(|e| e.to_string())?;
-        write_atomic(&header_path(&self.dir), &bytes)
-            .map_err(|e| format!("Could not save the vault's list: {e}"))
-    }
-    fn entry(&self, id: &str) -> Result<&Entry, String> {
-        self.files
-            .iter()
-            .find(|e| e.id == id)
-            .ok_or_else(|| "That file is not in the vault.".to_string())
-    }
-    fn list(&self) -> Value {
-        let mut files: Vec<Value> = self
-            .files
-            .iter()
-            .map(|e| {
-                json!({
-                    "id": e.id, "name": e.name, "size": e.size, "kind": e.kind, "added": e.added,
-                    "missing": !file_path(&self.dir, &e.id).exists(),
-                })
-            })
-            .collect();
-        files.sort_by(|a, b| b["added"].as_u64().cmp(&a["added"].as_u64()));
-        Value::Array(files)
-    }
-    /// Removes files left by an add that stopped part way: `.part` files and sealed files with no
-    /// list entry (their key was never saved, so nothing can open them).
-    fn clean_strays(&self) {
-        let Ok(rd) = fs::read_dir(&self.dir) else {
-            return;
-        };
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            let stray = if let Some(id) = name.strip_suffix(".hwv") {
-                !self.files.iter().any(|f| f.id == id)
-            } else {
-                name.ends_with(".hwv.part")
-            };
-            if stray {
-                let _ = fs::remove_file(e.path());
+    /// Brings the list up to date with the folder. Only files that are new or were written since
+    /// are read, and only their front part. A file keeps its handle while it keeps its place, so
+    /// what the page is showing stays the file it was.
+    fn scan(&mut self) {
+        let mut old: HashMap<PathBuf, Entry> =
+            self.files.drain(..).map(|e| (e.path.clone(), e)).collect();
+        let mut taken: HashSet<String> = HashSet::new();
+        let mut fresh = Vec::new();
+        for p in vaultdir::files_in(&self.folder) {
+            match old.remove(&p) {
+                Some(e) if e.seen.is_some() && e.seen == seen(&p) => {
+                    taken.insert(e.handle.clone());
+                    self.files.push(e);
+                }
+                was => fresh.push((p, was.map(|e| (e.handle, e.front.id)))),
             }
         }
+        // those that were here before get their handles first
+        fresh.sort_by_key(|(_, was)| was.is_none());
+        self.bad.clear();
+        for (p, was) in fresh {
+            match vaultdir::read_front(&p, &self.key) {
+                Ok(front) => {
+                    let handle = was
+                        .filter(|(h, id)| *id == front.id && !taken.contains(h))
+                        .map(|(h, _)| h)
+                        .unwrap_or_else(|| vaultdir::free_handle(&front.id, &taken));
+                    taken.insert(handle.clone());
+                    self.files.push(Entry::new(handle, p, front));
+                }
+                Err(b) => self.bad.push((name_of(&p), b.text())),
+            }
+        }
+        self.guests.retain(|g| g.path.exists());
+    }
+    /// A file of the list, or one opened from somewhere else. A file that is no longer where it
+    /// was is looked for once more: it may only have been renamed in Explorer.
+    fn find(&mut self, handle: &str) -> Result<&mut Entry, String> {
+        let there = |o: &Open| {
+            o.files
+                .iter()
+                .chain(&o.guests)
+                .any(|e| e.handle == handle && e.path.exists())
+        };
+        if !there(self) {
+            self.scan();
+        }
+        self.files
+            .iter_mut()
+            .chain(self.guests.iter_mut())
+            .find(|e| e.handle == handle)
+            .ok_or_else(|| "That file is no longer in the vault folder.".to_string())
+    }
+    fn list(&mut self) -> Value {
+        self.scan();
+        self.files
+            .sort_by(|a, b| b.front.added.cmp(&a.front.added).then(a.name.cmp(&b.name)));
+        self.files.iter().map(|e| e.json(&self.folder)).collect()
+    }
+    /// Seals everything `r` gives into a new file of the folder; returns its handle.
+    fn put(&mut self, name: &str, r: &mut impl Read) -> Result<String, String> {
+        if self.files.len() >= MAX_FILES {
+            return Err(format!("The vault holds at most {MAX_FILES} files."));
+        }
+        if !self.folder.is_dir() {
+            return Err(NO_FOLDER.into());
+        }
+        let label = Label {
+            id: random()?,
+            name,
+            added: now_ms(),
+        };
+        let path = vaultdir::free_path(&self.folder, name, &label.id, self.hide, None);
+        let front = vaultdir::write_file(&path, &self.key, &label, r)?;
+        let handle = vaultdir::hex(&label.id);
+        self.files.push(Entry::new(handle.clone(), path, front));
+        Ok(handle)
+    }
+    fn add_file(&mut self, src: &Path, name: &str) -> Result<(), String> {
+        let meta = fs::metadata(src).map_err(|e| format!("Could not read it: {e}"))?;
+        if !meta.is_file() {
+            return Err("That is a folder, not a file.".into());
+        }
+        if meta.len() > MAX_FILE {
+            return Err("It is bigger than 8 GB.".into());
+        }
+        let mut f = File::open(src).map_err(|e| format!("Could not open it: {e}"))?;
+        self.put(name, &mut f).map(|_| ())
     }
 }
+
+const NO_FOLDER: &str = "The vault folder is not there. If it is on a drive that is not connected, connect it; or choose where the folder is now.";
 
 // ---------------------------------------------------------------- the vault's calls
 
 impl Vault {
-    /// Starts the thread that locks the vault when it has not been used for the auto-lock time.
-    /// `on_lock` tells the page. The thread stops when `shutdown` closes its channel.
-    pub fn start_watcher(self: &Arc<Self>, on_lock: impl Fn() + Send + 'static) {
+    /// Starts the thread that locks the vault when it has not been used for the auto-lock time,
+    /// and that keeps changes made in other programs. `on_lock` tells the page, with the names of
+    /// files whose changes could not be kept. The thread stops when `shutdown` closes its channel.
+    pub fn start_watcher(self: &Arc<Self>, on_lock: impl Fn(Vec<String>) + Send + 'static) {
         let (tx, rx) = mpsc::channel::<()>();
         *guard(&self.stop) = Some(tx);
         let me = Arc::clone(self);
@@ -662,6 +811,7 @@ impl Vault {
             .spawn(move || {
                 // wakes on each tick; a closed channel (the app is exiting) ends the thread
                 while let Ok(()) | Err(RecvTimeoutError::Timeout) = rx.recv_timeout(watch_every()) {
+                    me.keep_changes();
                     let idle = *guard(&me.idle);
                     if idle.is_zero() {
                         continue;
@@ -670,8 +820,7 @@ impl Vault {
                         .as_ref()
                         .is_some_and(|o| o.used.elapsed() >= idle);
                     if due {
-                        me.lock();
-                        on_lock();
+                        on_lock(me.lock());
                     }
                 }
             });
@@ -679,7 +828,7 @@ impl Vault {
             eprintln!("vault: the auto-lock watcher could not start: {e}");
         }
     }
-    /// On exit: wipes the key, deletes opened copies and stops the watcher.
+    /// On exit: keeps changes, wipes the key, deletes opened copies and stops the watcher.
     pub fn shutdown(&self) {
         self.lock();
         guard(&self.stop).take();
@@ -687,14 +836,7 @@ impl Vault {
 
     /// Keeps the files just picked; returns their names, in order.
     pub fn set_picked(&self, paths: Vec<PathBuf>) -> Vec<String> {
-        let names = paths
-            .iter()
-            .map(|p| {
-                p.file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default()
-            })
-            .collect();
+        let names = paths.iter().map(|p| name_of(p)).collect();
         *guard(&self.picked) = paths;
         names
     }
@@ -717,22 +859,47 @@ impl Vault {
         *guard(&self.idle) = Duration::from_secs(minutes.min(IDLE_MAX_MIN) * idle_unit());
     }
 
-    /// `{ exists, open, files?, idleMin }`
-    pub fn status(&self, data: &Path) -> Result<Value, String> {
-        let vdir = dir(data);
-        let exists = read_header(&vdir)?.is_some();
-        let mut g = guard(&self.open);
-        let idle_min = guard(&self.idle).as_secs() / idle_unit();
-        Ok(match g.as_mut() {
-            Some(o) => {
-                o.used = Instant::now();
-                json!({ "exists": true, "open": true, "files": o.list(), "idleMin": idle_min })
-            }
-            None => json!({ "exists": exists, "open": false, "idleMin": idle_min }),
-        })
+    /// Where a new vault's folder goes (or an older vault moves to): the default at start, then
+    /// what the user chose.
+    pub fn set_place(&self, folder: PathBuf) {
+        *guard(&self.place) = folder;
     }
 
-    /// Makes a new vault and opens it; returns the recovery key, shown once.
+    /// `{ exists, open, old, adopt, folder, found, hide, kept, idleMin, files?, bad? }`:
+    /// `old` before the move to the visible folder, `adopt` when the chosen folder holds a vault
+    /// this computer does not know, `found` when the folder is there, `kept` while the files from
+    /// before 3.4 are.
+    pub fn status(&self, data: &Path) -> Result<Value, String> {
+        let vdir = dir(data);
+        let header = read_header(&header_path(&vdir))?;
+        let place = guard(&self.place).clone();
+        let old = header.as_ref().is_some_and(|h| version_of(h) == 1);
+        let folder = match &header {
+            Some(h) if !old => folder_of(h),
+            _ => place,
+        };
+        let mut v = json!({
+            "exists": header.is_some(), "open": false, "old": old,
+            "adopt": header.is_none() && folder.join(vaultdir::HEADER_COPY).exists(),
+            "folder": folder.to_string_lossy(), "found": folder.is_dir(),
+            "hide": header.as_ref().is_some_and(|h| h["hide"] == true),
+            "kept": vaultold::kept(&vdir).is_dir(),
+            "idleMin": guard(&self.idle).as_secs() / idle_unit(),
+        });
+        if let Some(o) = guard(&self.open).as_mut() {
+            v["exists"] = json!(true);
+            v["open"] = json!(true);
+            v["files"] = o.list();
+            v["bad"] = o
+                .bad
+                .iter()
+                .map(|(n, e)| json!({ "name": n, "error": e }))
+                .collect();
+        }
+        Ok(v)
+    }
+
+    /// Makes a new vault in the chosen folder and opens it; returns the recovery key, shown once.
     pub fn create(
         &self,
         data: &Path,
@@ -740,38 +907,49 @@ impl Vault {
     ) -> Result<Zeroizing<String>, String> {
         check_password(&password)?;
         let vdir = dir(data);
-        if read_header(&vdir)?.is_some() {
+        let folder = guard(&self.place).clone();
+        if read_header(&header_path(&vdir))?.is_some()
+            || folder.join(vaultdir::HEADER_COPY).exists()
+        {
             return Err("There is already a vault here.".into());
         }
-        fs::create_dir_all(&vdir).map_err(|e| format!("Could not make the vault folder: {e}"))?;
+        fs::create_dir_all(&folder).map_err(|e| format!("Could not make the vault folder: {e}"))?;
         let key: Key = Zeroizing::new(random()?);
         let recovery: Zeroizing<[u8; RECOVERY_BYTES]> = Zeroizing::new(random()?);
         let k = kdf_now();
-        let pass = wrap_key(&key, AAD_PASS, password.as_bytes(), k)?;
-        let rec = wrap_key(&key, AAD_RECOVERY, &recovery[..], k)?;
         let header = json!({
             "format": FORMAT_NAME, "version": FORMAT_VERSION, "kdf": kdf_json(k),
-            "pass": pass, "recovery": rec, "index": seal_index(&key, &[])?,
+            "id": vaultdir::hex(&vaultdir::vault_id(&key)),
+            "pass": wrap_key(&key, AAD_PASS, password.as_bytes(), k)?,
+            "recovery": wrap_key(&key, AAD_RECOVERY, &recovery[..], k)?,
+            "folder": folder.to_string_lossy(), "hide": false,
         });
-        let bytes = serde_json::to_vec_pretty(&header).map_err(|e| e.to_string())?;
-        write_atomic(&header_path(&vdir), &bytes)
-            .map_err(|e| format!("Could not save the vault: {e}"))?;
-        *guard(&self.open) = Some(Open {
-            dir: vdir,
-            key,
-            files: Vec::new(),
-            used: Instant::now(),
-        });
+        save_copy(&folder, &header)?;
+        save_header(&vdir, &header)?;
+        *guard(&self.open) = Some(Open::new(folder, false, key));
         Ok(recovery_text(&recovery))
     }
 
-    /// Opens the vault with its password.
+    /// This computer's vault, or the one in the chosen folder when there is none here yet.
+    fn header(&self, data: &Path) -> Result<Value, String> {
+        if let Some(h) = read_header(&header_path(&dir(data)))? {
+            return Ok(h);
+        }
+        let folder = guard(&self.place).clone();
+        let mut h =
+            read_header(&folder.join(vaultdir::HEADER_COPY))?.ok_or("There is no vault yet.")?;
+        h["folder"] = json!(folder.to_string_lossy());
+        h["hide"] = json!(false);
+        Ok(h)
+    }
+
+    /// Opens the vault with its password: `{ files, moved? }`, where `moved` tells what the move
+    /// from the storage before 3.4 did.
     pub fn unlock(&self, data: &Path, password: Zeroizing<String>) -> Result<Value, String> {
-        let vdir = dir(data);
-        let header = read_header(&vdir)?.ok_or("There is no vault yet.")?;
+        let header = self.header(data)?;
         let key = unwrap_key(&header, "pass", AAD_PASS, password.as_bytes())?
             .ok_or("That password is not right.")?;
-        self.finish_unlock(vdir, &header, key)
+        self.finish_unlock(data, header, key)
     }
 
     /// Opens the vault with its recovery key and sets a new password.
@@ -782,31 +960,52 @@ impl Vault {
         new_password: Zeroizing<String>,
     ) -> Result<Value, String> {
         check_password(&new_password)?;
-        let vdir = dir(data);
-        let mut header = read_header(&vdir)?.ok_or("There is no vault yet.")?;
+        let mut header = self.header(data)?;
         let bytes = recovery_bytes(&code)
             .ok_or("That is not a recovery key: it has 32 letters and digits.")?;
         let key = unwrap_key(&header, "recovery", AAD_RECOVERY, &*bytes)?
             .ok_or("That recovery key is not right.")?;
         header["pass"] = wrap_key(&key, AAD_PASS, new_password.as_bytes(), kdf_now())?;
-        let out = serde_json::to_vec_pretty(&header).map_err(|e| e.to_string())?;
-        write_atomic(&header_path(&vdir), &out)
-            .map_err(|e| format!("Could not save the vault: {e}"))?;
-        self.finish_unlock(vdir, &header, key)
+        save_header(&dir(data), &header)?;
+        self.finish_unlock(data, header, key)
     }
 
-    fn finish_unlock(&self, vdir: PathBuf, header: &Value, key: Key) -> Result<Value, String> {
-        let files = open_index(&key, header)?;
-        let o = Open {
-            dir: vdir,
-            key,
-            files,
-            used: Instant::now(),
-        };
-        o.clean_strays();
-        let list = o.list();
+    fn finish_unlock(&self, data: &Path, mut header: Value, key: Key) -> Result<Value, String> {
+        let vdir = dir(data);
+        let mut moved = None;
+        if version_of(&header) == 1 {
+            let folder = guard(&self.place).clone();
+            moved = Some(vaultold::move_over(&vdir, &folder, &key, &header)?);
+            header["version"] = json!(FORMAT_VERSION);
+            header["id"] = json!(vaultdir::hex(&vaultdir::vault_id(&key)));
+            header["folder"] = json!(folder.to_string_lossy());
+            header["hide"] = json!(false);
+            if let Some(o) = header.as_object_mut() {
+                o.remove("index");
+            }
+            // from here on it is a 3.4 vault; a stop before this line leaves the old one whole
+            save_header(&vdir, &header)?;
+        } else if !header_path(&vdir).exists() {
+            save_header(&vdir, &header)?;
+        }
+        vaultold::set_aside(&vdir);
+        let folder = folder_of(&header);
+        let id = vaultdir::hex(&vaultdir::vault_id(&key));
+        if folder.is_dir() && holds(&folder, &id) != Some(false) {
+            if let Err(e) = save_copy(&folder, &header) {
+                eprintln!("vault: {e}");
+            }
+        }
+        vaultdir::clean_parts(&folder);
+        let mut o = Open::new(folder, header["hide"] == true, key);
+        let mut out = json!({ "files": o.list() });
+        if let Some(m) = moved {
+            out["moved"] = m;
+        }
         *guard(&self.open) = Some(o);
-        Ok(list)
+        // copies another program still had open when the vault locked
+        self.keep_changes();
+        Ok(out)
     }
 
     /// Changes the password; the files are not re-encrypted (the vault key stays the same).
@@ -818,23 +1017,91 @@ impl Vault {
     ) -> Result<(), String> {
         check_password(&new)?;
         let vdir = dir(data);
-        let mut header = read_header(&vdir)?.ok_or("There is no vault yet.")?;
+        let mut header = read_header(&header_path(&vdir))?.ok_or("There is no vault yet.")?;
         let key = unwrap_key(&header, "pass", AAD_PASS, old.as_bytes())?
             .ok_or("The current password is not right.")?;
         header["pass"] = wrap_key(&key, AAD_PASS, new.as_bytes(), kdf_now())?;
-        let out = serde_json::to_vec_pretty(&header).map_err(|e| e.to_string())?;
-        write_atomic(&header_path(&vdir), &out)
-            .map_err(|e| format!("Could not save the vault: {e}"))?;
+        save_header(&vdir, &header)?;
+        let folder = folder_of(&header);
+        if version_of(&header) > 1 && folder.is_dir() {
+            save_copy(&folder, &header)?;
+        }
         if let Some(o) = guard(&self.open).as_mut() {
             o.used = Instant::now();
         }
         Ok(())
     }
 
-    /// Wipes the key and deletes any copies opened in other programs.
-    pub fn lock(&self) {
+    /// Keeps changes made in other programs, wipes the key and deletes the copies those programs
+    /// had. Returns the names of files whose changes could not be kept: their copies stay, and are
+    /// tried again when the vault is next unlocked.
+    pub fn lock(&self) -> Vec<String> {
+        let failed = self.keep_changes();
         guard(&self.open).take();
-        clear_open_dir();
+        let mut g = guard(&self.outside);
+        g.retain(|c| {
+            if !failed.contains(&c.name) {
+                // Windows refuses while the other program still has the file open
+                let _ = fs::remove_file(&c.copy);
+            }
+            c.copy.exists()
+        });
+        let keep: HashSet<PathBuf> = g
+            .iter()
+            .filter_map(|c| c.copy.parent().map(Path::to_path_buf))
+            .collect();
+        if keep.is_empty() {
+            clear_open_dir();
+        } else {
+            for e in fs::read_dir(open_dir()).into_iter().flatten().flatten() {
+                if !keep.contains(&e.path()) {
+                    let _ = fs::remove_dir_all(e.path());
+                }
+            }
+        }
+        failed
+    }
+
+    /// Seals copies that another program changed back into the vault. Does nothing while locked.
+    /// Returns the names of those that could not be kept. Lock order: `outside`, then `open`.
+    pub fn keep_changes(&self) -> Vec<String> {
+        let mut failed = Vec::new();
+        let mut g = guard(&self.outside);
+        if g.is_empty() {
+            return failed;
+        }
+        let mut open = guard(&self.open);
+        let Some(o) = open.as_mut() else {
+            return failed;
+        };
+        for c in g.iter_mut() {
+            let now = seen(&c.copy);
+            if now.is_none() || now == c.seen {
+                continue;
+            }
+            let kept = vaultdir::hash_file(&c.copy).and_then(|sum| {
+                if sum != c.sum {
+                    let mut f = File::open(&c.copy).map_err(|e| e.to_string())?;
+                    let key = o.key.clone();
+                    let e = o.find(&c.handle)?;
+                    e.front = vaultdir::write_file(&e.path, &key, &e.label(), &mut f)?;
+                    e.seen = seen(&e.path);
+                    o.used = Instant::now();
+                }
+                Ok(sum)
+            });
+            match kept {
+                Ok(sum) => {
+                    c.sum = sum;
+                    c.seen = now;
+                }
+                Err(e) => {
+                    eprintln!("vault: a changed copy could not be kept: {e}");
+                    failed.push(c.name.clone());
+                }
+            }
+        }
+        failed
     }
 
     fn with_open<T>(&self, f: impl FnOnce(&mut Open) -> Result<T, String>) -> Result<T, String> {
@@ -849,49 +1116,148 @@ impl Vault {
         out
     }
 
-    /// Encrypts files into the vault. The originals are left where they are.
-    /// Returns `{ files, added: [names], failed: [{ name, error }] }`.
-    pub fn add(&self, paths: &[PathBuf]) -> Result<Value, String> {
-        let named: Vec<(PathBuf, String)> = paths
+    /// Encrypts files the user picked into the vault. The originals stay until the user says they
+    /// may go (`delete_originals`). Returns `{ files, added: [names], failed: [{ name, error }],
+    /// originals: [{ i, name, folder }], programs: [names] }`, where `programs` are parts of
+    /// installed programs, whose originals are never offered for deleting.
+    pub fn add(&self, paths: &[PathBuf], roots: &Roots) -> Result<Value, String> {
+        let mut take = Vec::new();
+        let mut failed = Vec::new();
+        for p in paths {
+            let no = match vaultdir::origin_of(p, roots) {
+                Origin::System => {
+                    "It belongs to the system or to Helium Workspace, so it was left alone."
+                }
+                Origin::Vault => {
+                    "It is a vault file already. To bring it in, move it to the vault folder."
+                }
+                at @ (Origin::Ordinary | Origin::Program) => {
+                    take.push((p, at, seen(p)));
+                    continue;
+                }
+            };
+            failed.push(json!({ "name": name_of(p), "error": no }));
+        }
+        let items: Vec<(PathBuf, String)> = take
             .iter()
-            .map(|p| {
-                (
-                    p.clone(),
-                    p.file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_default(),
-                )
-            })
+            .map(|(p, _, _)| ((*p).clone(), name_of(p)))
             .collect();
-        self.add_as(&named)
+        let (mut out, done) = self.add_all(&items)?;
+        let mut programs = Vec::new();
+        let mut originals = Vec::new();
+        for ((p, at, was), ok) in take.into_iter().zip(done) {
+            if ok && at == Origin::Program {
+                programs.push(name_of(p));
+            } else if ok {
+                originals.push((p.clone(), was));
+            }
+        }
+        if let Some(f) = out["failed"].as_array_mut() {
+            f.extend(failed);
+        }
+        out["originals"] = self.set_originals(originals);
+        out["programs"] = json!(programs);
+        Ok(out)
     }
-    /// Like `add`, with the name each file gets in the vault (a Library item keeps its title).
+    /// Encrypts files under the names given (a Library item keeps its title).
     pub fn add_as(&self, items: &[(PathBuf, String)]) -> Result<Value, String> {
+        self.add_all(items).map(|(v, _)| v)
+    }
+    fn add_all(&self, items: &[(PathBuf, String)]) -> Result<(Value, Vec<bool>), String> {
         self.with_open(|o| {
-            let mut added = Vec::new();
-            let mut failed = Vec::new();
+            let (mut added, mut failed, mut done) = (Vec::new(), Vec::new(), Vec::new());
             for (p, name) in items {
                 let name = clean_name(name);
-                match add_one(o, p, &name) {
+                let r = o.add_file(p, &name);
+                done.push(r.is_ok());
+                match r {
                     Ok(()) => added.push(name),
                     Err(e) => failed.push(json!({ "name": name, "error": e })),
                 }
             }
-            Ok(json!({ "files": o.list(), "added": added, "failed": failed }))
+            let v = json!({ "files": o.list(), "added": added, "failed": failed });
+            Ok((v, done))
+        })
+    }
+
+    /// Remembers files that are now encrypted and may be deleted if the user says so. The real
+    /// file is kept in mind, not a link to it. Returns `[{ i, name, folder }]` for the page.
+    pub(crate) fn set_originals(&self, files: Vec<(PathBuf, Seen)>) -> Value {
+        let list: Vec<(PathBuf, Seen)> = files
+            .into_iter()
+            .map(|(p, s)| (fs::canonicalize(&p).unwrap_or(p), s))
+            .collect();
+        let out = list
+            .iter()
+            .enumerate()
+            .map(|(i, (p, _))| {
+                let folder = p.parent().map(plain_path).unwrap_or_default();
+                json!({ "i": i, "name": name_of(p), "folder": folder })
+            })
+            .collect();
+        *guard(&self.originals) = list;
+        out
+    }
+    /// Like `set_originals` for the file Lock a file has just locked, unless it is part of a
+    /// program or the system.
+    pub(crate) fn locked_original(&self, p: &Path, was: Seen, roots: &Roots) -> Value {
+        match vaultdir::origin_of(p, roots) {
+            Origin::Ordinary => self.set_originals(vec![(p.to_path_buf(), was)]),
+            _ => json!([]),
+        }
+    }
+    /// Deletes the originals the user ticked, for good. One that was written to since it was
+    /// encrypted is left alone. Returns `{ deleted, failed: [{ name, error }] }`.
+    pub fn delete_originals(&self, which: &[usize]) -> Value {
+        let list = std::mem::take(&mut *guard(&self.originals));
+        let mut deleted = 0;
+        let mut failed = Vec::new();
+        for (p, was) in which.iter().filter_map(|i| list.get(*i)) {
+            let r = if was.is_none() || seen(p) != *was {
+                Err("It was changed after it was encrypted, so it was not deleted.".to_string())
+            } else {
+                fs::remove_file(p).map_err(|e| format!("Could not delete it: {e}"))
+            };
+            match r {
+                Ok(()) => deleted += 1,
+                Err(e) => failed.push(json!({ "name": name_of(p), "error": e })),
+            }
+        }
+        json!({ "deleted": deleted, "failed": failed })
+    }
+
+    /// Makes a file inside the vault: `{ id, files }`. Its words are never on disk unencrypted.
+    pub fn new_file(&self, name: &str, bytes: &[u8]) -> Result<Value, String> {
+        self.with_open(|o| {
+            let id = o.put(&clean_name(name), &mut &bytes[..])?;
+            Ok(json!({ "id": id, "files": o.list() }))
+        })
+    }
+    /// Replaces a file's contents (the editors save through this): `{ size, modified }`
+    pub fn save(&self, id: &str, bytes: &[u8]) -> Result<Value, String> {
+        self.with_open(|o| {
+            let key = o.key.clone();
+            let e = o.find(id)?;
+            if !e.path.exists() {
+                return Err("That file is no longer in the vault folder.".into());
+            }
+            e.front = vaultdir::write_file(&e.path, &key, &e.label(), &mut &bytes[..])?;
+            e.seen = seen(&e.path);
+            Ok(json!({ "size": e.front.size, "modified": e.seen.map_or(0, |(_, t)| ms(t)) }))
         })
     }
 
     /// Decrypts a file into memory, for showing in the app (at most 300 MB).
     pub fn read(&self, id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
         self.with_open(|o| {
-            let e = o.entry(id)?;
-            if e.size > VIEW_MAX {
+            let e = o.find(id)?;
+            if e.front.size > VIEW_MAX {
                 return Err(
                     "This file is too big to show here (over 300 MB). Use “Save a copy…”.".into(),
                 );
             }
-            let mut out = Zeroizing::new(Vec::with_capacity(e.size as usize));
-            decrypt_to(o, e, &mut *out)?;
+            let mut out = Zeroizing::new(Vec::with_capacity(e.front.size as usize));
+            vaultdir::open_to(&e.path, &e.front, &mut *out)?;
             Ok(out)
         })
     }
@@ -899,59 +1265,294 @@ impl Vault {
     /// Writes a decrypted copy to `dest` (via a temporary name, so a failure leaves nothing).
     pub fn export(&self, id: &str, dest: &Path) -> Result<(), String> {
         self.with_open(|o| {
-            let e = o.entry(id)?;
-            write_plain(o, e, dest)
+            let e = o.find(id)?;
+            write_plain(e, dest)
         })
     }
 
     /// Decrypts a file into the private temporary folder and returns its path, for opening in
-    /// its usual program. The copy is deleted when the vault locks, on exit and at the next start.
+    /// its usual program. Changes saved there come back into the vault (`keep_changes`). The copy
+    /// is deleted when the vault locks, on exit and at the next start.
     pub fn open_copy(&self, id: &str) -> Result<PathBuf, String> {
-        self.with_open(|o| {
-            let e = o.entry(id)?;
-            let sub = open_dir().join(new_id()?);
+        let copy = self.with_open(|o| {
+            let e = o.find(id)?;
+            let r: [u8; 16] = random()?;
+            let sub = open_dir().join(vaultdir::hex(&r));
             make_private_dir(&sub)?;
             let dest = sub.join(&e.name);
-            write_plain(o, e, &dest)?;
-            Ok(dest)
-        })
+            write_plain(e, &dest)?;
+            Ok(Outside {
+                handle: id.to_string(),
+                name: e.name.clone(),
+                sum: vaultdir::hash_file(&dest)?,
+                seen: seen(&dest),
+                copy: dest,
+            })
+        })?;
+        let path = copy.copy.clone();
+        // after `open` is let go: the order is `outside`, then `open`
+        let mut g = guard(&self.outside);
+        g.retain(|c| c.copy.exists());
+        g.push(copy);
+        Ok(path)
     }
 
+    /// Gives a file another name, inside it and in the folder.
     pub fn rename(&self, id: &str, name: &str) -> Result<Value, String> {
         self.with_open(|o| {
-            let name = clean_name(name);
-            let i = o
-                .files
-                .iter()
-                .position(|e| e.id == id)
-                .ok_or("That file is not in the vault.")?;
-            let old = std::mem::replace(&mut o.files[i].name, name.clone());
-            o.files[i].kind = kind_of(&name);
-            if let Err(e) = o.save() {
-                o.files[i].kind = kind_of(&old);
-                o.files[i].name = old;
-                return Err(e);
+            let (key, hide) = (o.key.clone(), o.hide);
+            o.find(id)?.rename(&key, &clean_name(name), hide)?;
+            Ok(o.list())
+        })
+    }
+
+    /// Deletes a file from the vault for good.
+    pub fn delete(&self, id: &str) -> Result<Value, String> {
+        self.with_open(|o| {
+            let e = o.find(id)?;
+            match fs::remove_file(&e.path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("Could not delete it: {e}")),
             }
             Ok(o.list())
         })
     }
 
-    /// Deletes a file from the vault for good: its key leaves the list first, then the file goes.
-    pub fn delete(&self, id: &str) -> Result<Value, String> {
+    /// Shows names in the folder (`Notes.txt.hwvault`) or hides them (letters and digits).
+    /// Returns the list; files that could not be renamed keep their old name in the folder.
+    pub fn hide_names(&self, data: &Path, hide: bool) -> Result<Value, String> {
         self.with_open(|o| {
-            let i = o
-                .files
-                .iter()
-                .position(|e| e.id == id)
-                .ok_or("That file is not in the vault.")?;
-            let e = o.files.remove(i);
-            if let Err(err) = o.save() {
-                o.files.insert(i, e);
-                return Err(err);
+            let vdir = dir(data);
+            let mut header = read_header(&header_path(&vdir))?.ok_or("There is no vault yet.")?;
+            header["hide"] = json!(hide);
+            save_header(&vdir, &header)?;
+            o.hide = hide;
+            o.scan();
+            let key = o.key.clone();
+            let mut failed = Vec::new();
+            for e in &mut o.files {
+                let name = e.name.clone();
+                if let Err(err) = e.rename(&key, &name, hide) {
+                    failed.push(json!({ "name": name, "error": err }));
+                }
             }
-            let _ = fs::remove_file(file_path(&o.dir, &e.id));
+            Ok(json!({ "files": o.list(), "failed": failed }))
+        })
+    }
+
+    /// Moves the vault to another folder. When the old folder is not there (a drive that was
+    /// taken out, a folder moved in Explorer), a folder that holds this vault is taken as it is.
+    pub fn move_to(&self, data: &Path, chosen: &Path) -> Result<Value, String> {
+        self.with_open(|o| {
+            let to = vaultdir::folder_for(chosen);
+            let id = vaultdir::hex(&vaultdir::vault_id(&o.key));
+            let here = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            let there = holds(&to, &id);
+            if there == Some(false) {
+                return Err("That folder holds another vault. Choose a different one.".into());
+            }
+            let gone = !o.folder.is_dir();
+            if !gone && here(&to).starts_with(here(&o.folder)) {
+                return Err("That is the vault folder already, or a folder inside it.".into());
+            }
+            let vdir = dir(data);
+            let mut header = read_header(&header_path(&vdir))?.ok_or("There is no vault yet.")?;
+            fs::create_dir_all(&to).map_err(|e| format!("Could not make the folder: {e}"))?;
+            save_copy(&to, &header)?;
+            let mut done: Vec<(PathBuf, PathBuf)> = Vec::new();
+            let undo = |done: &[(PathBuf, PathBuf)]| {
+                for (from, at) in done.iter().rev() {
+                    if let Err(e) = vaultdir::move_file(at, from) {
+                        eprintln!("vault: a file could not be moved back: {e}");
+                    }
+                }
+            };
+            if !gone {
+                for from in vaultdir::files_in(&o.folder) {
+                    let at = o.new_place(&from, &to);
+                    let moved = at
+                        .parent()
+                        .map_or(Ok(()), fs::create_dir_all)
+                        .map_err(|e| format!("Could not make the folder: {e}"))
+                        .and_then(|()| vaultdir::move_file(&from, &at));
+                    if let Err(e) = moved {
+                        undo(&done);
+                        return Err(format!("Nothing was moved. {}: {e}", name_of(&from)));
+                    }
+                    done.push((from, at));
+                }
+            }
+            header["folder"] = json!(to.to_string_lossy());
+            if let Err(e) = save_header(&vdir, &header) {
+                undo(&done);
+                return Err(e);
+            }
+            let old = std::mem::replace(&mut o.folder, to);
+            if !gone {
+                let _ = fs::remove_file(old.join(vaultdir::HEADER_COPY));
+                remove_empty(&old);
+            }
             Ok(o.list())
         })
+    }
+
+    /// Deletes the files kept from before 3.4 (they are encrypted with the password of then).
+    pub fn delete_kept(&self, data: &Path) -> Result<(), String> {
+        self.with_open(|_| {
+            fs::remove_dir_all(vaultold::kept(&dir(data)))
+                .map_err(|e| format!("Could not delete them: {e}"))
+        })
+    }
+
+    /// The vault folder, or one file in it, for showing in Explorer or Finder
+    pub fn place_of(&self, id: Option<&str>) -> Result<PathBuf, String> {
+        self.with_open(|o| match id {
+            Some(id) => o.find(id).map(|e| e.path.clone()),
+            None if o.folder.is_dir() => Ok(o.folder.clone()),
+            None => Err(NO_FOLDER.into()),
+        })
+    }
+
+    // -------- files double-clicked in Explorer or Finder
+
+    /// Keeps the `.hwvault` and `.hwlock` files among what the app was started with. True when
+    /// there are any. Anything else is ignored: these come from outside.
+    pub fn arrive(&self, args: impl IntoIterator<Item = PathBuf>) -> bool {
+        const AT_MOST: usize = 20;
+        let mut g = guard(&self.arrived);
+        for p in args {
+            let ours = vaultdir::is_vault_file(&p)
+                || p.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case(LOCK_EXT));
+            if ours && p.is_file() && g.len() < AT_MOST {
+                g.push(p);
+            }
+        }
+        !g.is_empty()
+    }
+    /// What arrived, for the page: `{ vault: [names], locks: [names] }`. The locks become the
+    /// picked files (Unlock a file). When this computer has no vault yet but the file's folder
+    /// holds one, that becomes the place, so the password is all that is asked.
+    pub fn arrivals(&self, data: &Path) -> Value {
+        let all = std::mem::take(&mut *guard(&self.arrived));
+        let (vault, locks): (Vec<_>, Vec<_>) =
+            all.into_iter().partition(|p| vaultdir::is_vault_file(p));
+        if let Some(d) = vault.first().and_then(|p| p.parent()) {
+            if !header_path(&dir(data)).exists() && d.join(vaultdir::HEADER_COPY).exists() {
+                self.set_place(d.to_path_buf());
+            }
+        }
+        let names: Vec<String> = vault.iter().map(|p| name_of(p)).collect();
+        if !vault.is_empty() {
+            *guard(&self.visits) = vault;
+        }
+        let locks = if locks.is_empty() {
+            Vec::new()
+        } else {
+            self.set_picked(locks)
+        };
+        json!({ "vault": names, "locks": locks })
+    }
+    /// Once the vault is open: the files that were double-clicked, as list entries. One that is
+    /// outside the vault folder but belongs to this vault opens too.
+    pub fn visit(&self) -> Result<Value, String> {
+        self.with_open(|o| {
+            let paths = std::mem::take(&mut *guard(&self.visits));
+            let (mut files, mut failed) = (Vec::new(), Vec::new());
+            if !paths.is_empty() {
+                o.scan();
+            }
+            for p in paths {
+                let real = fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+                let same = |e: &&Entry| fs::canonicalize(&e.path).is_ok_and(|x| x == real);
+                if let Some(e) = o.files.iter().chain(&o.guests).find(same) {
+                    files.push(e.json(&o.folder));
+                    continue;
+                }
+                match vaultdir::read_front(&p, &o.key) {
+                    Ok(front) => {
+                        let r: [u8; 8] = random()?;
+                        let e = Entry::new(format!("guest-{}", vaultdir::hex(&r)), p, front);
+                        files.push(e.json(&o.folder));
+                        o.guests.push(e);
+                    }
+                    Err(b) => failed.push(json!({ "name": name_of(&p), "error": b.text() })),
+                }
+            }
+            Ok(json!({ "files": files, "failed": failed }))
+        })
+    }
+}
+
+impl Entry {
+    fn rename(&mut self, key: &Key, name: &str, hide: bool) -> Result<(), String> {
+        if name != self.front.name {
+            self.front = vaultdir::rename_inside(&self.path, key, &self.front, name)?;
+        }
+        let folder = self
+            .path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let to = vaultdir::free_path(&folder, name, &self.front.id, hide, Some(&self.path));
+        if to != self.path {
+            vaultdir::put_in_place(&self.path, &to)?;
+            self.path = to;
+        }
+        self.name = name.to_string();
+        self.kind = kind_of(name);
+        self.seen = seen(&self.path);
+        Ok(())
+    }
+}
+
+impl Open {
+    fn new(folder: PathBuf, hide: bool, key: Key) -> Open {
+        Open {
+            folder,
+            hide,
+            key,
+            files: Vec::new(),
+            guests: Vec::new(),
+            bad: Vec::new(),
+            used: Instant::now(),
+        }
+    }
+    /// Where a file of the folder goes in another one: the same place inside it, under a free name
+    fn new_place(&self, from: &Path, to: &Path) -> PathBuf {
+        let rel = from.strip_prefix(&self.folder).unwrap_or(from);
+        let at = to.join(rel);
+        if !at.exists() {
+            return at;
+        }
+        let stem = at
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        (2..1000)
+            .map(|n| at.with_file_name(format!("{stem} ({n}).{}", vaultdir::EXT)))
+            .find(|p| !p.exists())
+            .unwrap_or(at)
+    }
+}
+
+/// Removes a folder and the folders in it when nothing but folders is left
+fn remove_empty(d: &Path) {
+    for e in fs::read_dir(d).into_iter().flatten().flatten() {
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            remove_empty(&e.path());
+        }
+    }
+    let _ = fs::remove_dir(d);
+}
+
+/// A path as people write it: Windows' canonical form starts with `\\?\`
+fn plain_path(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    match s.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => s.strip_prefix(r"\\?\").unwrap_or(&s).to_string(),
     }
 }
 
@@ -992,101 +1593,8 @@ pub(crate) fn wrap_key(
     Ok(v)
 }
 
-fn add_one(o: &mut Open, src: &Path, name: &str) -> Result<(), String> {
-    if o.files.len() >= MAX_FILES {
-        return Err(format!("The vault holds at most {MAX_FILES} files."));
-    }
-    let meta = fs::metadata(src).map_err(|e| format!("Could not read it: {e}"))?;
-    if !meta.is_file() {
-        return Err("That is a folder, not a file.".into());
-    }
-    if meta.len() > MAX_FILE {
-        return Err("It is bigger than 8 GB.".into());
-    }
-    let id = new_id()?;
-    let key: Key = Zeroizing::new(random()?);
-    let prefix: [u8; PREFIX_LEN] = random()?;
-    let dest = file_path(&o.dir, &id);
-    let part = o.dir.join(format!("{id}.hwv.part"));
-    let size = match seal_file(src, &part, &dest, &key, &prefix, &id) {
-        Ok(s) => s,
-        Err(e) => {
-            let _ = fs::remove_file(&part);
-            return Err(e);
-        }
-    };
-    let entry = Entry {
-        id: id.clone(),
-        name: name.to_string(),
-        size,
-        kind: kind_of(name),
-        added: now_ms(),
-        key,
-    };
-    // check it opens before the file counts as kept (the Library copy is only removed after this)
-    let check = decrypt_to(o, &entry, &mut io::sink()).and_then(|n| {
-        if n == size {
-            Ok(())
-        } else {
-            Err("The check after locking failed.".into())
-        }
-    });
-    o.files.push(entry);
-    if let Err(e) = check.and_then(|()| o.save()) {
-        o.files.pop();
-        let _ = fs::remove_file(&dest);
-        return Err(e);
-    }
-    Ok(())
-}
-
-/// Seals `src` into `part`, flushed to disk, then renames it to `dest`; returns the plain size.
-fn seal_file(
-    src: &Path,
-    part: &Path,
-    dest: &Path,
-    key: &[u8; KEY_LEN],
-    prefix: &[u8; PREFIX_LEN],
-    id: &str,
-) -> Result<u64, String> {
-    let mut r = File::open(src).map_err(|e| format!("Could not open it: {e}"))?;
-    let mut w = io::BufWriter::new(
-        File::create(part).map_err(|e| format!("Could not write to the vault: {e}"))?,
-    );
-    w.write_all(FILE_MAGIC)
-        .and_then(|_| w.write_all(prefix))
-        .map_err(|e| e.to_string())?;
-    let size = seal_stream(key, prefix, &file_head(id), &mut r, &mut w)?;
-    w.into_inner()
-        .map_err(|e| e.to_string())?
-        .sync_all()
-        .map_err(|e| e.to_string())?;
-    fs::rename(part, dest).map_err(|e| e.to_string())?;
-    Ok(size)
-}
-
-fn decrypt_to(o: &Open, e: &Entry, w: &mut impl Write) -> Result<u64, String> {
-    let mut f = File::open(file_path(&o.dir, &e.id))
-        .map_err(|_| "This file is missing from the vault folder.".to_string())?;
-    let mut head = [0u8; 4 + PREFIX_LEN];
-    if read_full(&mut f, &mut head).map_err(|e| e.to_string())? != head.len()
-        || &head[..4] != FILE_MAGIC
-    {
-        return Err("This file is damaged or was changed, so it was not opened.".into());
-    }
-    let mut prefix = [0u8; PREFIX_LEN];
-    prefix.copy_from_slice(&head[4..]);
-    open_stream(
-        &e.key,
-        &prefix,
-        &file_head(&e.id),
-        &mut io::BufReader::new(f),
-        w,
-    )
-}
-
 /// Decrypts to `dest` through `dest.part`, removed again if anything fails.
-fn write_plain(o: &Open, e: &Entry, dest: &Path) -> Result<(), String> {
+fn write_plain(e: &Entry, dest: &Path) -> Result<(), String> {
     let part = dest.with_file_name(format!(
         "{}.part",
         dest.file_name()
@@ -1097,7 +1605,7 @@ fn write_plain(o: &Open, e: &Entry, dest: &Path) -> Result<(), String> {
         .map_err(|e| format!("Could not write the copy: {e}"))
         .and_then(|f| {
             let mut w = io::BufWriter::new(f);
-            decrypt_to(o, e, &mut w)?;
+            vaultdir::open_to(&e.path, &e.front, &mut w)?;
             w.into_inner()
                 .map_err(|e| e.to_string())?
                 .sync_all()
@@ -1215,6 +1723,12 @@ fn write_locked(
         .map_err(|e| e.to_string())?
         .sync_all()
         .map_err(|e| e.to_string())?;
+    // read back before it counts: the original may be deleted after this
+    let mut f = io::BufReader::new(File::open(part).map_err(|e| e.to_string())?);
+    let mut line = Vec::new();
+    f.read_until(b'\n', &mut line).map_err(|e| e.to_string())?; // the magic ends with one
+    f.read_until(b'\n', &mut line).map_err(|e| e.to_string())?;
+    open_stream(key, prefix, AAD_LOCK, &mut f, &mut io::sink())?;
     fs::rename(part, dest).map_err(|e| e.to_string())
 }
 
@@ -1352,7 +1866,10 @@ mod tests {
         }
     }
     fn tmp(tag: &str) -> Tmp {
-        let d = std::env::temp_dir().join(format!("hw-vault-{tag}-{}", new_id().expect("id")));
+        let d = std::env::temp_dir().join(format!(
+            "hw-vault-{tag}-{}",
+            vaultdir::hex(&random::<8>().expect("id"))
+        ));
         fs::create_dir_all(&d).expect("dir");
         Tmp(d)
     }
@@ -1426,11 +1943,43 @@ mod tests {
         assert!(recovery_bytes(&format!("{}U", t.as_str())).is_none());
     }
 
+    /// A vault in `t/Helium Vault`, unlocked
+    fn vault_in(t: &Tmp) -> (Vault, Zeroizing<String>) {
+        let v = Vault::default();
+        v.set_place(folder(t));
+        let rec = v.create(&t.0, pw("correct horse")).expect("create");
+        (v, rec)
+    }
+    fn folder(t: &Tmp) -> PathBuf {
+        t.0.join("Helium Vault")
+    }
+    fn no_roots() -> Roots {
+        Roots {
+            system: vec![],
+            programs: vec![],
+        }
+    }
+    fn names_in(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> = fs::read_dir(d)
+            .expect("dir")
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n != vaultdir::HEADER_COPY)
+            .collect();
+        v.sort();
+        v
+    }
+    fn first_id(v: &Value) -> String {
+        v["files"][0]["id"].as_str().expect("id").to_string()
+    }
+
     #[test]
     fn vault_create_add_read_rename_delete_lock_unlock() {
         let t = tmp("v");
         let v = Vault::default();
+        v.set_place(folder(&t));
         assert!(v.create(&t.0, pw("short")).is_err(), "too short");
+        assert!(!folder(&t).exists());
         let rec = v.create(&t.0, pw("correct horse")).expect("create");
         assert!(
             v.create(&t.0, pw("correct horse")).is_err(),
@@ -1439,25 +1988,22 @@ mod tests {
         let src = t.0.join("paper.pdf");
         let body: Vec<u8> = (0..PIECE + 5).map(|i| (i % 256) as u8).collect();
         fs::write(&src, &body).expect("write");
-        let r = v.add(&[src.clone(), t.0.join("missing.txt")]).expect("add");
+        let r = v
+            .add(&[src.clone(), t.0.join("missing.txt")], &no_roots())
+            .expect("add");
         assert_eq!(r["added"], json!(["paper.pdf"]));
         assert_eq!(r["failed"].as_array().map(Vec::len), Some(1));
-        assert!(src.exists(), "the original is left alone");
-        let id = r["files"][0]["id"].as_str().expect("id").to_string();
+        assert_eq!(names_in(&folder(&t)), ["paper.pdf.hwvault"]);
+        assert!(src.exists(), "the original stays until the user says so");
+        let id = first_id(&r);
         assert_eq!(r["files"][0]["kind"], "pdf");
         assert_eq!(*v.read(&id).expect("read"), body);
-        // nothing readable on disk
-        let sealed = fs::read(file_path(&dir(&t.0), &id)).expect("sealed");
+        let sealed = fs::read(folder(&t).join("paper.pdf.hwvault")).expect("sealed");
         assert!(!sealed.windows(64).any(|w| w == &body[1000..1064]));
-        let header = fs::read_to_string(header_path(&dir(&t.0))).expect("header");
-        assert!(
-            !header.contains("paper"),
-            "names are inside the sealed list"
-        );
-        v.rename(&id, "notes/../x:y.txt").expect("rename");
-        let st = v.status(&t.0).expect("status");
-        assert_eq!(st["files"][0]["name"], "notes_.._x_y.txt");
-        assert_eq!(st["files"][0]["kind"], "text");
+        let r = v.rename(&id, "notes/../x:y.txt").expect("rename");
+        assert_eq!(r[0]["name"], "notes_.._x_y.txt");
+        assert_eq!(r[0]["kind"], "text");
+        assert_eq!(names_in(&folder(&t)), ["notes_.._x_y.txt.hwvault"]);
         let out = t.0.join("copy.bin");
         v.export(&id, &out).expect("export");
         assert_eq!(fs::read(&out).expect("copy"), body);
@@ -1468,8 +2014,8 @@ mod tests {
             v.unlock(&t.0, pw("wrong password")).unwrap_err(),
             "That password is not right."
         );
-        let list = v.unlock(&t.0, pw("correct horse")).expect("unlock");
-        assert_eq!(list.as_array().map(Vec::len), Some(1));
+        let r = v.unlock(&t.0, pw("correct horse")).expect("unlock");
+        assert_eq!(first_id(&r), id, "it is the same file after a lock");
         // change the password, then the recovery key still works and sets a new one
         assert!(v
             .change_password(&t.0, pw("not it at all"), pw("new secret 1"))
@@ -1493,36 +2039,354 @@ mod tests {
         v.unlock(&t.0, pw("another one")).expect("after recovery");
         assert_eq!(*v.read(&id).expect("read again"), body);
         v.delete(&id).expect("delete");
-        assert!(!file_path(&dir(&t.0), &id).exists());
+        assert!(names_in(&folder(&t)).is_empty());
         assert_eq!(v.status(&t.0).expect("status")["files"], json!([]));
     }
 
     #[test]
-    fn strays_are_cleaned_and_a_changed_list_is_refused() {
-        let t = tmp("s");
-        let v = Vault::default();
-        v.create(&t.0, pw("correct horse")).expect("create");
-        let vd = dir(&t.0);
-        fs::write(vd.join("abcd.hwv.part"), b"half").expect("part");
-        fs::write(vd.join("abcd.hwv"), b"orphan").expect("orphan");
+    fn originals_go_only_when_asked_and_unchanged() {
+        let t = tmp("o");
+        let (v, _) = vault_in(&t);
+        let f = |n: &str, b: &str| {
+            let p = t.0.join(n);
+            fs::write(&p, b).expect("w");
+            p
+        };
+        let (a, b, c) = (f("a.txt", "a"), f("b.txt", "b"), f("c.txt", "c"));
+        let sys = t.0.join("sys");
+        fs::create_dir(&sys).expect("d");
+        let s = f("sys/s.txt", "s");
+        let prog = t.0.join("prog");
+        fs::create_dir(&prog).expect("d");
+        let p = f("prog/p.txt", "p");
+        let real = |p: &Path| fs::canonicalize(p).expect("real");
+        let roots = Roots {
+            system: vec![real(&sys)],
+            programs: vec![real(&prog)],
+        };
+        let r = v
+            .add(
+                &[a.clone(), b.clone(), c.clone(), s.clone(), p.clone()],
+                &roots,
+            )
+            .expect("add");
+        assert_eq!(r["added"].as_array().map(Vec::len), Some(4));
+        assert_eq!(r["programs"], json!(["p.txt"]));
+        assert_eq!(r["failed"][0]["name"], "s.txt");
+        assert_eq!(r["originals"].as_array().map(Vec::len), Some(3));
+        assert_eq!(r["originals"][1]["name"], "b.txt");
+        fs::write(&b, "b, and more since").expect("w");
+        let d = v.delete_originals(&[0, 1, 99]);
+        assert_eq!(d["deleted"], 1);
+        assert_eq!(d["failed"][0]["name"], "b.txt");
+        assert!(!a.exists() && b.exists() && c.exists() && s.exists() && p.exists());
+        assert_eq!(v.delete_originals(&[2])["deleted"], 0, "asked once");
+        assert!(c.exists());
+    }
+
+    #[test]
+    fn files_written_in_the_vault_are_never_readable_on_disk() {
+        let t = tmp("w");
+        let (v, _) = vault_in(&t);
+        let r = v.new_file("Diary.txt", b"").expect("new");
+        let id = r["id"].as_str().expect("id").to_string();
+        assert_eq!(names_in(&folder(&t)), ["Diary.txt.hwvault"]);
+        for words in ["dear diary", "", "dear diary, a longer day"] {
+            v.save(&id, words.as_bytes()).expect("save");
+            assert_eq!(*v.read(&id).expect("read"), words.as_bytes());
+        }
+        let raw = fs::read(folder(&t).join("Diary.txt.hwvault")).expect("raw");
+        assert!(!raw.windows(5).any(|w| w == b"diary"));
+        assert_eq!(
+            v.new_file("Diary.txt", b"x").expect("2")["files"][1]["name"],
+            "Diary.txt"
+        );
+        // the file goes away under the editor: the save fails and says so
+        for n in names_in(&folder(&t)) {
+            fs::remove_file(folder(&t).join(n)).expect("rm");
+        }
+        assert!(v.save(&id, b"lost").unwrap_err().contains("no longer"));
+        assert_eq!(
+            v.rename(&id, "x").unwrap_err(),
+            "That file is no longer in the vault folder."
+        );
+    }
+
+    #[test]
+    fn the_folder_may_be_changed_by_hand() {
+        let t = tmp("h");
+        let (v, _) = vault_in(&t);
+        let f = folder(&t);
+        let id = v.new_file("One.txt", b"one").expect("n")["id"]
+            .as_str()
+            .expect("id")
+            .to_string();
+        // renamed in Explorer while it is being edited
+        fs::rename(f.join("One.txt.hwvault"), f.join("Uno.txt.hwvault")).expect("mv");
+        v.save(&id, b"uno").expect("saved where it is now");
+        let list = v.status(&t.0).expect("s");
+        assert_eq!(list["files"][0]["name"], "Uno.txt");
+        // copied, and one of the two moved to a folder inside
+        fs::create_dir(f.join("Sub")).expect("d");
+        fs::copy(f.join("Uno.txt.hwvault"), f.join("Sub/Uno.txt.hwvault")).expect("cp");
+        let list = v.status(&t.0).expect("s");
+        let two = list["files"].as_array().expect("a");
+        assert_eq!(two.len(), 2);
+        let other = two.iter().find(|x| x["id"] != json!(id)).expect("2nd");
+        assert_eq!(other["in"], "Sub");
+        v.save(other["id"].as_str().expect("id"), b"dos")
+            .expect("save");
+        assert_eq!(*v.read(&id).expect("r"), b"uno", "the copy is its own file");
+        // something else and a broken file: left alone, the broken one named
+        fs::write(f.join("mine.docx"), b"x").expect("w");
+        fs::write(f.join("bad.hwvault"), b"nonsense").expect("w");
+        let list = v.status(&t.0).expect("s");
+        assert_eq!(list["bad"][0]["name"], "bad.hwvault");
         v.lock();
-        v.unlock(&t.0, pw("correct horse")).expect("unlock");
-        assert!(!vd.join("abcd.hwv.part").exists() && !vd.join("abcd.hwv").exists());
+        v.unlock(&t.0, pw("correct horse")).expect("u");
+        assert!(f.join("mine.docx").exists() && f.join("bad.hwvault").exists());
+    }
+
+    #[test]
+    fn names_can_be_hidden_and_shown_again() {
+        let t = tmp("n");
+        let (v, _) = vault_in(&t);
+        v.new_file("Private plans.txt", b"x").expect("n");
+        v.new_file("Private plans.txt", b"y").expect("n");
+        let r = v.hide_names(&t.0, true).expect("hide");
+        assert_eq!(r["failed"], json!([]));
+        let mut known: Vec<&str> = r["files"]
+            .as_array()
+            .expect("a")
+            .iter()
+            .filter_map(|f| f["name"].as_str())
+            .collect();
+        known.sort_unstable();
+        assert_eq!(known, ["Private plans (2).txt", "Private plans.txt"]);
+        v.new_file("Third.txt", b"z").expect("n");
+        let hidden = names_in(&folder(&t));
+        assert_eq!(hidden.len(), 3);
+        assert!(hidden.iter().all(|n| n.len() == 32 + 8), "{hidden:?}");
         v.lock();
-        let mut h: Value =
-            serde_json::from_slice(&fs::read(header_path(&vd)).expect("read")).expect("json");
-        let s = h["index"]["sealed"].as_str().expect("s").to_string();
-        let mut raw = B64.decode(s).expect("b64");
-        raw[0] ^= 1;
-        h["index"]["sealed"] = json!(B64.encode(raw));
-        fs::write(header_path(&vd), serde_json::to_vec(&h).expect("json")).expect("write");
+        v.unlock(&t.0, pw("correct horse")).expect("u");
+        assert_eq!(v.status(&t.0).expect("s")["hide"], true);
+        v.hide_names(&t.0, false).expect("show");
+        assert_eq!(
+            names_in(&folder(&t)),
+            [
+                "Private plans (2).txt.hwvault",
+                "Private plans.txt.hwvault",
+                "Third.txt.hwvault"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_folder_moves_and_opens_on_another_computer() {
+        let t = tmp("m");
+        let (v, rec) = vault_in(&t);
+        let id = v.new_file("a.txt", b"aaa").expect("n")["id"]
+            .as_str()
+            .expect("id")
+            .to_string();
+        fs::write(folder(&t).join("mine.docx"), b"x").expect("w");
+        let usb = t.0.join("usb");
+        fs::create_dir(&usb).expect("d");
+        let new = usb.join("Helium Vault");
+        assert!(v.move_to(&t.0, &folder(&t)).is_err(), "there already");
+        v.move_to(&t.0, &usb).expect("move");
+        assert_eq!(names_in(&new), ["a.txt.hwvault"]);
+        assert_eq!(
+            names_in(&folder(&t)),
+            ["mine.docx"],
+            "only its own files go"
+        );
+        assert_eq!(*v.read(&id).expect("r"), b"aaa");
+        // the drive is taken out: the vault still unlocks, and says the folder is not there
+        let away = t.0.join("away");
+        fs::rename(&usb, &away).expect("unplug");
+        v.lock();
+        v.unlock(&t.0, pw("correct horse")).expect("u");
+        let s = v.status(&t.0).expect("s");
+        assert_eq!((&s["found"], &s["files"]), (&json!(false), &json!([])));
+        assert!(v.new_file("b.txt", b"b").unwrap_err().contains("not there"));
+        v.move_to(&t.0, &away).expect("found again");
+        assert_eq!(*v.read(&id).expect("r"), b"aaa");
+        // a computer that has never seen it: the folder and the password are enough
+        let pc2 = t.0.join("pc2");
+        for secret in 0..2 {
+            let w = Vault::default();
+            w.set_place(vaultdir::folder_for(&away));
+            assert_eq!(w.status(&pc2).expect("s")["adopt"], true);
+            assert!(w.create(&pc2, pw("something else")).is_err(), "not over it");
+            if secret == 0 {
+                w.unlock(&pc2, pw("correct horse")).expect("password");
+            } else {
+                w.recover(&pc2, rec.clone(), pw("brand new one"))
+                    .expect("key");
+            }
+            assert_eq!(*w.read(&id).expect("r"), b"aaa");
+            fs::remove_dir_all(dir(&pc2)).expect("forget");
+        }
+        // another vault's folder is never taken or written over
+        let t2 = tmp("m2");
+        let (w, _) = vault_in(&t2);
         assert!(v
-            .unlock(&t.0, pw("correct horse"))
+            .move_to(&t.0, &t2.0)
             .unwrap_err()
-            .contains("damaged or was changed"));
+            .contains("another vault"));
+        drop(w);
+    }
+
+    #[test]
+    fn an_older_vault_moves_over_whole_and_only_once_done() {
+        let t = tmp("old");
+        let vdir = dir(&t.0);
+        let key: Key = Zeroizing::new(random().expect("r"));
+        let rec: [u8; RECOVERY_BYTES] = random().expect("r");
+        let big: Vec<u8> = (0..2 * PIECE).map(|i| (i % 253) as u8).collect();
+        let wraps = (
+            wrap_key(&key, AAD_PASS, b"old password", kdf_now()).expect("w"),
+            wrap_key(&key, AAD_RECOVERY, &rec, kdf_now()).expect("w"),
+        );
+        let old = vaultold::tests::make_v1(
+            &vdir,
+            &key,
+            wraps,
+            &[
+                ("a.txt", b"alpha".to_vec()),
+                ("big.bin", big.clone()),
+                ("same.txt", b"1".to_vec()),
+                ("same.txt", b"2".to_vec()),
+                ("gone.txt", b"gone".to_vec()),
+                ("hurt.txt", b"hurt".to_vec()),
+                ("", Vec::new()),
+            ],
+        );
+        fs::remove_file(&old[4]).expect("rm");
+        let mut h = fs::read(&old[5]).expect("r");
+        *h.last_mut().expect("l") ^= 1;
+        fs::write(&old[5], h).expect("w");
+        let v = Vault::default();
+        // the chosen place cannot be used: nothing changes
+        let blocked = t.0.join("a file");
+        fs::write(&blocked, b"x").expect("w");
+        v.set_place(blocked.join("Helium Vault"));
+        assert_eq!(v.status(&t.0).expect("s")["old"], true);
+        assert!(v.unlock(&t.0, pw("old password")).is_err());
+        assert!(old[0].exists() && v.status(&t.0).expect("s")["old"] == true);
+        // a move that was stopped after two files
+        v.set_place(folder(&t));
+        assert_eq!(
+            v.unlock(&t.0, pw("wrong one")).unwrap_err(),
+            "That password is not right."
+        );
+        assert!(!folder(&t).exists());
+        let header = read_header(&header_path(&vdir)).expect("h").expect("some");
+        vaultold::move_over(&vdir, &folder(&t), &key, &header).expect("first go");
+        fs::remove_file(folder(&t).join("big.bin.hwvault")).expect("rm");
+        // the unlock finishes it, without doubles
+        let r = v.unlock(&t.0, pw("old password")).expect("unlock");
+        assert_eq!(r["moved"]["count"], 5);
+        assert_eq!(r["moved"]["failed"].as_array().map(Vec::len), Some(2));
+        assert_eq!(
+            names_in(&folder(&t)),
+            [
+                "a.txt.hwvault",
+                "big.bin.hwvault",
+                "file.hwvault",
+                "same (2).txt.hwvault",
+                "same.txt.hwvault"
+            ]
+        );
+        let find = |n: &str| {
+            r["files"]
+                .as_array()
+                .expect("a")
+                .iter()
+                .find(|f| f["name"] == n)
+                .and_then(|f| f["id"].as_str())
+                .expect("id")
+                .to_string()
+        };
+        assert_eq!(*v.read(&find("big.bin")).expect("r"), big);
+        assert_eq!(*v.read(&find("a.txt")).expect("r"), b"alpha");
+        // the old files are kept, whole, until the user says so
+        let kept = vaultold::kept(&vdir);
+        assert_eq!(names_in(&kept).len(), 7, "six files and their header");
+        assert!(!old[0].exists());
+        let s = v.status(&t.0).expect("s");
+        assert_eq!((&s["old"], &s["kept"]), (&json!(false), &json!(true)));
+        v.delete_kept(&t.0).expect("delete");
+        assert_eq!(v.status(&t.0).expect("s")["kept"], false);
+        v.lock();
+        let r = v.unlock(&t.0, pw("old password")).expect("again");
+        assert!(r.get("moved").is_none());
+        v.recover(&t.0, recovery_text(&rec), pw("new password"))
+            .expect("the recovery key of then still works");
+    }
+
+    #[test]
+    fn a_changed_or_newer_header_is_refused() {
+        let t = tmp("s");
+        let (v, _) = vault_in(&t);
+        v.lock();
+        let p = header_path(&dir(&t.0));
+        let good: Value = serde_json::from_slice(&fs::read(&p).expect("r")).expect("j");
+        let write = |h: &Value| fs::write(&p, serde_json::to_vec(h).expect("j")).expect("w");
+        let mut h = good.clone();
         h["version"] = json!(FORMAT_VERSION + 1);
-        fs::write(header_path(&vd), serde_json::to_vec(&h).expect("json")).expect("write");
+        write(&h);
         assert!(v.status(&t.0).unwrap_err().contains("newer version"));
+        h = good.clone();
+        h["pass"]["sealed"] = json!(B64.encode([1u8; 48]));
+        write(&h);
+        assert!(v.unlock(&t.0, pw("correct horse")).is_err());
+        write(&good);
+        v.unlock(&t.0, pw("correct horse")).expect("good again");
+    }
+
+    #[test]
+    fn double_clicked_files_wait_for_the_password() {
+        let t = tmp("dc");
+        let (v, _) = vault_in(&t);
+        v.new_file("in.txt", b"inside").expect("n");
+        let inside = folder(&t).join("in.txt.hwvault");
+        let outside = t.0.join("copy.txt.hwvault");
+        fs::copy(&inside, &outside).expect("cp");
+        let t2 = tmp("dc2");
+        let (w, _) = vault_in(&t2);
+        w.new_file("theirs.txt", b"x").expect("n");
+        let theirs = folder(&t2).join("theirs.txt.hwvault");
+        let lock = t.0.join("x.pdf.hwlock");
+        fs::write(&lock, b"x").expect("w");
+        v.lock();
+        assert!(!v.arrive([
+            t.0.join("setup.exe"),
+            "--hidden".into(),
+            t.0.join("no.hwvault")
+        ]));
+        assert!(v.arrive([inside, outside.clone(), theirs.clone(), lock]));
+        let a = v.arrivals(&t.0);
+        assert_eq!(a["vault"].as_array().map(Vec::len), Some(3));
+        assert_eq!(a["locks"], json!(["x.pdf.hwlock"]));
+        assert_eq!(v.arrivals(&t.0)["vault"], json!([]), "told once");
+        assert!(v.visit().is_err(), "locked");
+        v.unlock(&t.0, pw("correct horse")).expect("u");
+        let r = v.visit().expect("visit");
+        assert_eq!(r["files"][0]["name"], "in.txt");
+        assert_eq!(r["failed"][0]["name"], "theirs.txt.hwvault");
+        let guest = r["files"][1]["id"].as_str().expect("id").to_string();
+        v.save(&guest, b"changed").expect("a guest can be edited");
+        let list = v.status(&t.0).expect("s");
+        assert_eq!(list["files"].as_array().map(Vec::len), Some(1));
+        assert_eq!(*v.read(&first_id(&list)).expect("r"), b"inside");
+        // on a computer with no vault yet, the file's own folder becomes the place
+        let pc = t.0.join("pc");
+        let n = Vault::default();
+        n.arrive([theirs]);
+        n.arrivals(&pc);
+        assert_eq!(n.status(&pc).expect("s")["adopt"], true);
     }
 
     #[test]
@@ -1572,26 +2436,35 @@ mod tests {
     }
 
     #[test]
-    fn copies_opened_outside_go_when_the_vault_locks() {
-        let t = tmp("o");
-        let v = Vault::default();
-        v.create(&t.0, pw("correct horse")).expect("create");
-        let src = t.0.join("sheet.xlsx");
-        fs::write(&src, b"cells").expect("write");
-        let id = v.add(&[src]).expect("add")["files"][0]["id"]
-            .as_str()
-            .expect("id")
-            .to_string();
+    fn copies_opened_outside_bring_changes_back_and_go() {
+        let t = tmp("c");
+        let (v, _) = vault_in(&t);
+        let r = v.new_file("sheet.xlsx", b"cells").expect("add");
+        let id = r["id"].as_str().expect("id").to_string();
         let copy = v.open_copy(&id).expect("open");
         assert_eq!(
-            copy.file_name().and_then(|n| n.to_str()),
-            Some("sheet.xlsx"),
-            "keeps its name for the other program"
+            name_of(&copy),
+            "sheet.xlsx",
+            "its name, for the other program"
         );
         assert!(copy.starts_with(open_dir()));
         assert_eq!(fs::read(&copy).expect("read"), b"cells");
-        v.lock();
+        assert!(v.keep_changes().is_empty());
+        fs::write(&copy, b"more cells").expect("w");
+        assert!(v.keep_changes().is_empty());
+        assert_eq!(*v.read(&id).expect("r"), b"more cells");
+        fs::write(&copy, b"the last cells").expect("w");
+        assert!(v.lock().is_empty());
         assert!(!copy.exists(), "deleted on lock");
+        v.unlock(&t.0, pw("correct horse")).expect("u");
+        assert_eq!(*v.read(&id).expect("r"), b"the last cells");
+        // the vault's file is gone: the changed copy is not thrown away
+        let copy = v.open_copy(&id).expect("open");
+        fs::write(&copy, b"only here").expect("w");
+        fs::remove_file(folder(&t).join("sheet.xlsx.hwvault")).expect("rm");
+        assert_eq!(v.lock(), ["sheet.xlsx"]);
+        assert!(copy.exists());
+        let _ = fs::remove_dir_all(copy.parent().expect("p"));
     }
 
     #[test]

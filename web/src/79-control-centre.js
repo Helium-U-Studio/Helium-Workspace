@@ -4,7 +4,7 @@
   // same setting as its usual place.
   // Ownership: while open, one timer (the focus countdown) and one music listener; both go with it.
   const CC_TICK_MS = 1000;
-  const ccUI = { timer: 0, music: null };
+  const ccUI = { timer: 0, music: null, mixer: false };
   const CC_ICONS = {
     private: 'M3 3l18 18M10.600 5.100A10 10 0 0 1 12 5c5 0 9 4.500 10 7a12 12 0 0 1-3.200 4.300M6.600 6.600C4.400 8 2.900 10.100 2 12c1 2.500 5 7 10 7 1.700 0 3.300-.5 4.600-1.300M9.900 9.900a3 3 0 0 0 4.200 4.200',
     bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 20.500h4', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', still: 'M8 5v14M16 5v14',
@@ -24,7 +24,7 @@
     const pop = $('#cc-pop');
     if (!pop || pop.hidden) return;
     const held = document.activeElement && pop.contains(document.activeElement) ? document.activeElement : null;
-    if (held && held.type === 'range') return; // not under a hand on a slider
+    if (sys.held || (held && held.type === 'range')) return; // not under a hand on a slider
     const key = held ? held.dataset.cc : '';
     const s = state.settings;
     const tile = (cls, ...kids) => { const t = el('div', `cc-tile ${cls}`); t.append(...kids); return t; };
@@ -87,7 +87,8 @@
     act('clock', 'clock', 'Alarms', () => openAlarms(true, 'alarms'));
     act('task', 'task', taskManagerName(), () => openTaskManager());
     act('lock', 'lock', 'Lock Helium', () => lockNowAction());
-    pop.replaceChildren(switches, focus, music, looks, acts);
+    pop.replaceChildren(...sysTiles(tile), switches, focus, music, looks, acts);
+    pop.classList.toggle('tall', pop.scrollHeight > window.innerHeight - 74); // then it scrolls
     const back = key && pop.querySelector(`[data-cc="${key}"]`);
     if (back) back.focus();
   }
@@ -99,12 +100,14 @@
     if (ccUI.music) { ccUI.music(); ccUI.music = null; }
     pop.hidden = !on;
     $('#btn-cc').setAttribute('aria-expanded', String(on));
-    if (!on) { pop.replaceChildren(); return undefined; }
+    ccUI.mixer = false;
+    if (!on) { setTimeout(() => { if (pop.hidden) pop.replaceChildren(); }, 220); return undefined; } // emptied when it has faded
     $('#alarm-pop').hidden = true; $('#music-pop').hidden = true; splitMenu(false);
     const r = $('#btn-cc').getBoundingClientRect();
     pop.style.top = `${r.bottom + 9}px`;
     pop.style.right = `${Math.max(10, window.innerWidth - r.right - 60)}px`;
     ccPaint();
+    sysWatch(); // Wi-Fi, sound and the rest, as they are now (82-system.js)
     ccUI.timer = setInterval(() => { const t = $('#cc-focus'); if (t && FOCUS().running) t.textContent = fmtSw(focusLeft(), false); }, CC_TICK_MS);
     ccUI.music = Music.onChange(() => ccPaint());
     pop.querySelector('button').focus({ preventScroll: true });

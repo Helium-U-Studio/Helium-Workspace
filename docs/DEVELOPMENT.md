@@ -101,8 +101,10 @@ searchable once you have opened it in the reader, Windows and macOS builds are n
 
 ```
 web/            the interface (HTML/CSS/JS)
-  src/          app.js in 76 feature files (joined by scripts/build-web.mjs)
+  src/          app.js in 99 feature files (joined by scripts/build-web.mjs)
   bridge.js     connects the page to Rust (window.calendarAPI + CozyMusic)
+  looks.css     the Glass and Water looks, after styles.css (3.4)
+  quotes.js     the line under the greeting (pure, unit-tested)
   remind.js     reminder dates and reading typed reminders (pure, unit-tested)
   export.js     CSV export helpers (pure, unit-tested)
   calc.js       calculator maths (pure, unit-tested)
@@ -133,6 +135,9 @@ src-tauri/
   src/online.rs   online library: literature search and checked downloads (opt-in)
   src/library.rs  library files and text extraction
   src/vault.rs    the vault and locked files (encryption; see docs/VAULT.md)
+  src/vaultdir.rs the .hwvault format and the vault's folder (3.4)
+  src/vaultold.rs the vault's storage before 3.4, read once to move it (3.4)
+  src/system.rs   Wi-Fi, Bluetooth, sound, brightness and the like (3.4)
   src/watch.rs    Internet's tabs: child webviews inside the main window (2.8)
   src/projects.rs project folders and the checks on every path the page sends (2.8b)
   src/devlinks.rs starting VS Code and GitHub Desktop, no shell (2.8b)

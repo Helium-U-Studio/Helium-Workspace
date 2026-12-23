@@ -354,3 +354,33 @@ To check for growth by hand: Task Manager › Helium Workspace, note the memory,
   WebView2 is built on, and looked at. The icon code was run under Wine on two programs (sharp, 128 pixels); Wine cannot read a
   shortcut's icon either way, so shortcuts are untested. The Windows code was linted from Linux and is clean.
   **Not run on Windows or macOS.**
+
+## 3.4.0: the vault's folder, looks down to the controls, the computer's switches
+- `npm run test:js`: `test/looks.test.js` (every surface in `styles.css` belongs to a group in `looks.css`; knobs are round) and
+  `test/quotes.test.js` (each line has a name, none comes back before all have been shown).
+- `cargo test vault`: format, tampering, a stopped write, renamed and copied files, another vault's file, names hidden and shown,
+  moved to another folder and back when one file fails, originals, the move from version 1 (stopped half-way and run again).
+  `cargo test system`: reading what `networksetup`, `osascript` and `pmset` print, percentages.
+- In the app: six checks with "(3.4)" in their names, and "F11 is full screen…". `python3 test/e2e-harness/select.py "(3.4)"`
+  picks them. `CAL_TEST_SYSTEM` gives a stand-in computer whose switches can be pressed.
+- `heliumDiagnostics.system()` says whether the computer is being asked; `systemFeed(status, apps)` shows made-up values.
+- By hand on Windows (none of this can be run on the build machine):
+  1. Unlock the vault from 3.3.2. A message says the files have moved. Open two of them. **Documents › Helium Vault** has them.
+  2. Lock it and close Helium. Double-click a file in that folder: Helium starts, asks for the password and shows it.
+  3. New document: type, press Lock at once, unlock, open it: the words are there.
+  4. Add a file you do not need. Keep the original the first time; add another and delete it. It is not in the Recycle Bin.
+  5. ⋯ › Open in its usual program on a Word file. Change and save it, close Word, lock. Unlock: the change is there.
+  6. Control Centre: volume, mute, microphone, a program in the mixer, brightness, dark mode. Then Wi-Fi, Bluetooth, and
+     airplane mode on and off, with something other than a Bluetooth mouse.
+  7. Settings › Look: Glass, then Water. Open a task, a menu in it, Settings, Notes' drawing tools and a documentation page.
+  8. F11 in each look: the bar stays. Settings › App › Bar in full screen › Hidden: touch the top edge.
+  9. Drag an empty part of Settings, a board and the notes space. Shift + drag selects.
+- Growth over time: in Chrome's own counters, page parts, listeners and documents stay the same (within 2 of 4,908 parts) over
+  135 rounds of Control Centre, Widgets, its editor and the quote, and over 135 changes of look in three sections with full screen.
+- Run on 23 Dec 2026, on Linux: 252 JS tests and 206 Rust tests (2 ignored) passed. In the app 190 of 191: 186 in one run of
+  the whole suite; four failures there (three old checks that expected the old behaviour, and two small faults they found in
+  Customise and Widgets) were corrected and those checks run again. The one left is "built-in screen capture", as before.
+  Memory levelled off over 2,700 cycles (−3.3 MB per 300; highest after warm-up 2448 MB, warm-up peak 2396 MB).
+  The Windows code was linted from Linux and is clean. The Mac code of `system.rs` was type-checked on Linux; the Mac lines in
+  `main.rs` were only read. The looks were looked at in Chrome in every section and window, dark and light.
+  **Not run on Windows or macOS: no switch has been pressed on a real computer, and no file double-clicked.**

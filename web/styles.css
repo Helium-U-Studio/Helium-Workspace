@@ -2605,11 +2605,15 @@ input.input::placeholder, textarea.input::placeholder { color: var(--faint); }
 .seq-check-ok { color: var(--accent); font-weight: 600; margin: 0 0 6px; }
 
 /* ---------- the window's own full screen (3.0.1 test 5) ---------- */
-/* On Windows and Linux the window has no OS frame (decorations(false)); the page draws the title
-   bar. So full screen has to hide that title bar itself, or F11 gains only the taskbar's strip and
-   looks like it did nothing. The side bar stays, so the app is still usable. */
-body.fullscreen .titlebar { display: none !important; }
-body.fullscreen #view { padding-top: 0; }
+/* The bar stays (3.4), with a button to leave in place of Maximise. When Settings hides it, it lies
+   above the top edge and slides down when the pointer gets there. */
+body.fullscreen #win-max { display: none; }
+body.fs-hide { grid-template-rows: 0 1fr; }
+body.fs-hide .titlebar { position: fixed; top: 0; left: 0; right: 0; height: 52px; z-index: 150; transform: translateY(-110%); transition: transform .24s cubic-bezier(.2, .9, .3, 1); background: color-mix(in srgb, var(--panel) 92%, transparent); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); }
+body.fs-hide.fs-peek .titlebar, body.fs-hide .titlebar:focus-within { transform: none; }
+body.calm.fs-hide .titlebar { transition: none; }
+.titlebar .fs-pill { position: static; flex: none; align-self: center; margin-left: 10px; opacity: 1; }
+body.fs-hide.fs-peek > .fs-pill { top: 60px; }
 /* The title bar carries the close and minimise buttons and there is no OS frame behind it, so full
    screen always shows a way back. Nothing is allowed to cover or hide this. */
 .fs-pill {
@@ -2885,10 +2889,10 @@ body.calm .tab-bar.loading .tab-address { animation: none; background-size: 60% 
 body[data-mode="desktop"] #view { position: relative; }
 body[data-mode="desktop"] #view:not([data-bg]) {
   background:
-    radial-gradient(60% 55% at 12% 0%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 70%),
-    radial-gradient(50% 50% at 92% 8%, color-mix(in srgb, #bb6bd9 26%, transparent), transparent 70%),
-    radial-gradient(60% 60% at 78% 100%, color-mix(in srgb, #2f9fb8 24%, transparent), transparent 72%),
-    radial-gradient(45% 45% at 18% 96%, color-mix(in srgb, #ff7a9c 14%, transparent), transparent 70%), var(--bg); }
+    radial-gradient(60% 55% at 12% 0%, color-mix(in srgb, var(--accent) 56%, transparent), transparent 70%),
+    radial-gradient(50% 50% at 92% 8%, color-mix(in srgb, #bb6bd9 50%, transparent), transparent 70%),
+    radial-gradient(60% 60% at 78% 100%, color-mix(in srgb, #2f9fb8 48%, transparent), transparent 72%),
+    radial-gradient(45% 45% at 18% 96%, color-mix(in srgb, #ff7a9c 34%, transparent), transparent 70%), var(--bg); }
 body[data-mode="desktop"] #view:not([data-bg]) .dt-wrap { background: none; }
 .hd-style-frost { --glass: color-mix(in srgb, var(--panel) 62%, transparent); --edge: color-mix(in srgb, var(--text) 13%, transparent); }
 .hd-style-frost .hd-hero, .hd-style-frost .hd-card, .hd-style-frost .pj-strip {
@@ -3099,13 +3103,10 @@ body.look-g.light { --g-line: color-mix(in srgb, #fff 62%, transparent); --g-rim
 body.look-g .titlebar { background: color-mix(in srgb, var(--panel) var(--g-fill), transparent); border-bottom-color: var(--g-line); }
 body.look-g .sidebar { margin: 10px 4px 10px 10px; padding: 14px; border: 1px solid var(--g-line); border-radius: 20px;
   background: color-mix(in srgb, var(--panel) var(--g-fill), transparent); box-shadow: var(--g-rim), 0 14px 36px -18px #000000a6; }
-/* pages that are read or written on stay solid */
-body.look-g:not([data-mode="desktop"]) #view { background: var(--bg); border-radius: 16px 0 0 0; }
-body.look-g:is([data-mode="notes"], [data-mode="settings"], [data-mode="split"], .pane) #view { border-radius: 0; }
 body.look-g .views, body.look-g .music-btn, body.look-g .widgets-btn, body.look-g .titlebar .btn:not(.primary), body.look-g .titlebar input, body.look-g .titlebar select { background-color: color-mix(in srgb, var(--text) 8%, transparent); border-color: var(--g-line); }
 body.look-g .views button.active { background: color-mix(in srgb, var(--text) 16%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 22%, transparent), 0 2px 6px -2px #0006; }
 body.look-g .sidebar :is(.ds-row:hover, .mini-grid button:hover, .upcoming li:hover, .lib-shelf:hover) { background: color-mix(in srgb, var(--text) 9%, transparent); }
-body.look-g:not(.wall-gl) :is(.titlebar, .sidebar) { -webkit-backdrop-filter: blur(var(--g-blur)) saturate(1.6); backdrop-filter: blur(var(--g-blur)) saturate(1.6); }
+body.look-glass .titlebar, body.look-g:not(.wall-gl) .sidebar { -webkit-backdrop-filter: blur(var(--g-blur)) saturate(1.6); backdrop-filter: blur(var(--g-blur)) saturate(1.6); }
 /* the Desktop's cards and boxes */
 body.look-g .hd-style-frost { --glass: color-mix(in srgb, var(--panel) var(--g-fill), transparent); --edge: var(--g-line); }
 body.look-g #view .hd-style-frost :is(.hd-card, .pj-strip) { background: var(--glass); border-radius: 26px; border-color: var(--g-line); box-shadow: var(--g-rim), 0 18px 40px -22px #000000b3; }
@@ -3123,7 +3124,6 @@ body.look-g .dock-bar { background: color-mix(in srgb, var(--panel) var(--g-fill
 body.look-g .modal { border-radius: 22px; } body.look-g :is(.ctx-menu, #cc-pop, .music-pop, #split-pop) { border-radius: 18px; } body.look-g .ctx-item { border-radius: 11px; }
 body.look-g .toast { border-radius: 99px; }
 body.look-g :is(.modal, .ctx-menu, .music-pop, #split-pop, #cc-pop, .widgets, .pal-box) { --panel-2: color-mix(in srgb, var(--text) 8%, transparent); --line: color-mix(in srgb, var(--text) 17%, transparent); }
-body.look-g :is(.modal, .widgets, #cc-pop) select { background-color: color-mix(in srgb, var(--panel) 72%, transparent); }
 body.look-g .modal select option { background: var(--panel); }
 body.look-g .overlay { background: color-mix(in srgb, #05060a 38%, transparent); }
 /* Water: the panes that lie on the background are drawn with it, so here they only hold the words */
@@ -3131,15 +3131,11 @@ body.look-water #view .hd-style-frost :is(.hd-card, .pj-strip) { border-radius: 
 body.look-water .sidebar { border-radius: 26px; }
 body.look-water :is(.modal, .ctx-menu, #cc-pop, .music-pop, #split-pop, .ql-box) { border-radius: 26px; }
 body.look-water { --g-rim: inset 0 1.5px 1px color-mix(in srgb, #fff 42%, transparent), inset 1.5px 0 1px color-mix(in srgb, #fff 14%, transparent), inset 0 -1.5px 1px color-mix(in srgb, #fff 20%, transparent), inset 0 10px 22px -14px color-mix(in srgb, #fff 50%, transparent), inset 0 -12px 24px -16px color-mix(in srgb, #fff 26%, transparent); }
-body.wall-gl .titlebar, body.wall-gl .sidebar { background: none; box-shadow: none; border-color: transparent; }
+body.look-water .titlebar, body.wall-gl .sidebar { background: none; box-shadow: none; border-color: transparent; }
 body.wall-gl #view .hd-style-frost :is(.hd-card, .pj-strip, .hd-find, .web-bar, .hd-act), body.wall-gl #view .hd-style-frost .hd-act:hover, body.wall-gl #view .dt-panel { background: none; box-shadow: none; border-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* they are drawn where they lie, so they light up rather than lift */
 body.wall-gl #view .hd-style-frost .hd-card:hover, body.wall-gl #view .hd-style-frost .hd-act:hover, body.wall-gl #view .hd-style-frost .hd-act:active { transform: none; background: color-mix(in srgb, #fff 4%, transparent); }
 body.wall-gl .hd-card.lifted { box-shadow: 0 24px 50px -18px #000000b3; }
-.w-ring { position: fixed; z-index: 1300; width: 0; height: 0; pointer-events: none; }
-.w-ring::before, .w-ring::after { content: ""; position: absolute; left: -90px; top: -90px; width: 180px; height: 180px; border-radius: 50%; opacity: 0; box-shadow: inset 0 0 0 1.5px #ffffff73, inset 0 0 26px #ffffff40, 0 0 14px #ffffff1f; }
-.w-ring.go::before { animation: w-ring .75s cubic-bezier(.15, .6, .3, 1); } .w-ring.go::after { animation: w-ring .9s .11s cubic-bezier(.15, .6, .3, 1); }
-@keyframes w-ring { from { opacity: .75; transform: scale(.05); } to { opacity: 0; transform: scale(1); } }
 
 /* words straight on a picture: the quiet greys are made from the text colour, so they stay readable on any of them */
 body.look-g :is(.titlebar, .sidebar), body.look-g[data-mode="desktop"] #view { --muted: color-mix(in srgb, var(--text) 74%, transparent); --faint: color-mix(in srgb, var(--text) 58%, transparent); --line: color-mix(in srgb, var(--text) 18%, transparent); }
@@ -3280,6 +3276,14 @@ body:not(.calm) .ql:not([hidden]) > .ql-box { animation: modal-grow .26s cubic-b
 .ql-pdf { display: block; width: 100%; background: #fff; border-radius: 6px; box-shadow: 0 2px 14px #0006; } .ql-pages { position: sticky; bottom: 0; display: flex; justify-content: center; align-items: center; gap: 12px; margin: 10px auto 0; width: max-content; padding: 5px 12px; border-radius: 99px; background: color-mix(in srgb, var(--panel) 90%, transparent); border: 1px solid var(--line); }
 .ql-face { display: grid; place-items: center; gap: 14px; padding: 26px; } .ql-face .dt-icon { width: 128px; height: 128px; font-size: 30px; } .ql-face .dt-icon img { width: 116px; height: 116px; } .ql-face .dt-folder { padding: 18px; } .ql-face .dt-mini { width: 40px; height: 40px; } .ql-face .dt-mini img { width: 34px; height: 34px; }
 .ql-check { list-style: none; padding: 0; margin: 6px 0 0; } .ql-check li { padding: 4px 0 4px 26px; position: relative; } .ql-check li::before { content: ""; position: absolute; left: 0; top: 6px; width: 14px; height: 14px; border: 1.5px solid var(--muted); border-radius: 5px; } .ql-check li.done { color: var(--muted); text-decoration: line-through; } .ql-check li.done::before { background: var(--accent); border-color: var(--accent); }
-@media (prefers-reduced-motion: reduce) { .w-ring { display: none; } }
 /* a message stands above the Dock, not on it */
 body:has(.dock) .toast { bottom: 98px; }
+
+/* ---------- 3.4: the vault's folder, and writing in it (41b-vault-edit.js) ---------- */
+.vault-place { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; } .vault-place p { margin: 0; }
+.vault-path { font-family: ui-monospace, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; user-select: text; } code.vault-path { padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.vault-names { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 2px; font-size: 13px; }
+.vault-origs { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow: auto; width: 100%; } .vault-orig { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 10px; align-items: center; cursor: pointer; } .vault-orig .set-hint { grid-column: 2; margin: 0; overflow-wrap: anywhere; } .vault-orig b { font-weight: 600; overflow-wrap: anywhere; }
+.vault-kept { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .vault-kept .set-hint { flex: 1; min-width: 220px; margin: 0; }
+.vault-editor { height: 100%; display: flex; flex-direction: column; } .vault-editor .lib-body { flex: 1; min-height: 0; overflow: auto; } .vault-said { margin: 0; white-space: nowrap; }
+.vault-edit { display: block; box-sizing: border-box; width: min(900px, calc(100% - 32px)); height: calc(100% - 28px); margin: 12px auto; padding: 18px 22px; resize: none; border-radius: 12px; font: 14.5px/1.6 ui-monospace, Consolas, monospace; tab-size: 4; user-select: text; }

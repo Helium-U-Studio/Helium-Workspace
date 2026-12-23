@@ -2,6 +2,7 @@
   // The page keeps the icons and folders (state.desktop). Starting a program is Rust's job,
   // and Rust only starts paths it found itself or that you picked in the system file dialog
   // (see launcher.rs), so nothing here can start anything else.
+  const HD_LATER = ['clock', 'controls', 'mixer']; // cards added in 3.4: off until chosen
   const DESKTOP_MAX = 300; // icons and folders together
   const DESKTOP_ICON_MAX = 200 * 1024; // characters of one icon picture
   const DESKTOP_DEFAULTS = [
@@ -55,7 +56,7 @@
       : seeded ? labels.slice(0, DESKTOP_DEFAULTS_BEFORE_28) : [];
     // 3.3.2: which way the programs' pictures were read (44b-desk-dock.js); older ones are read again
     const iconsV = d && Number.isInteger(d.iconsV) ? d.iconsV : 0;
-    return { items, seeded, offered, ...(iconsV ? { iconsV } : {}), cards: { hidden }, look: cleanDeskLook(d && d.look), pins: cleanDeskPins(d && d.pins) };
+    return { items, seeded, offered, ...(iconsV ? { iconsV } : {}), cards: { hidden: d && d.cards && d.cards.v >= 1 ? hidden : [...new Set([...hidden, ...HD_LATER])], v: 1 }, look: cleanDeskLook(d && d.look), pins: cleanDeskPins(d && d.pins) };
   }
   const deskItems = () => state.desktop.items;
   const deskIn = (folder) => vDeskItems().filter((x) => x.parent === folder); // what is drawn: not what the streaming hide-list hides

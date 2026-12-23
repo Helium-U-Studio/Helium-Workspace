@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <title>Helium Workspace</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="looks.css" />
 </head>
 <body>
   <header class="titlebar">
@@ -49,7 +50,7 @@
         <button class="icon-btn" id="notes-zoom-in" aria-label="Zoom in">+</button>
         <button class="btn ghost" id="notes-fit" title="Show everything">Fit</button>
       </div>
-      <span class="hint" id="notes-hint">Drag to select · Space+drag or wheel to move · right-click for more</span>
+      <span class="hint" id="notes-hint">Drag to move · Shift + drag to select · right-click for more</span>
       <span class="sel-count" id="notes-sel" hidden></span>
     </div>
     <div class="nav" id="library-nav" hidden>
@@ -373,7 +374,7 @@
     </div>
   </div>
   <aside class="widgets" id="widgets" hidden aria-label="Widgets">
-    <div class="widgets-head"><h2>Widgets</h2><button class="icon-btn" id="widgets-close" aria-label="Close">&#x2715;</button></div>
+    <div class="widgets-head"><h2>Widgets</h2><button class="btn ghost wg-mini" id="widgets-edit" aria-pressed="false">Edit</button><button class="icon-btn" id="widgets-close" aria-label="Close">&#x2715;</button></div>
     <div class="widgets-body" id="widgets-body"></div>
   </aside>
   <div class="online-dock" id="online-dock" hidden>
@@ -414,6 +415,7 @@
   <script src="splits.js"></script>
   <script src="cardgrid.js"></script>
   <script src="wall.js"></script>
+  <script src="quotes.js"></script>
   <script src="recurrence.js"></script>
   <script src="ics.js"></script>
   <script src="remind.js"></script>

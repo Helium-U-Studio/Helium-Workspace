@@ -45,7 +45,7 @@
       b.onclick = () => { labUI.apiId = s.id; renderLab(); };
       list.append(b);
     }
-    const top = card('API strips', el('p', 'set-hint', 'Tick the wells as you read them. The profile number is looked up in bioMérieux’s index (apiweb, or the printed Analytical Profile Index); Helium does not name the organism from a strip.'), pick, strips.length ? list : null);
+    const top = card('API strips', el('p', 'set-hint', 'Tick the wells as you read them. The profile number is looked up in bioMérieux’s index (apiweb, or the printed Analytical Profile Index); Helium does not name the organism from a strip.'), pick, ...(strips.length ? [list] : []));
     if (!cur) return [top];
     return [top, labApiStrip(cur)];
   }

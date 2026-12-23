@@ -22,7 +22,7 @@
   const MIN = 60000;
   const TASK_MINUTES = 30; // how tall a timed task is drawn
   const DEFAULT_SETTINGS = {
-    theme: 'dark', accent: '#7c9cff', zoom: 1, h12: false, clockSeconds: true, weekStart: 1,
+    theme: 'dark', accent: '#7c9cff', zoom: 1, h12: false, clockSeconds: true, grabScroll: true, weekStart: 1,
     eventMinutes: 60, eventReminder: 10, taskReminder: 0, notify: true, inApp: true, snooze: 10,
     splash: true, closeToTray: true,
     musicVolume: 0.6, musicLast: 'lofi', musicResume: false, spellcheck: false,
@@ -4480,16 +4480,18 @@
     return [
       ['Appearance', [
         { key: 'theme', label: 'Theme', options: [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match my computer']] },
-        { key: 'look', label: 'Look', hint: state.settings.contrast === 'high' ? 'High contrast is on, so Helium keeps the current look' : seeThroughMQ.matches ? 'This computer asks for less transparency, so Helium keeps the current look' : 'Glass: see-through bars, menus and cards. Water: the same, bending the background like a droplet and rippling when touched. Pages you read and write on stay solid', type: 'look', options: LOOKS },
+        { key: 'look', label: 'Look', hint: state.settings.contrast === 'high' ? 'High contrast is on, so the Helium look is used' : seeThroughMQ.matches ? 'This computer asks for less transparency, so the Helium look is used' : 'Glass: frosted sheets and controls like a Mac. Water: clear droplets that bend the background, and controls like an iPhone. Both reach every section', type: 'look', options: LOOKS },
         ...(lookSet() !== 'current' ? [{ key: 'lookClear', label: 'How clear', hint: 'Frosted is the easiest to read over a busy picture', options: LOOK_CLEAR }] : []),
+        { label: 'Your name', type: 'text', hint: 'For the greeting on the Desktop: “Good evening, …”. Leave it empty and it only greets. Kept on this computer', placeholder: 'Not set', max: DESK_NAME_MAX, get: () => deskLook().name, set: (v) => setDeskLook({ name: v }) },
         { key: 'accent', label: 'Accent colour', type: 'color', hint: 'Buttons, today’s date and highlights' },
         { key: 'notesBg', label: 'Notes background', hint: 'The colour behind your sticky notes and drawing', type: 'anycolor' },
         { key: 'zoom', label: 'Size', hint: 'Text and layout', options: [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Extra large']] },
         { key: 'h12', label: 'Time format', options: [[false, '24-hour (14:30)'], [true, '12-hour (2:30 pm)']] },
         { key: 'clockSeconds', label: 'Show seconds on the clock', type: 'toggle' },
         { key: 'contrast', label: 'Contrast', hint: 'High contrast: pure black and white, brighter lines and thicker focus rings', options: [['normal', 'Normal'], ['high', 'High contrast']] },
+        { key: 'grabScroll', label: 'Drag the background to scroll', type: 'toggle', hint: 'Hold the left button on an empty part of a page and drag. Where dragging selects things, hold Shift' },
         { key: 'scrollBars', label: 'Scroll bars', hint: 'Fade away: thin bars that show while you scroll, or when the pointer is at the edge', options: [['fade', 'Fade away'], ['always', 'Always show']] },
-        { key: 'motion', label: 'Motion', hint: 'Less motion turns off animations, sliding, bouncing, ripples and moving backgrounds everywhere in Helium (characters stand still, toys stop sooner)', options: [['system', 'Match my computer'], ['reduce', 'Less motion'], ['full', 'Full motion']] },
+        { key: 'motion', label: 'Motion', hint: 'Less motion turns off animations, sliding, bouncing and moving backgrounds everywhere in Helium (characters stand still, toys stop sooner)', options: [['system', 'Match my computer'], ['reduce', 'Less motion'], ['full', 'Full motion']] },
       ]],
       ['Calendar', [
         { key: 'weekStart', label: 'Week starts on', options: [[1, 'Monday'], [0, 'Sunday'], [6, 'Saturday']] },
@@ -4532,7 +4534,8 @@
       ['App', [
         { key: 'splash', label: 'Show the splash screen at start-up', type: 'toggle' },
         { key: 'startOn', label: 'Open the app on', options: [['desktop', 'The Desktop'], ['last', 'The section I used last']] },
-        { label: 'Full screen', hint: 'F11 turns it on and off' + (mac ? ' (or Cmd + Ctrl + F)' : '') + '. In full screen the title bar is hidden; a button in the corner brings it back.', button: 'Full screen', action: () => appFullscreen(!appIsFullscreen()) },
+        { label: 'Full screen', hint: 'F11 turns it on and off' + (mac ? ' (or Cmd + Ctrl + F)' : '') + '. The bar at the top stays, with a button to leave', button: 'Full screen', action: () => appFullscreen(!appIsFullscreen()) },
+        { key: 'fsBar', label: 'Bar in full screen', hint: 'Hidden: the page gets the whole screen, and the bar slides down when the pointer touches the top edge', options: [['keep', 'Always shown'], ['hide', 'Hidden until needed']], set: (v) => { setPref('fsBar', v); appFullscreenPaint(fsUI.on); }, get: () => (fsHidesBar() ? 'hide' : 'keep') },
         { key: 'quickCapture', label: 'Quick capture hotkey', hint: quickHotkeyNote || 'Ctrl + Alt + H from any program opens a box to jot a task or a reminder, then gets out of the way. Works while the app is running', type: 'toggle' },
         { key: 'spellcheck', label: 'Spell check', hint: 'Uses your computer’s own dictionary, so it stays offline', type: 'toggle' },
         { key: 'closeToTray', label: 'Close button (✕)', hint: 'Reminders and alarms only go off while the app is running. Quitting stops them until you open it again',
@@ -4613,6 +4616,11 @@
           ctl.onclick = r.action;
         } else if (r.type === 'toggle') {
           ctl = switchCtl(state.settings[r.key], (v) => setPref(r.key, v));
+        } else if (r.type === 'text') {
+          ctl = el('input', 'plain-input');
+          ctl.type = 'text'; ctl.maxLength = r.max; ctl.placeholder = r.placeholder; ctl.value = r.get();
+          ctl.setAttribute('aria-label', r.label);
+          ctl.onchange = () => r.set(ctl.value);
         } else if (r.type === 'login') {
           ctl = switchCtl(false, async (v, inp) => { if (api) inp.checked = await api.setLogin(v); });
           const inp = ctl.querySelector('input');
@@ -5023,9 +5031,9 @@
       try { wall.setPointerCapture(e.pointerId); } catch { /* synthetic events in tests */ }
       const v = V(), sx = e.clientX, sy = e.clientY, ox = v.x, oy = v.y;
       const additive = e.shiftKey || e.ctrlKey || e.metaKey;
-      // like the Windows desktop: dragging empty space draws the selection box straight away.
-      // Moving around is the middle button, Space + drag, or the wheel.
-      let mode = middle || spaceDown ? 'pan' : 'box';
+      // dragging empty space moves around, as everywhere else since 3.4 (77b-grab.js); with Shift or
+      // Ctrl it draws the selection box. With that setting off it selects, as it did before.
+      let mode = middle || spaceDown || (grabOn() && !additive) ? 'pan' : 'box';
       if (mode === 'pan') wall.classList.add('panning');
       let box = null, base = null;
       const updateBox = (cx, cy) => {
@@ -5061,7 +5069,7 @@
         wall.removeEventListener('pointercancel', up);
         wall.classList.remove('panning', 'selecting');
         if (box) box.remove();
-        if (mode === 'wait') { noteSel.clear(); paintSel(); } // a plain click on empty space
+        if ((mode === 'wait' || (mode === 'pan' && !middle)) && v.x === ox && v.y === oy) { noteSel.clear(); paintSel(); } // a plain click on empty space
         if (mode === 'pan') saveView();
       };
       wall.addEventListener('pointermove', move);
@@ -6399,10 +6407,13 @@
     const panel = $('#widgets');
     if (!panel || panel.hidden) return;
     const body = $('#widgets-body');
-    const keep = document.activeElement && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement.value : null;
+    const keep = document.activeElement && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && !['range', 'checkbox'].includes(document.activeElement.type) ? document.activeElement.value : null;
     if (keep !== null) return; // don't redraw under someone typing a place name
+    if (sys.held) return; // nor while a slider is being moved
     if (fidget.held) return; // nor under a hand that is holding the spinner or the ball
-    body.replaceChildren(...[webSearchCard(), noteToSelfCard(), habitsCard(), weatherCard(), remindersCard(), calcCard(), newsCard(), gmailCard(), sttCard(), fidgetCard(), petCard(), gamesCard(), ambientCard(), toolsCard(), clockToolsCard(), worldCardSmall(), todayCard(), musicCard()].filter(Boolean));
+    const at = body.scrollTop;
+    body.replaceChildren(...(widgetEdit ? [widgetEditor()] : widgetList())); // which and in what order: 83-widget-faces.js
+    body.scrollTop = at;
   }
   function openWidgets() {
     if (PANE) return paneAsk('openWidgets');
@@ -7226,6 +7237,7 @@
     }, true);
     view.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || !boxable()) return;
+      if (grabFrom(e)) return; // plain dragging scrolls where there is something to scroll (77b-grab.js); Shift + drag selects
       if (e.target.closest(`${PICKABLE}, button, input, select, textarea, a, [contenteditable], .bl-head, .num, .lib-reader, .life`)) return;
       const sx = e.clientX, sy = e.clientY, additive = e.shiftKey || e.ctrlKey || e.metaKey;
       const baseEv = new Set(additive ? evSel : []), baseLib = new Set(additive ? libSel : []);
@@ -12917,6 +12929,7 @@
   // The page keeps the icons and folders (state.desktop). Starting a program is Rust's job,
   // and Rust only starts paths it found itself or that you picked in the system file dialog
   // (see launcher.rs), so nothing here can start anything else.
+  const HD_LATER = ['clock', 'controls', 'mixer']; // cards added in 3.4: off until chosen
   const DESKTOP_MAX = 300; // icons and folders together
   const DESKTOP_ICON_MAX = 200 * 1024; // characters of one icon picture
   const DESKTOP_DEFAULTS = [
@@ -12970,7 +12983,7 @@
       : seeded ? labels.slice(0, DESKTOP_DEFAULTS_BEFORE_28) : [];
     // 3.3.2: which way the programs' pictures were read (44b-desk-dock.js); older ones are read again
     const iconsV = d && Number.isInteger(d.iconsV) ? d.iconsV : 0;
-    return { items, seeded, offered, ...(iconsV ? { iconsV } : {}), cards: { hidden }, look: cleanDeskLook(d && d.look), pins: cleanDeskPins(d && d.pins) };
+    return { items, seeded, offered, ...(iconsV ? { iconsV } : {}), cards: { hidden: d && d.cards && d.cards.v >= 1 ? hidden : [...new Set([...hidden, ...HD_LATER])], v: 1 }, look: cleanDeskLook(d && d.look), pins: cleanDeskPins(d && d.pins) };
   }
   const deskItems = () => state.desktop.items;
   const deskIn = (folder) => vDeskItems().filter((x) => x.parent === folder); // what is drawn: not what the streaming hide-list hides
@@ -16018,6 +16031,8 @@
   }
   window.heliumDiagnostics.lifeOf = (id) => { const it = libItem(id); const p = it && LIFE().posts.find((x) => x.id === it.noteId); return p ? { title: p.title, html: p.html } : null; };
   // ---------- Library › Vault: files encrypted on this computer (vault.rs, docs/VAULT.md) ----------
+  // The files lie in a folder the user chose, one `.hwvault` file each (3.4). Writing inside the
+  // vault, the folder's settings and files opened from Explorer are in 41b-vault-edit.js.
   // The page never holds a key or keeps a password: password boxes are emptied as soon as their
   // value is sent. Decrypted bytes live only while a file is shown, and go when it is closed, when
   // the tab or mode changes, and when the vault locks (by hand, by the idle timer, or on exit).
@@ -16025,10 +16040,10 @@
   const VAULT_IDLE_CHOICES = [[1, '1 minute'], [5, '5 minutes'], [10, '10 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours'], [0, 'Never']];
   const VAULT_IDLE_DEFAULT = 10;
   const VAULT_TEXT_MAX = 4 << 20; // text shown, in bytes
-  const VAULT_KIND = { pdf: 'PDF', image: 'Picture', text: 'Text', other: 'File' };
+  const VAULT_KIND = { pdf: 'PDF', image: 'Picture', text: 'Text', doc: 'Document', other: 'File' };
   // st: the last vault_status; form: 'recover' | 'change' | null; view: { id, name, kind, url? }
   // pick: { kind 'lock' | 'unlock', names, i } after Lock / Unlock a file; done: its result
-  const vaultUI = { st: null, loading: false, busy: '', err: '', form: null, recovery: null, view: null, pick: null, done: null };
+  const vaultUI = { st: null, loading: false, busy: '', err: '', form: null, recovery: null, view: null, pick: null, done: null, originals: null, programs: [], moved: null, waiting: [] };
 
   const vaultIdle = () => (Number.isInteger(state.settings.vaultIdle) ? state.settings.vaultIdle : VAULT_IDLE_DEFAULT);
 
@@ -16037,6 +16052,7 @@
     const v = vaultUI.view;
     vaultUI.view = null;
     if (!v) return;
+    vaultEditEnd(v); // what was just typed is saved, encrypted, before it goes
     if (pdfNow && pdfNow.id === 'vault:' + v.id) pdfClose();
     if (v.url) URL.revokeObjectURL(v.url);
   }
@@ -16061,11 +16077,12 @@
       if (libUI.tab === 'vault') renderLibrary();
     }
   }
-  function vaultLocked(byTimer) {
+  function vaultLocked(byTimer, unsaved) {
     vaultClear();
-    vaultUI.st = vaultUI.st ? { exists: true, open: false, idleMin: vaultUI.st.idleMin } : null;
-    vaultUI.form = null;
+    vaultUI.st = vaultUI.st ? { ...vaultUI.st, exists: true, open: false, files: undefined, bad: undefined } : null;
+    vaultUI.form = null; vaultUI.originals = null; vaultUI.programs = []; vaultUI.moved = null;
     if (state.mode === 'library' && libUI.tab === 'vault') renderLibrary();
+    if (unsaved && unsaved.length) return toast(`Changes made in another program could not be kept for: ${unsaved.join(', ')}. Its copy is still open there: unlock the vault again to try once more.`);
     if (byTimer) toast(`The vault locked itself after ${vaultIdle() === 1 ? 'a minute' : `${vaultIdle()} minutes`} unused.`);
   }
 
@@ -16116,10 +16133,10 @@
     if (st && st.open) {
       const lock = el('button', 'btn ghost lib-side-btn', 'Lock now');
       lock.id = 'vault-lock';
-      lock.onclick = async () => { await api.vaultLock(); vaultLocked(false); };
+      lock.onclick = async () => { await vaultFlush(); const unsaved = await api.vaultLock(); vaultLocked(false, unsaved); };
       const change = el('button', 'btn ghost lib-side-btn', 'Change the password…');
       change.onclick = () => { vaultClear(); vaultUI.form = 'change'; vaultUI.err = ''; renderLibrary(); };
-      side.append(lock, change);
+      side.append(lock, change, ...vaultFolderSide(st));
     }
     side.append(el('h3', 'lib-h', 'Single files'));
     const lf = el('button', 'btn ghost lib-side-btn', 'Lock a file…');
@@ -16163,7 +16180,7 @@
     if (vaultUI.recovery) return vaultRecoveryShown(box);
     const st = vaultUI.st;
     if (st.broken) { box.append(vaultCard('The vault can’t be opened', el('p', '', st.broken))); return box; }
-    if (!st.exists) return vaultCreateForm(box);
+    if (!st.exists && !st.adopt) return vaultCreateForm(box);
     if (!st.open) return vaultUI.form === 'recover' ? vaultRecoverForm(box) : vaultUnlockForm(box);
     if (vaultUI.form === 'change') return vaultChangeForm(box);
     if (vaultUI.view) return vaultViewer(box);
@@ -16186,7 +16203,7 @@
     why.append(
       el('p', '', 'Files you put in the vault are encrypted on this computer (AES-256). Without the password nobody can read them, not even with the app.'),
       el('p', 'vault-warn', 'If you forget the password and lose the recovery key, the files cannot be recovered by anyone. You’ll get the recovery key next: write it down.'));
-    const card = vaultCard('Make a vault', why, ...pw.boxes, go);
+    const card = vaultCard('Make a vault', why, vaultPlace('The vault is a folder you can see. Files in it end in .hwvault: anyone can see that they are there, and nobody can open them without the password.'), ...pw.boxes, go);
     vaultErr(card);
     box.append(card);
     requestAnimationFrame(() => { const a = $('#vault-pw1'); if (a) a.focus(); });
@@ -16221,14 +16238,18 @@
       if (!pw.value) return;
       const password = pw.value;
       pw.value = '';
-      await vaultDo('Unlocking…', () => api.vaultUnlock(password), vaultRefresh);
+      const old = vaultUI.st.old;
+      await vaultDo(old ? 'Moving your files to the vault folder and checking each one…' : 'Unlocking…', () => api.vaultUnlock(password), vaultOpened);
     };
     go.onclick = run;
     pw.onkeydown = (e) => { if (e.key === 'Enter') run(); };
     const forgot = el('button', 'btn link', 'Forgot it? Use the recovery key');
     forgot.id = 'vault-forgot';
     forgot.onclick = () => { vaultUI.form = 'recover'; vaultUI.err = ''; renderLibrary(); };
-    const card = vaultCard('The vault is locked', pw, go, forgot);
+    const st = vaultUI.st, wait = vaultUI.waiting;
+    const card = vaultCard(...[wait.length ? `Unlock to open ${wait.length === 1 ? `“${wait[0].replace(/\.hwvault$/i, '')}”` : `${wait.length} files`}` : st.adopt ? 'This folder holds a vault' : 'The vault is locked',
+      st.old ? vaultPlace('New in 3.4: the vault is a folder you can see. When you unlock it now, your files move there, still encrypted, and each one is checked. The old ones are kept until you delete them.') : null,
+      st.adopt ? vaultPlace('Type its password to use it on this computer.') : null, pw, go, forgot].filter(Boolean));
     vaultErr(card);
     box.append(card);
     requestAnimationFrame(() => { const a = $('#vault-pw'); if (a && !vaultUI.busy) a.focus(); });
@@ -16248,7 +16269,7 @@
       if (bad) { vaultUI.err = bad; return renderLibrary(); }
       const [c, password] = [code.value, pw.value()];
       code.value = ''; pw.clear();
-      await vaultDo('Unlocking…', () => api.vaultRecover(c, password), async () => { vaultUI.form = null; await vaultRefresh(); toast('Unlocked. The vault now has the new password; the recovery key still works.'); });
+      await vaultDo('Unlocking…', () => api.vaultRecover(c, password), async (r) => { vaultUI.form = null; await vaultOpened(r); toast('Unlocked. The vault now has the new password; the recovery key still works.'); });
     };
     const back = el('button', 'btn ghost', 'Back');
     back.onclick = () => { vaultUI.form = null; vaultUI.err = ''; renderLibrary(); };
@@ -16283,7 +16304,9 @@
     if (!r) return;
     vaultUI.st.files = r.files;
     if (r.failed.length) vaultUI.err = r.failed.map((f) => `${f.name}: ${f.error}`).join('\n');
-    if (r.added.length) toast(`${plural(r.added.length, 'file')} encrypted into the vault. The originals are still where they were: delete them if they shouldn’t stay readable.`);
+    vaultUI.originals = r.originals && r.originals.length ? r.originals : null;
+    vaultUI.programs = r.programs || [];
+    if (r.added.length) toast(`${plural(r.added.length, 'file')} encrypted into the vault and checked.`);
   }
 
   function vaultList(box) {
@@ -16293,10 +16316,17 @@
     add.id = 'vault-add';
     add.disabled = !!vaultUI.busy;
     add.onclick = () => vaultDo('Encrypting…', () => api.vaultAdd(), vaultAddResult);
-    bar.append(add, el('span', 'set-hint', `${plural(st.files.length, 'file')} · ${fmtSize(st.files.reduce((n, f) => n + f.size, 0))} · Library items can be moved here with right-click › Move to the vault`));
+    const txt = el('button', 'btn', 'New text file');
+    txt.id = 'vault-newtext'; txt.disabled = !!vaultUI.busy || !st.found;
+    txt.onclick = () => vaultNew('text');
+    const doc = el('button', 'btn', 'New document');
+    doc.id = 'vault-newdoc'; doc.disabled = txt.disabled;
+    doc.onclick = () => vaultNew('doc');
+    bar.append(add, txt, doc, el('span', 'set-hint', `${plural(st.files.length, 'file')} · ${fmtSize(st.files.reduce((n, f) => n + f.size, 0))}`));
     box.append(bar);
     vaultErr(box);
-    if (!st.files.length) { box.append(el('p', 'set-hint vault-empty', 'Nothing here yet. Add files, or move a Library item in with right-click › Move to the vault.')); return box; }
+    box.append(...vaultNotices(st));
+    if (!st.files.length) { box.append(el('p', 'set-hint vault-empty', 'Nothing here yet. Add files, write something new, or move a Library item in with right-click › Move to the vault.')); return box; }
     const list = el('div', 'vault-list');
     list.setAttribute('role', 'list');
     for (const f of st.files) {
@@ -16306,7 +16336,7 @@
       const name = el('button', 'vault-name', f.name);
       name.title = f.kind === 'other' ? 'Open in its usual program' : 'Show it here';
       name.onclick = () => vaultShow(f);
-      const info = el('span', 'set-hint', `${VAULT_KIND[f.kind] || 'File'} · ${fmtSize(f.size)} · added ${new Date(f.added).toLocaleDateString()}${f.missing ? ' · missing from the vault folder' : ''}`);
+      const info = el('span', 'set-hint', `${VAULT_KIND[f.kind] || 'File'} · ${fmtSize(f.size)} · ${f.modified > f.added + 60000 ? 'changed' : 'added'} ${new Date(f.modified > f.added + 60000 ? f.modified : f.added).toLocaleDateString()}${f.in ? ` · in ${f.in}` : ''}`);
       const more = el('button', 'btn ghost wg-mini', '⋯');
       more.setAttribute('aria-label', `More for ${f.name}`);
       more.onclick = (e) => { const r = more.getBoundingClientRect(); vaultMenu(f, r.left, r.bottom); e.stopPropagation(); };
@@ -16320,10 +16350,11 @@
 
   function vaultMenu(f, x, y) {
     showMenu(x, y, [
-      f.kind !== 'other' && { label: 'Show it here', fn: () => vaultShow(f) },
-      { label: 'Open in its usual program…', fn: () => vaultOpenOutside(f) },
+      f.kind !== 'other' && { label: ['text', 'doc'].includes(f.kind) ? 'Open it here' : 'Show it here', fn: () => vaultShow(f) },
+      f.kind !== 'doc' && { label: 'Open in its usual program…', fn: () => vaultOpenOutside(f) },
       { label: 'Save a copy (not encrypted)…', fn: () => vaultSaveCopy(f) },
-      { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: f.name, maxLength: 255, onSave: (n) => vaultDo('Renaming…', () => api.vaultRename(f.id, n), (r) => { vaultUI.st.files = r; }) }) },
+      { label: api && api.platform === 'darwin' ? 'Show in Finder' : 'Show in the folder', fn: () => api.vaultShow(f.id).catch((e) => toast(String(e && e.message || e))) },
+      { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: f.kind === 'doc' ? f.name.replace(/\.hdoc$/, '') : f.name, maxLength: 240, onSave: (n) => vaultDo('Renaming…', () => api.vaultRename(f.id, f.kind === 'doc' ? `${n}.hdoc` : n), (r) => { vaultUI.st.files = r; }) }) },
       null,
       { label: 'Delete from the vault…', danger: true, fn: () => askConfirm(`Delete “${f.name}” from the vault? This can’t be undone: the encrypted copy is gone for good.`, 'Delete', async () => {
         await vaultDo('Deleting…', () => api.vaultDelete(f.id), (r) => { vaultUI.st.files = r; toast('Deleted from the vault.'); });
@@ -16331,12 +16362,12 @@
     ].filter((m) => m !== false));
   }
   function vaultOpenOutside(f) {
-    askConfirm(`To open “${f.name}” in another program, a decrypted copy is put in a private temporary folder. It is deleted when the vault locks or the app closes, but the other program may keep its own copy or list it in its recent files.`, 'Open it', () => {
+    askConfirm(`To open “${f.name}” in another program, a decrypted copy is put in a private temporary folder. What you save there comes back into the vault, encrypted. Close it in the other program before the vault locks: the copy is deleted then. That program may still list it in its recent files.`, 'Open it', () => {
       vaultDo('Opening…', () => api.vaultOpen(f.id));
     });
   }
   async function vaultSaveCopy(f) {
-    await vaultDo('Saving a copy…', () => api.vaultExport(f.id, f.name), (path) => toast('Saved a copy (not encrypted): ' + path));
+    await vaultDo('Saving a copy…', () => api.vaultExport(f.id, f.kind === 'doc' ? f.name.replace(/\.hdoc$/, '.html') : f.name), (path) => toast('Saved a copy (not encrypted): ' + path));
   }
 
   async function vaultShow(f) {
@@ -16348,16 +16379,16 @@
     vaultClear();
     const bytes = new Uint8Array(buf);
     const v = { id: f.id, name: f.name, kind: f.kind, bytes: null, url: null, text: null };
+    if (f.kind === 'text' || f.kind === 'doc') return vaultEdit(f, bytes);
     if (f.kind === 'image') v.url = URL.createObjectURL(new Blob([bytes]));
-    else if (f.kind === 'text') v.text = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, VAULT_TEXT_MAX));
     else v.bytes = bytes; // handed to pdf.js, which takes it over
-    v.cut = f.kind === 'text' && bytes.length > VAULT_TEXT_MAX;
     vaultUI.view = v;
     renderLibrary();
   }
 
   function vaultViewer(box) {
     const v = vaultUI.view;
+    if (v.kind === 'text' || v.kind === 'doc') return vaultEditor(box);
     const head = el('div', 'lib-reader-head');
     const back = el('button', 'btn ghost', '← Vault');
     back.id = 'vault-back';
@@ -16377,11 +16408,6 @@
       const img = el('img', 'vault-img');
       img.src = v.url; img.alt = v.name;
       body.append(img);
-    } else {
-      const pre = el('pre', 'vault-text');
-      pre.textContent = v.text;
-      body.append(pre);
-      if (v.cut) body.prepend(el('div', 'wx-offline', 'Showing the first 4 MB. Use “Save a copy…” for all of it.'));
     }
     return box;
   }
@@ -16400,7 +16426,7 @@
       next.id = 'vault-next';
       next.onclick = () => { vaultUI.done = null; if (p.i + 1 < p.names.length) p.i++; else vaultUI.pick = null; renderLibrary(); };
       card.append(...[el('p', 'vault-ok', `${lock ? 'Locked' : 'Unlocked'}: ${d.name}`), el('p', 'set-hint', `In ${d.folder}`),
-        lock ? el('p', 'set-hint', 'The original is still there. Delete it if it shouldn’t stay readable.') : null, show, next].filter(Boolean));
+        lock && !(d.originals || []).length ? el('p', 'set-hint', d.gone ? 'The original is deleted.' : 'The original is still there, and anyone can read it.') : null, show, lock && (d.originals || []).length ? vaultDeleteOne(d) : null, next].filter(Boolean));
       box.append(card);
       return box;
     }
@@ -16439,7 +16465,7 @@
     }
     const ext = (it.file.match(/\.[A-Za-z0-9]{1,8}$/) || [''])[0];
     const name = it.title.toLowerCase().endsWith(ext.toLowerCase()) ? it.title : it.title + ext;
-    askConfirm(`Move “${it.title}” into the vault? It is encrypted and checked, then removed from the Library (with its Library notes and highlights).`, 'Move to the vault', async () => {
+    askConfirm(`Move “${it.title}” into the vault? It is encrypted and checked, then removed from the Library (with its Library notes and highlights). If you added it from a file on your computer, that file is still where it was, and anyone can read it.`, 'Move to the vault', async () => {
       let r;
       try { r = await api.vaultAddLibrary(it.file, name); } catch (e) { return toast('Could not move it: ' + e); }
       if (!r || !r.added.length) return toast('Could not move it: ' + ((r && r.failed[0] && r.failed[0].error) || 'unknown error'));
@@ -16459,7 +16485,259 @@
   function wireVault() {
     if (!api || !api.vaultSetIdle) return;
     api.vaultSetIdle(vaultIdle()).catch(() => {});
-    if (api.onVaultLocked) api.onVaultLocked(() => vaultLocked(true));
+    if (api.onVaultLocked) api.onVaultLocked((unsaved) => vaultLocked(true, unsaved));
+    wireVaultEdit();
+  }
+  // ---------- the vault's folder, and writing inside the vault (3.4) ----------
+  // A text file or a document is changed here and saved encrypted: its words go from this page to
+  // vault.rs and into a `.hwvault` file, and are never on the disk in between, not in the data file,
+  // not in a backup and not in the search.
+  //
+  // Ownership: `vaultUI.view` of kind text or doc holds the words while they are shown, and one
+  // timer that saves them. vaultEditEnd() saves what is left and lets go of both.
+  const VAULT_SAVE_MS = 600; // typing is saved this long after the first unsaved letter, again and again
+  const VAULT_DOC_STYLE = 'body{max-width:760px;margin:40px auto;padding:0 16px;font:16px/1.65 system-ui,sans-serif}img{max-width:100%}';
+
+  // ----- a document is a web page of its own, so it opens anywhere once it is saved as .html -----
+  function vaultDocWrap(title, html) {
+    return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="generator" content="Helium Workspace"><title>${escH(title)}</title>\n<style>${VAULT_DOC_STYLE}</style></head>\n<body>\n${sanitize(html)}\n</body></html>\n`;
+  }
+  const vaultDocHtml = (text) => sanitize(new DOMParser().parseFromString(text, 'text/html').body.innerHTML);
+  const vaultDocName = (name) => name.replace(/\.hdoc$/i, '');
+
+  /** Opens a text file or document for changing. One that is not plain UTF-8, or too long, is only shown. */
+  function vaultEdit(f, bytes) {
+    const v = { id: f.id, name: f.name, kind: f.kind, text: '', readOnly: '', eol: '\n', bom: false, timer: 0, job: Promise.resolve(), dirty: false, state: 'saved', get: null, paint: null };
+    try {
+      if (bytes.length > VAULT_TEXT_MAX && f.kind === 'text') throw new Error('Too long to change here: the first 4 MB are shown. Use “Save a copy…” for all of it.');
+      v.text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch (e) {
+      v.readOnly = /Too long/.test(e.message) ? e.message : 'This file is not plain UTF-8 text, so it is only shown: saving it here could change it.';
+      v.text = new TextDecoder('utf-8').decode(bytes.subarray(0, VAULT_TEXT_MAX));
+    }
+    // kept as they were, so opening and saving changes nothing else
+    if (v.text.startsWith('\uFEFF')) { v.bom = true; v.text = v.text.slice(1); }
+    if (v.kind === 'text' && /\r\n/.test(v.text) && !/[^\r]\n/.test(v.text)) v.eol = '\r\n';
+    vaultUI.view = v;
+    renderLibrary();
+  }
+  function vaultTouch(v) {
+    v.dirty = true;
+    vaultSaid(v, 'typing');
+    if (!v.timer) v.timer = setTimeout(() => { v.timer = 0; vaultSaveNow(v); }, VAULT_SAVE_MS);
+  }
+  function vaultSaid(v, now, why) {
+    v.state = now; v.why = why || '';
+    if (v.paint) v.paint();
+  }
+  // one save after the other; the newest words win
+  function vaultSaveNow(v) {
+    clearTimeout(v.timer); v.timer = 0;
+    if (!v.dirty || v.readOnly || !v.get) return v.job;
+    v.dirty = false;
+    const text = v.get();
+    v.job = v.job.then(() => api.vaultSave(v.id, text)).then((r) => {
+      const f = vaultUI.st && vaultUI.st.files && vaultUI.st.files.find((x) => x.id === v.id);
+      if (f) { f.size = r.size; f.modified = r.modified; }
+      if (!v.dirty) vaultSaid(v, 'saved');
+    }).catch((e) => {
+      v.dirty = true;
+      vaultSaid(v, 'failed', String(e && e.message || e));
+      if (vaultUI.view !== v) toast(`“${vaultDocName(v.name)}” could not be saved: ${v.why}`);
+    });
+    return v.job;
+  }
+  const vaultFlush = () => (vaultUI.view && vaultUI.view.get ? vaultSaveNow(vaultUI.view) : Promise.resolve());
+  function vaultEditEnd(v) {
+    if (!v.get) return;
+    vaultSaveNow(v); // reads the words now; the rest may finish after the page has moved on
+    v.get = null; v.paint = null;
+  }
+
+  function vaultEditor(box) {
+    const v = vaultUI.view, doc = v.kind === 'doc';
+    box.classList.add('vault-viewing');
+    const wrap = el('div', 'lib-reader doc-editor vault-editor');
+    const head = el('div', 'lib-bar');
+    const back = el('button', 'btn ghost', '← Vault');
+    back.id = 'vault-back';
+    back.onclick = async () => { await vaultFlush(); if (vaultUI.view === v && v.state === 'failed') return; vaultClear(); vaultRefresh().then(() => renderLibrary()); };
+    const title = el('div', 'lib-reader-title', vaultDocName(v.name));
+    const said = el('span', 'set-hint vault-said'); said.id = 'vault-said'; said.setAttribute('role', 'status');
+    const again = el('button', 'btn', 'Try again'); again.type = 'button'; again.hidden = true; again.onclick = () => { v.dirty = true; vaultSaveNow(v); };
+    v.paint = () => { said.textContent = v.readOnly ? 'Shown only' : v.state === 'failed' ? `Not saved: ${v.why}` : v.state === 'typing' ? 'Saving…' : 'Saved, encrypted'; said.classList.toggle('vault-err', v.state === 'failed'); again.hidden = v.state !== 'failed'; };
+    const copy = el('button', 'btn ghost', 'Save a copy…');
+    copy.onclick = async () => { await vaultFlush(); vaultSaveCopy(v); };
+    head.append(back, title, said, again, copy);
+    wrap.append(head);
+    if (v.readOnly) wrap.append(el('div', 'wx-offline', v.readOnly));
+    const pane = el('div', 'lib-body');
+    if (!doc) {
+      const t = el('textarea', 'vault-edit');
+      t.id = 'vault-edit'; t.value = v.text; t.readOnly = !!v.readOnly; t.spellcheck = !!state.settings.spellcheck && /\.(txt|md)$/i.test(v.name);
+      t.placeholder = 'Start writing…'; t.setAttribute('aria-label', v.name);
+      v.get = () => { v.text = t.value; return (v.bom ? '\uFEFF' : '') + (v.eol === '\r\n' ? t.value.replace(/\n/g, '\r\n') : t.value); };
+      t.addEventListener('input', () => vaultTouch(v));
+      t.addEventListener('keydown', (e) => { if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); document.execCommand('insertText', false, '\t'); } });
+      pane.append(t);
+      wrap.append(pane);
+      requestAnimationFrame(() => { if (t.isConnected && !v.readOnly) t.focus(); });
+    } else {
+      const tools = el('div', 'rt-bar doc-tools'), body = el('div', 'lib-page doc-body');
+      body.id = 'vault-doc';
+      tools.append(...rtControls(() => body));
+      const picker = el('input'); picker.type = 'file'; picker.accept = 'image/png,image/jpeg,image/gif,image/webp'; picker.multiple = true; picker.hidden = true;
+      const pictures = async (files) => {
+        for (const file of files) {
+          if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) continue;
+          if (body.innerHTML.length > DOC_MAX_CHARS) { toast('This document is full. Put more pictures in a new one.'); return; }
+          try { rtApply(body, 'insertImage', await shrinkImage(file)); vaultTouch(v); } catch { toast('Could not add that picture.'); }
+        }
+      };
+      picker.onchange = () => { pictures([...picker.files]); picker.value = ''; };
+      const pic = el('button', 'rt-btn', 'Picture'); pic.type = 'button'; pic.title = 'Add a picture'; pic.onmousedown = (e) => e.preventDefault(); pic.onclick = () => picker.click();
+      tools.append(pic);
+      body.contentEditable = 'true'; body.dataset.placeholder = 'Start writing…'; body.setAttribute('aria-label', vaultDocName(v.name)); body.setAttribute('role', 'textbox'); body.setAttribute('aria-multiline', 'true');
+      body.innerHTML = vaultDocHtml(v.text); // cleaned: a file is input from outside
+      codeUpgrade(body);
+      v.get = () => (v.text = vaultDocWrap(vaultDocName(v.name), body.innerHTML));
+      body.addEventListener('input', () => vaultTouch(v));
+      body.addEventListener('paste', (e) => { e.preventDefault(); const files = [...e.clipboardData.files]; if (files.length) return pictures(files); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); return undefined; });
+      body.addEventListener('dragover', (e) => e.preventDefault());
+      body.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); body.focus(); pictures([...e.dataTransfer.files]); });
+      body.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[href]'); if (!a) return; e.preventDefault(); if (!(e.ctrlKey || e.metaKey)) return toast('Ctrl + click opens the link.'); const url = safeLink(a.getAttribute('href')); if (url && api) api.openExternal(url).catch(() => toast('Could not open the link.')); return undefined; });
+      pane.append(body);
+      wrap.append(tools, picker, pane);
+      requestAnimationFrame(() => { if (body.isConnected) body.focus(); });
+    }
+    v.paint();
+    box.append(wrap);
+    return box;
+  }
+
+  function vaultNew(kind) {
+    const doc = kind === 'doc';
+    askName({ heading: doc ? 'New document in the vault' : 'New text file in the vault', name: '', placeholder: doc ? 'Diary' : 'Notes.txt', maxLength: 200, onSave: async (n) => {
+      const name = doc ? `${n}.hdoc` : /\.[A-Za-z0-9]{1,8}$/.test(n) ? n : `${n}.txt`;
+      let id = '';
+      await vaultDo('Making it…', () => api.vaultNew(name, doc ? vaultDocWrap(n, '') : ''), (r) => { vaultUI.st.files = r.files; id = r.id; });
+      const f = id && vaultUI.st.files.find((x) => x.id === id);
+      if (f) vaultShow(f);
+    } });
+  }
+
+  // ----- after the password: what moved, and what was double-clicked -----
+  async function vaultOpened(r) {
+    if (r && r.moved) vaultUI.moved = r.moved;
+    await vaultRefresh();
+    if (vaultUI.waiting.length) await vaultVisits();
+  }
+  async function vaultVisits() {
+    vaultUI.waiting = [];
+    const r = await api.vaultVisit().catch((e) => { vaultUI.err = String(e && e.message || e); return null; });
+    if (!r) return;
+    if (r.failed.length) vaultUI.err = r.failed.map((f) => `${f.name}: ${f.error}`).join('\n');
+    // shown once the page is no longer busy with the password
+    if (r.files.length) setTimeout(() => { if (vaultUI.st && vaultUI.st.open) vaultShow(r.files[0]); }, 60);
+  }
+  // files Explorer or Finder asked Helium to open: a vault file, or one locked by itself
+  async function vaultArrived() {
+    if (!api || !api.vaultArrivals || PANE) return;
+    const a = await api.vaultArrivals().catch(() => null);
+    if (!a || !(a.vault.length || a.locks.length)) return;
+    await vaultFlush();
+    if (state.mode !== 'library') setMode('library');
+    libUI.tab = 'vault'; libUI.open = null; vaultUI.err = ''; vaultUI.form = null; vaultUI.done = null; vaultUI.pick = null;
+    vaultClear();
+    if (a.vault.length) vaultUI.waiting = a.vault; else vaultUI.pick = { kind: 'unlock', names: a.locks, i: 0 };
+    await vaultRefresh();
+    if (a.vault.length && vaultUI.st.open) await vaultVisits();
+    else if (a.vault.length && !vaultUI.st.exists && !vaultUI.st.adopt) { vaultUI.waiting = []; vaultUI.err = 'This file belongs to a vault that is not on this computer. Copy its whole “Helium Vault” folder here (it holds the vault’s key file) and choose that folder below.'; }
+    renderLibrary();
+  }
+
+  // ----- the folder -----
+  function vaultPlace(why) {
+    const box = el('div', 'vault-place');
+    const path = el('code', 'vault-path', pvText(vaultUI.st.folder, 'secret'));
+    const pick = el('button', 'btn', 'Choose another folder…');
+    pick.type = 'button'; pick.id = 'vault-place'; pick.disabled = !!vaultUI.busy;
+    pick.onclick = async () => { const st = await api.vaultChoosePlace().catch((e) => { toast(String(e && e.message || e)); return null; }); if (st) { vaultUI.st = st; vaultUI.err = ''; renderLibrary(); } };
+    box.append(el('p', 'set-hint', why), path, pick);
+    return box;
+  }
+  function vaultFolderSide(st) {
+    const open = el('button', 'btn ghost lib-side-btn', 'Open the folder');
+    open.id = 'vault-folder'; open.onclick = () => api.vaultShow().catch((e) => toast(String(e && e.message || e)));
+    const move = el('button', 'btn ghost lib-side-btn', st.found ? 'Move the folder…' : 'Choose where it is…');
+    move.id = 'vault-move'; move.disabled = !!vaultUI.busy; move.onclick = vaultMoveFolder;
+    const names = switchCtl(!st.hide, async (on) => {
+      await vaultFlush();
+      await vaultDo('Renaming the files…', () => api.vaultHideNames(!on), (r) => { vaultUI.st.files = r.files; vaultUI.st.hide = !on; if (r.failed.length) vaultUI.err = `These keep their old name for now, because something has them open:\n${r.failed.map((f) => f.name).join('\n')}`; });
+    });
+    names.querySelector('input').id = 'vault-names'; names.querySelector('input').setAttribute('aria-label', 'Show file names in the folder');
+    const row = el('div', 'vault-names'); row.append(el('span', null, 'File names in the folder'), names);
+    return [el('h3', 'lib-h', 'The vault folder'), el('p', 'set-hint vault-path', pvText(st.folder, 'secret')), open, move, row, el('p', 'set-hint', st.hide ? 'Hidden: files are called by letters and digits there. Helium still shows their names here.' : 'Shown: anyone who opens the folder can read what the files are called, not what is in them.')];
+  }
+  async function vaultMoveFolder() {
+    await vaultFlush();
+    await vaultDo('Moving the vault folder…', () => api.vaultMove(), async (list) => { vaultUI.st.files = list; await vaultRefresh(); toast('The vault folder is now ' + vaultUI.st.folder); });
+  }
+  // what needs saying above the list
+  function vaultNotices(st) {
+    const out = [];
+    if (!st.found) {
+      const b = el('button', 'btn primary', 'Choose where it is…'); b.onclick = vaultMoveFolder;
+      out.push(vaultCard('The vault folder is not there', el('p', '', 'Helium looked for it at:'), el('code', 'vault-path', pvText(st.folder, 'secret')), el('p', 'set-hint', 'If it is on a drive that is not connected, connect it. If you moved it, choose the folder. Your files have not been changed.'), b));
+    }
+    if (vaultUI.originals) out.push(vaultOriginals());
+    if (vaultUI.programs.length) {
+      const ok = el('button', 'btn', 'OK'); ok.onclick = () => { vaultUI.programs = []; renderLibrary(); };
+      out.push(vaultCard('Kept where they are', el('p', '', `${vaultUI.programs.join(', ')} ${vaultUI.programs.length === 1 ? 'is part of an installed program' : 'are parts of installed programs'}. A copy is in the vault, and the original stays: without it the program would stop working.`), ok));
+    }
+    if (vaultUI.moved) {
+      const m = vaultUI.moved, ok = el('button', 'btn primary', 'OK'); ok.id = 'vault-moved-ok'; ok.onclick = () => { vaultUI.moved = null; renderLibrary(); };
+      out.push(vaultCard('Your vault has moved', el('p', '', `${plural(m.count, 'file')} moved to the vault folder, and each one was opened again to check it.`), ...(m.failed.length ? [el('p', 'vault-err', `${plural(m.failed.length, 'file')} could not be moved: ${m.failed.map((f) => `${f.name} (${f.error})`).join(', ')}`)] : []), ok));
+    }
+    if (st.kept && !vaultUI.moved) {
+      const b = el('button', 'btn', 'Delete the old copies…'); b.id = 'vault-delete-kept';
+      b.onclick = () => askConfirm('Delete the vault files from before 3.4? They are copies of what is in the vault folder now, encrypted with the password of that time. Check first that your files open.', 'Delete', () => vaultDo('Deleting…', () => api.vaultDeleteKept().then(() => true), () => { vaultUI.st.kept = false; }));
+      const p = el('div', 'vault-kept'); p.append(el('span', 'set-hint', 'The files from before the move are still kept, in case something went wrong. When you have seen that yours open, they can go.'), b);
+      out.push(p);
+    }
+    if (st.bad && st.bad.length) out.push(el('p', 'set-hint vault-bad', `In the folder, but not opened: ${st.bad.map((b) => `${b.name}: ${b.error}`).join(' · ')}`));
+    return out;
+  }
+  // asked every time, with each file ticked by hand or not
+  function vaultOriginals() {
+    const list = vaultUI.originals, box = el('div', 'vault-origs'), ticks = [];
+    for (const o of list) {
+      const t = el('input'); t.type = 'checkbox'; t.checked = true; t.dataset.i = String(o.i);
+      const l = el('label', 'vault-orig'); l.append(t, el('b', null, o.name), el('span', 'set-hint', pvText(o.folder, 'secret')));
+      ticks.push(t); box.append(l);
+    }
+    const go = el('button', 'btn danger', list.length === 1 ? 'Delete the original' : 'Delete the ticked originals'); go.id = 'vault-orig-delete';
+    go.onclick = async () => {
+      const which = ticks.filter((t) => t.checked).map((t) => Number(t.dataset.i));
+      vaultUI.originals = null;
+      if (which.length) await vaultDo('Deleting the originals…', () => api.vaultDeleteOriginals(which), (r) => { if (r.failed.length) vaultUI.err = r.failed.map((f) => `${f.name}: ${f.error}`).join('\n'); if (r.deleted) toast(`${plural(r.deleted, 'original')} deleted.`); });
+      else renderLibrary();
+    };
+    const keep = el('button', 'btn', list.length === 1 ? 'Keep it' : 'Keep them'); keep.id = 'vault-orig-keep'; keep.onclick = () => { vaultUI.originals = null; renderLibrary(); };
+    const foot = el('div', 'vault-bar'); foot.append(keep, go);
+    return vaultCard(list.length === 1 ? 'Delete the original?' : 'Delete the originals?', el('p', '', `The ${list.length === 1 ? 'copy in the vault was' : 'copies in the vault were'} opened again and ${list.length === 1 ? 'is' : 'are'} the same. The original${list.length === 1 ? '' : 's'} can still be read by anyone who finds ${list.length === 1 ? 'it' : 'them'}.`), box, el('p', 'set-hint', 'Deleting skips the Recycle Bin, where a file can still be read, and cannot be undone here. Special recovery programs can sometimes bring a deleted file back.'), foot);
+  }
+  function vaultDeleteOne(d) {
+    const b = el('button', 'btn danger', 'Delete the original'); b.id = 'vault-orig-one';
+    b.onclick = () => askConfirm(`Delete “${d.originals[0].name}”? The locked file was opened again and checked. The original does not go to the Recycle Bin.`, 'Delete', () => vaultDo('Deleting…', () => api.vaultDeleteOriginals([0]), (r) => { d.originals = []; d.gone = r.deleted === 1; if (r.failed.length) vaultUI.err = r.failed[0].error; }));
+    return b;
+  }
+  function wireVaultEdit() {
+    window.addEventListener('blur', () => { vaultFlush(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) vaultFlush(); });
+    window.addEventListener('pagehide', () => { vaultFlush(); });
+    if (api.onVaultArrived) api.onVaultArrived(() => vaultArrived());
+    setTimeout(vaultArrived, 400); // what Helium was started with
   }
   // ---------- offline speech-to-text (stt.rs, docs/SPEECH.md) ----------
   // Sound is recorded (startVoice) or read from a voice note, decoded and resampled by the web view
@@ -17031,7 +17309,7 @@
   // Cards that each show something live from one part of the app and open it with a click. The
   // user picks which cards show (state.desktop.cards.hidden). Everything is built from state on
   // each render; the big clock is one timeout, re-armed each minute only while it is on screen.
-  const HD_CARDS = [['today', 'Today'], ['tasks', 'Tasks'], ['focus', 'Focus'], ['boards', 'Projects'], ['reading', 'Continue reading'], ['flash', 'Flashcards'], ['notes', 'Notes'], ['life', 'Life Notes'], ['habits', 'Habits'], ['news', 'News'], ['status', 'At a glance']];
+  const HD_CARDS = [['today', 'Today'], ['tasks', 'Tasks'], ['focus', 'Focus'], ['boards', 'Projects'], ['reading', 'Continue reading'], ['flash', 'Flashcards'], ['notes', 'Notes'], ['life', 'Life Notes'], ['habits', 'Habits'], ['news', 'News'], ['status', 'At a glance'], ['clock', 'Clock'], ['controls', 'Controls'], ['mixer', 'Sound mixer']];
   const HD_ROWS = 5; // rows in a list card
   const HD_TASKS = 6;
   const hd = { clock: 0 };
@@ -17065,6 +17343,12 @@
     c.append(head, ...body.filter(Boolean));
     return c;
   }
+  // the clock from Widgets, and the places of the world clock beside it
+  function hdClockCard() {
+    const row = el('div', 'hd-faces'); row.append(clockWidget());
+    for (const [name, , tz] of savedCities().slice(0, 3)) { const c = el('span', 'wg-city'); c.append(clockFace('lines', tz), el('b', null, name)); row.append(c); }
+    return hdCard('clock', 'Clock', '◷', null, row);
+  }
   function hdRow(text, hint, onClick, dot) {
     const r = el(onClick ? 'button' : 'div', 'hd-row' + (onClick ? ' hd-link' : ''));
     if (dot) { const d = el('span', 'wg-dot'); d.style.background = dot; r.append(d); }
@@ -17076,6 +17360,21 @@
   const hdBar = (frac) => { const b = el('div', 'hd-bar'); const f = el('div', 'hd-bar-fill'); f.style.width = `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`; b.append(f); b.setAttribute('role', 'progressbar'); b.setAttribute('aria-valuenow', String(Math.round(frac * 100))); b.setAttribute('aria-valuemin', '0'); b.setAttribute('aria-valuemax', '100'); return b; };
   const hdEmpty = (t) => el('p', 'set-hint hd-empty', t);
 
+  // a line from history, a new one every day; a click shows another (quotes.js)
+  let quoteMore = 0;
+  function quoteLine(now) {
+    const day = Math.floor(R.startOfDay(now) / R.DAY);
+    const b = el('button', 'hd-quote');
+    b.type = 'button'; b.title = 'Show another';
+    const paint = () => {
+      const q = window.Quotes.forDay(day, quoteMore);
+      b.replaceChildren(el('q', null, q.text), el('span', 'hd-quote-who', `${q.who}, ${q.src || 'attributed'}`));
+    };
+    b.onclick = () => { quoteMore++; paint(); if (!calmMotion()) b.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' }); };
+    paint();
+    return b;
+  }
+
   // ---- the top: greeting, clock, note to self, search, quick actions ----
   function hdHero() {
     const now = new Date();
@@ -17086,11 +17385,12 @@
     const look = deskLook();
     hero.dataset.clock = look.clock;
     left.append(...[look.greet ? el('div', 'hd-greet', look.name ? `${greeting(now)}, ${pvText(look.name)}` : greeting(now)) : null, look.clock === 'off' ? null : clock].filter(Boolean), el('div', 'hd-date', now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })));
+    if (look.quote) left.append(quoteLine(now));
     const self = vPosts().filter((p) => p.pinned && textOf(p.html));
     if (self.length) {
       const day = Math.floor(R.startOfDay(now) / R.DAY);
       const p = self[day % self.length];
-      const line = el('button', 'hd-self', pvItemHidden(p, 'body') ? PV_BAR : `“${p.title || textOf(p.html).slice(0, 90)}”`);
+      const line = el('button', 'hd-self', pvItemHidden(p, 'body') ? PV_BAR : `Note to self: ${p.title || textOf(p.html).slice(0, 90)}`);
       line.title = 'Your pinned note to self: open it';
       line.onclick = () => goLibrary('life', () => { lifeUI.topic = 'all'; lifeUI.post = p.id; renderLibrary(); });
       left.append(line);
@@ -17285,7 +17585,7 @@
     const look = deskLook();
     const dash = el('div', `hd hd-style-${lookNow() === 'current' ? look.style : 'frost'} hd-${look.density}`);
     const hidden = hdHidden();
-    const makers = { today: hdToday, tasks: hdTasks, focus: hdFocus, boards: hdBoards, reading: hdReading, flash: hdFlash, notes: hdNotes, life: hdLife, habits: hdHabits, news: hdNews, status: hdStatus };
+    const makers = { today: hdToday, tasks: hdTasks, focus: hdFocus, boards: hdBoards, reading: hdReading, flash: hdFlash, notes: hdNotes, life: hdLife, habits: hdHabits, news: hdNews, status: hdStatus, clock: hdClockCard, controls: () => hdCard('controls', 'Controls', '⌘', null, sysBox('controls')), mixer: () => hdCard('mixer', 'Sound mixer', '♫', null, sysBox('mixer')) };
     const grid = el('div', 'hd-grid');
     // placed by hand: the cards are in the page in the order they are read (78-free-cards.js)
     const shown = look.order.filter((id) => !hidden.has(id) && makers[id]);
@@ -19461,7 +19761,7 @@
       b.onclick = () => { labUI.apiId = s.id; renderLab(); };
       list.append(b);
     }
-    const top = card('API strips', el('p', 'set-hint', 'Tick the wells as you read them. The profile number is looked up in bioMérieux’s index (apiweb, or the printed Analytical Profile Index); Helium does not name the organism from a strip.'), pick, strips.length ? list : null);
+    const top = card('API strips', el('p', 'set-hint', 'Tick the wells as you read them. The profile number is looked up in bioMérieux’s index (apiweb, or the printed Analytical Profile Index); Helium does not name the organism from a strip.'), pick, ...(strips.length ? [list] : []));
     if (!cur) return [top];
     return [top, labApiStrip(cur)];
   }
@@ -21764,7 +22064,7 @@
   const DESK_LOOK_VERSION = 2; // 2: the frosted look and the Dock (3.3.1)
   const pick = (v, list, d) => (list.some(([k]) => k === v) ? v : d);
   function deskLookDefault() {
-    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'frost', density: 'cozy', clock: 'big', greet: true, name: '', acts: true, web: true, dock: true, dockSections: true, dockGrow: true, dockSet: false, dockAll: true, dockHide: false, dockBadges: true, dockSecs: [...DOCK_SECTIONS], dockOrder: [], free: false, place: {}, v: DESK_LOOK_VERSION };
+    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'frost', density: 'cozy', clock: 'big', greet: true, name: '', quote: true, acts: true, web: true, dock: true, dockSections: true, dockGrow: true, dockSet: false, dockAll: true, dockHide: false, dockBadges: true, dockSecs: [...DOCK_SECTIONS], dockOrder: [], free: false, place: {}, v: DESK_LOOK_VERSION };
   }
   function cleanDeskLook(l) {
     const o = l && typeof l === 'object' ? l : {};
@@ -21779,7 +22079,7 @@
     // choices and stay
     const style = (o.v || 0) < DESK_LOOK_VERSION && o.style === 'solid' ? 'frost' : pick(o.style, DESK_STYLES, 'frost');
     return { order, size, style, density: o.density === 'compact' ? 'compact' : 'cozy', clock: pick(o.clock, DESK_CLOCKS, 'big'),
-      greet: o.greet !== false, name: typeof o.name === 'string' ? [...o.name].filter((c) => c >= ' ').join('').trim().slice(0, DESK_NAME_MAX) : '', acts: o.acts !== false, web: o.web !== false,
+      greet: o.greet !== false, quote: o.quote !== false, name: typeof o.name === 'string' ? [...o.name].filter((c) => c >= ' ').join('').trim().slice(0, DESK_NAME_MAX) : '', acts: o.acts !== false, web: o.web !== false,
       dock: o.dock !== false, dockSections: o.dockSections !== false, dockGrow: o.dockGrow !== false, dockSet: o.dockSet === true,
       // 3.3.2: the Dock in every section, hiding, badges, its order; and cards placed by hand (78-free-cards.js)
       dockAll: o.dockAll !== false, dockHide: o.dockHide === true, dockBadges: o.dockBadges !== false,
@@ -21909,7 +22209,7 @@
   function deskApplyPreset(id) {
     const p = DESK_PRESETS[id];
     if (!p) return;
-    state.desktop.cards = { ...(state.desktop.cards || {}), hidden: [...p.hidden] };
+    state.desktop.cards = { ...(state.desktop.cards || {}), hidden: [...new Set([...p.hidden, ...HD_LATER])] };
     setDeskLook({ ...p.look, free: false, place: {} }); // a preset is a layout of its own
   }
   // "Surprise me": a random style, density, clock and gradient (the user's own picture is kept)
@@ -21992,6 +22292,7 @@
       name.onchange = () => setDeskLook({ name: name.value });
       const g = el('div', 'dcu-greet'); g.append(greet, name);
       body.append(line('Greeting', g, 'Good morning, and your name if you like. Kept on this computer only'),
+        line('Quote', switchCtl(look.quote, (v) => setDeskLook({ quote: v })), 'A line from history under the greeting. Click it for another'),
         line('Quick actions', switchCtl(look.acts, (v) => setDeskLook({ acts: v })), '+ Event, + Task and the rest'),
         line('Web search box', switchCtl(look.web, (v) => setDeskLook({ web: v })), 'Needs internet when you use it'));
       body.append(el('h3', 'dcu-h', 'Dock'),
@@ -22005,7 +22306,7 @@
       const foot = el('div', 'dcu-foot');
       const bg = el('button', 'btn', 'Background…'); bg.type = 'button'; bg.onclick = () => { close(); openDeskBg(); };
       const reset = el('button', 'btn ghost', 'Reset to the usual look'); reset.type = 'button'; reset.dataset.dcu = 'reset';
-      reset.onclick = () => { state.desktop.cards = { ...(state.desktop.cards || {}), hidden: [] }; state.desktop.look = deskLookDefault(); save(); renderDesktop(); paint(); };
+      reset.onclick = () => { state.desktop.cards = { ...(state.desktop.cards || {}), hidden: [...HD_LATER] }; state.desktop.look = deskLookDefault(); save(); renderDesktop(); paint(); };
       foot.append(bg, reset);
       body.append(foot);
       const back = focusKey && body.querySelector(`[data-dcu="${focusKey}"]`);
@@ -23694,11 +23995,15 @@
   // title bar, so there is no OS chrome for full screen to hide. Before this, F11 did reach Rust
   // and the window did go full screen, but all the user got back was the strip of screen the
   // taskbar had been on, with Helium's own title bar still there — which looks exactly like F11
-  // doing nothing. So the page now follows the window's state and drops its own title bar too.
+  // doing nothing. So the page now follows the window's state.
   //
-  // The title bar carries the close and minimise buttons, and with no OS frame there is no other
-  // way out, so full screen always shows a way back: a pill in the corner. Nothing may hide it.
+  // Since 3.4 the bar stays (dropping it took the look of the whole page with it and left an empty
+  // strip), with a button in it to leave. Settings › App › Bar in full screen can hide it: then the
+  // page gets the whole screen and the bar slides down when the pointer touches the top edge.
+  // Either way there is always a button to leave: `fsUI.pill`. Nothing may hide it.
+  const FS_PEEK_PX = 3, FS_AWAY_PX = 90; // from the top: closer brings the hidden bar, further lets it go
   const fsUI = { on: false, pill: null };
+  const fsHidesBar = () => state.settings.fsBar === 'hide';
   const appIsFullscreen = () => fsUI.on;
 
   /**
@@ -23730,6 +24035,9 @@
   function appFullscreenPaint(on) {
     fsUI.on = !!on;
     document.body.classList.toggle('fullscreen', fsUI.on);
+    document.body.classList.toggle('fs-hide', fsUI.on && fsHidesBar());
+    document.body.classList.remove('fs-peek');
+    if (typeof wallLater === 'function') wallLater(true); // the window has another size
     // If anything has taken the pill out of the page while full screen is still on, the variable
     // would hold a node that is no longer in the document and there would be no way back on
     // screen. Treat a disconnected pill as no pill.
@@ -23739,9 +24047,11 @@
       pill.type = 'button';
       pill.title = 'Leave full screen';
       pill.onclick = () => appFullscreen(false);
-      document.body.append(pill);
       fsUI.pill = pill;
-    } else if (!fsUI.on && fsUI.pill) {
+    }
+    // in the bar where there is one, else in the corner
+    if (fsUI.on) { const bar = $('.titlebar'), at = $('#win-controls'); if (!fsHidesBar() && bar && at) bar.insertBefore(fsUI.pill, at); else document.body.append(fsUI.pill); }
+    if (!fsUI.on && fsUI.pill) {
       fsUI.pill.remove();
       fsUI.pill = null;
     }
@@ -23754,6 +24064,15 @@
   async function appFullscreenInit() {
     if (!api || !api.isFullscreen) return;
     try { appFullscreenPaint(!!(await api.isFullscreen())); } catch { /* not available: leave it */ }
+  }
+
+  function wireFsBar() {
+    document.addEventListener('pointermove', (e) => {
+      if (!fsUI.on || !fsHidesBar() || document.body.classList.contains('stage')) return;
+      const c = document.body.classList;
+      if (e.clientY <= FS_PEEK_PX) c.add('fs-peek');
+      else if (e.clientY > FS_AWAY_PX && !document.querySelector('.titlebar :focus-visible')) c.remove('fs-peek');
+    }, { passive: true });
   }
 
   const STAGE_SEEK_S = 5; // ← and → in Stage mode
@@ -27094,10 +27413,10 @@
     watchIdleTimer();
   }
   // ---------- looks (3.3.2): Current, Glass, Water, and what is drawn behind the page ----------
-  // Settings › Appearance › Look. Glass: bars, menus, dialogs and the Desktop's cards are frosted
-  // panes with the background showing through (styles.css). Water: the same, and the panes that lie
-  // on the background bend it at their edges like a droplet and ripple where they are touched.
-  // The pages you read and write on stay solid in both.
+  // Settings › Appearance › Look. Helium (kept as 'current'): the app's own flat panels. Glass: frosted sheets with the background showing through, and
+  // controls as on a Mac. Water: clear droplets that bend the background at their edges, and
+  // controls as on an iPhone. Since 3.4 both reach every section, and the controls differ too
+  // (web/looks.css); the words of a document, code and PDFs lie on a nearly solid sheet.
   //
   // The background is one element behind the whole page (#wall). For Glass over a still background
   // it is plain CSS. For Water, and for the living wallpapers, it holds a canvas drawn with WebGL:
@@ -27106,7 +27425,7 @@
   //
   // Ownership: `wall` holds the one canvas, its context, one animation frame and one timer at most.
   // wallStop() lets all of them go; nothing runs while the page is hidden or another app is in front.
-  const LOOKS = [['current', 'Current'], ['glass', 'Glass'], ['water', 'Water']];
+  const LOOKS = [['current', 'Helium'], ['glass', 'Glass'], ['water', 'Water']];
   const LOOK_CLEAR = [['clear', 'Clear'], ['balanced', 'Balanced'], ['frosted', 'Frosted']];
   const WALL_LIVE_MS = 80; // a living wallpaper is redrawn about 12 times a second: it moves slowly
   const WALL_LIVE_W = 720; // …and drawn small, since it has no sharp edges
@@ -27115,18 +27434,15 @@
   const WALL_SOFT = 6; // the blurred copy is this many times smaller
   const WALL_DAY_MS = 5 * 60 * 1000; // a still picture of a living wallpaper follows the clock this often
   const WALL_PANES = 32; // panes bent at once; more than a full Desktop has
-  const WALL_RIPPLES = 8;
-  const RIPPLE_S = 1.9; // how long one ripple lasts
-  const RIPPLE_STEP_PX = 34, RIPPLE_STEP_MS = 70; // moving over a pane leaves one at most this often
   const WALL_SLOW_MS = 42; // frames slower than this for a while: draw with fewer pixels
-  const WALL_SURFACES = '.titlebar, .sidebar, .hd-card, .hd-find, .hd-act, .hd .web-bar, .hd .pj-strip, .dt-panel';
+  const WALL_SURFACES = '.sidebar, .hd-card, .hd-find, .hd-act, .hd .web-bar, .hd .pj-strip, .dt-panel, body.sheet > #view';
   const seeThroughMQ = window.matchMedia('(prefers-reduced-transparency: reduce)');
   seeThroughMQ.addEventListener('change', () => lookApply());
   // the look in force: high contrast, and a computer that asks for less transparency, keep Current
   const lookSet = () => (LOOKS.some(([k]) => k === state.settings.look) ? state.settings.look : 'current');
   const lookNow = () => (state.settings.contrast === 'high' || seeThroughMQ.matches ? 'current' : lookSet());
   const lookClear = () => (LOOK_CLEAR.some(([k]) => k === state.settings.lookClear) ? state.settings.lookClear : 'balanced');
-  const wall = { box: null, canvas: null, gl: null, raf: 0, timer: 0, day: 0, time: 40, last: 0, fresh: true, ripples: [], at: null, scale: 1, slow: 0, prev: 0, pic: null, draws: 0, broken: false, watch: null, settle: 0, blurred: false };
+  const wall = { box: null, canvas: null, gl: null, raf: 0, timer: 0, day: 0, time: 40, last: 0, fresh: true, scale: 1, slow: 0, prev: 0, pic: null, draws: 0, broken: false, watch: null, settle: 0, blurred: false };
 
   function lookApply() {
     const look = lookNow(), b = document.body.classList;
@@ -27142,6 +27458,8 @@
   function wallApply() {
     const on = wallWanted(), bg = wallBg(), water = lookNow() === 'water';
     document.body.classList.toggle('wall-on', on);
+    // every section but the Desktop lies on one sheet; a part of a split view lies on its window's
+    document.body.classList.toggle('sheet', lookNow() !== 'current' && state.mode !== 'desktop' && !PANE);
     if (!on) return wallStop();
     if (!wall.box) { wall.box = el('div'); wall.box.id = 'wall'; wall.box.setAttribute('aria-hidden', 'true'); document.body.prepend(wall.box); }
     // where drawing is not possible, or not needed, plain CSS does it
@@ -27198,8 +27516,8 @@ vec3 stars(){ vec3 c = mix(c0, c1, pow(v.y, 1.6)); vec2 p = vec2(v.x * asp, v.y)
     c += vec3(.92, .95, 1.) * step(.80, z) * smoothstep(.09 - .015 * k, 0., d) * (.55 + .45 * sin(t * (.5 + z * 1.3) + z * 40.)) * night * (1.1 - .22 * k); }
   return c; }
 void main(){ vec3 c;
-  if (kind < .5) { c = bg; c = mix(c, vec3(1., .478, .612), .14 * glow(vec2(.18, .96), vec2(.45), .70)); c = mix(c, vec3(.184, .624, .722), .24 * glow(vec2(.78, 1.), vec2(.60), .72));
-    c = mix(c, vec3(.733, .420, .851), .26 * glow(vec2(.92, .08), vec2(.50), .70)); c = mix(c, c0, .30 * glow(vec2(.12, 0.), vec2(.60, .55), .70)); }
+  if (kind < .5) { c = bg; c = mix(c, vec3(1., .478, .612), .34 * glow(vec2(.18, .96), vec2(.45), .70)); c = mix(c, vec3(.184, .624, .722), .48 * glow(vec2(.78, 1.), vec2(.60), .72));
+    c = mix(c, vec3(.733, .420, .851), .50 * glow(vec2(.92, .08), vec2(.50), .70)); c = mix(c, c0, .56 * glow(vec2(.12, 0.), vec2(.60, .55), .70)); }
   else if (kind < 1.5) { vec2 d = vec2(sin(angle), -cos(angle)); float l = abs(asp * d.x) + abs(d.y); c = mix(c0, c1, clamp(dot((v - .5) * vec2(asp, 1.), d) / l + .5, 0., 1.)); }
   else if (kind < 2.5) c = texture2D(pic, v).rgb;
   else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else c = stars();
@@ -27209,26 +27527,22 @@ void main(){ vec3 c;
 void main(){ vec2 p = vec2(v.x, 1. - v.y); vec4 c = texture2D(src, p) * .204; c += (texture2D(src, p + step_ * 1.41) + texture2D(src, p - step_ * 1.41)) * .304; c += (texture2D(src, p + step_ * 3.29) + texture2D(src, p - step_ * 3.29)) * .094; gl_FragColor = c; }`;
   // onto the screen: the wallpaper, and on it the panes. p is in the page's own pixels
   const WALL_SCREEN = `precision highp float; varying vec2 v; uniform sampler2D sharp, soft; uniform vec2 res; uniform vec4 box[${WALL_PANES}]; uniform float rad[${WALL_PANES}]; uniform float count;
-uniform vec4 rip[${WALL_RIPPLES}]; uniform vec3 tint; uniform float fill, clear_, lift;
+uniform vec4 page; uniform float loose; uniform vec3 tint; uniform float fill, clear_, lift;
 vec3 far(vec2 p){ vec2 q = p / res; return texture2D(sharp, vec2(q.x, 1. - q.y)).rgb; }
 vec3 near(vec2 p){ vec2 q = p / res; q.y = 1. - q.y; vec3 c = mix(texture2D(soft, q).rgb, texture2D(sharp, q).rgb, clear_); return clamp(mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.42), 0., 1.); }
-vec2 waves(vec2 p, out float shine){ vec2 o = vec2(0.); shine = 0.;
-  for (int i = 0; i < ${WALL_RIPPLES}; i++) { vec4 r = rip[i]; if (r.w <= 0.) continue; vec2 d = p - r.xy; float l = max(length(d), 1.), f = l - r.z * 250.;
-    float w = sin(f * .13) * exp(-abs(f) * .030) * exp(-r.z * 2.1) * r.w * smoothstep(0., 14., l); o += d / l * w; shine += w * dot(d / l, vec2(-.5, -.86)); }
-  return o; }
-void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p + w * 3.) + sh * .035;
-  for (int i = 0; i < ${WALL_PANES}; i++) { if (float(i) >= count) break; vec4 b = box[i]; vec2 m = p - (b.xy + b.zw * .5); vec2 hs = b.zw * .5; float r = rad[i];
+void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y < page.y || p.x > page.z || p.y > page.w; // what lies on the page ends where the page does
+  for (int i = 0; i < ${WALL_PANES}; i++) { if (float(i) >= count) break; if (cut && float(i) >= loose) break; vec4 b = box[i]; vec2 m = p - (b.xy + b.zw * .5); vec2 hs = b.zw * .5; float r = rad[i];
     vec2 far_ = abs(m) - hs; if (far_.x > 26. || far_.y > 30.) continue;
     vec2 q = abs(m) - hs + r; float d = min(max(q.x, q.y), 0.) + length(max(q, 0.)) - r;
     if (r > 0.) { vec2 qs = abs(m - vec2(0., 7.)) - hs + r; float ds = min(max(qs.x, qs.y), 0.) + length(max(qs, 0.)) - r; c *= 1. - .20 * exp(-max(ds, 0.) * .11) * step(0., d); }
     if (d > .6) continue;
     vec2 n_ = (q.x > 0. && q.y > 0.) ? normalize(q) : (q.x > q.y ? vec2(1., 0.) : vec2(0., 1.)); n_ *= vec2(m.x < 0. ? -1. : 1., m.y < 0. ? -1. : 1.);
     float in_ = -d, band = min(30., min(hs.x, hs.y) * .72), k = 1. - clamp(in_ / band, 0., 1.); float bend = k * k * k;
-    vec2 at = p - n_ * bend * band * 1.5 + w * 11.;
+    vec2 at = p - n_ * bend * band * 1.5;
     vec3 g = vec3(near(at - n_ * bend * 5.).r, near(at).g, near(at + n_ * bend * 5.).b);
     g = mix(g, tint, fill * (1. - .45 * bend)); float up = dot(n_, vec2(-.42, -.91));
-    float rim = smoothstep(1.9, .3, in_); g += rim * (.10 + .42 * pow(abs(up), 2.2)) * lift; g += bend * (.10 * max(up, 0.) + .055 * max(-up, 0.)) * lift; g += sh * .17 * lift;
-    c = mix(c, g, clamp(.5 - d, 0., 1.)); }
+    float rim = smoothstep(1.9, .3, in_); g += rim * (.09 + .50 * pow(abs(up), 2.4)) * lift; g += bend * (.10 * max(up, 0.) + .055 * max(-up, 0.)) * lift;
+    c *= 1. - .22 * smoothstep(1.6, .2, abs(d - .6)); c = mix(c, g, clamp(.5 - d, 0., 1.)); }
   gl_FragColor = vec4(c, 1.); }`;
 
   function wallOpen() {
@@ -27270,15 +27584,16 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     canvas.addEventListener('webglcontextlost', (e) => { if (wall.gl !== gl) return; e.preventDefault(); wall.gl = null; document.body.classList.remove('wall-gl'); });
     canvas.addEventListener('webglcontextrestored', () => { if (wall.canvas !== canvas) return; wallClose(); lookApply(); });
     wall.box.replaceChildren(canvas);
-    wall.watch = new ResizeObserver(() => wallLater(true));
+    wall.watch = new ResizeObserver((all) => wallLater(all.some((x) => x.target === wall.box)));
     wall.watch.observe(wall.box);
+    wall.watch.observe($('#view')); // the sheet a section lies on
     return true;
   }
   function wallClose() {
     cancelAnimationFrame(wall.raf); clearTimeout(wall.timer); clearTimeout(wall.settle); clearInterval(wall.day);
     if (wall.watch) wall.watch.disconnect();
     const gl = wall.gl;
-    Object.assign(wall, { gl: null, raf: 0, timer: 0, settle: 0, day: 0, watch: null, ripples: [], pic: null, tex: null, paper: null, blur: null, screen: null });
+    Object.assign(wall, { gl: null, raf: 0, timer: 0, settle: 0, day: 0, watch: null, pic: null, tex: null, paper: null, blur: null, screen: null });
     if (gl) { const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); } // frees its memory now, not at some later clean-up
     if (wall.canvas) { wall.canvas.remove(); wall.canvas = null; }
   }
@@ -27376,18 +27691,17 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     pass(wall.tex.sharp, b, 1, 0); pass(b, a, 0, 1); pass(a, b, 1.6, 0); pass(b, a, 0, 1.6);
   }
   // the panes on the screen now, in the page's pixels: [x, y, w, h, corner]
+  // The bars come first: only what lies on the page is cut off at its edges (`loose` in the shader).
   function wallPanes() {
-    if (lookNow() !== 'water') return [];
-    const H = window.innerHeight, out = [];
+    if (lookNow() !== 'water') return { all: [], loose: 0 };
+    const H = window.innerHeight, bars = [], out = [];
     for (const n of document.querySelectorAll(WALL_SURFACES)) {
       const r = n.getBoundingClientRect();
       if (r.width < 8 || r.height < 8 || r.bottom < -20 || r.top > H + 20) continue;
       const corner = Math.min(parseFloat(getComputedStyle(n).borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
-      // the bar at the top runs off the window on three sides, so only its lower edge is a rim
-      out.push(n.classList.contains('titlebar') ? [r.left - 40, r.top - 40, r.width + 80, r.height + 40, 0] : [r.left, r.top, r.width, r.height, corner]);
-      if (out.length === WALL_PANES) break;
+      (n.id === 'view' || n.classList.contains('sidebar') ? bars : out).push([r.left, r.top, r.width, r.height, corner]);
     }
-    return out;
+    return { all: [...bars, ...out].slice(0, WALL_PANES), loose: bars.length };
   }
   function wallDraw(now) {
     wall.raf = 0;
@@ -27407,28 +27721,24 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, wall.tex.soft.tex); gl.uniform1i(u('soft'), 1);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, wall.tex.sharp.tex); gl.uniform1i(u('sharp'), 0);
     gl.uniform2f(u('res'), w, h);
-    const panes = wallPanes(), box = new Float32Array(WALL_PANES * 4), rad = new Float32Array(WALL_PANES);
+    const { all: panes, loose } = wallPanes(), page = $('#view').getBoundingClientRect(), box = new Float32Array(WALL_PANES * 4), rad = new Float32Array(WALL_PANES);
     panes.forEach((b, i) => { box.set(b.slice(0, 4), i * 4); rad[i] = b[4]; });
-    gl.uniform4fv(u('box[0]'), box); gl.uniform1fv(u('rad[0]'), rad); gl.uniform1f(u('count'), panes.length);
+    gl.uniform4fv(u('box[0]'), box); gl.uniform1fv(u('rad[0]'), rad); gl.uniform1f(u('count'), panes.length); gl.uniform1f(u('loose'), loose);
+    gl.uniform4f(u('page'), page.left, page.top, page.right, page.bottom);
     const light = document.body.classList.contains('light'), c = lookClear();
     gl.uniform3f(u('tint'), ...wallVar('--panel'));
     gl.uniform1f(u('fill'), { clear: 0.30, balanced: 0.46, frosted: 0.64 }[c] + (light ? 0.08 : 0));
     gl.uniform1f(u('clear_'), { clear: 0.55, balanced: 0.12, frosted: 0 }[c]);
     gl.uniform1f(u('lift'), light ? 1.5 : 1);
-    wall.ripples = wall.ripples.filter((r) => (now - r.at) / 1000 < RIPPLE_S);
-    const rip = new Float32Array(WALL_RIPPLES * 4);
-    wall.ripples.forEach((r, i) => rip.set([r.x, r.y, Math.max(0, (now - r.at) / 1000), r.s], i * 4));
-    gl.uniform4fv(u('rip[0]'), rip);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     wall.draws++;
     wall.panes = panes.length;
-    if (wall.ripples.length) wallLater();
   }
   // On a computer without a real graphics card every pixel costs: fewer of them, before it is felt
   function wallPace(now) {
     const gap = now - wall.prev;
     wall.prev = now;
-    if (!wall.ripples.length || gap > 500 || wall.scale <= 0.4) { wall.slow = 0; return; }
+    if (!wall.timer || gap > 500 || wall.scale <= 0.4) { wall.slow = 0; return; }
     wall.slow = gap > WALL_SLOW_MS ? wall.slow + 1 : Math.max(0, wall.slow - 1);
     if (wall.slow > 12) { wall.slow = 0; wall.scale = wall.scale > 0.7 ? 0.7 : 0.4; wall.fresh = true; }
   }
@@ -27451,35 +27761,7 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     wall.timer = setTimeout(step, WALL_LIVE_MS);
   }
 
-  // ----- ripples -----
-  function rippleAt(x, y, s) {
-    if (!wall.gl || lookNow() !== 'water' || calmMotion()) return false;
-    if (wall.ripples.length >= WALL_RIPPLES) wall.ripples.shift();
-    wall.ripples.push({ x, y, s, at: performance.now() });
-    wallLater();
-    return true;
-  }
-  // On a dialog or a menu, which lie over the page and not over the background, a ring is drawn
-  // instead. One element, used again.
-  let ringEl = null;
-  function rippleRing(x, y) {
-    if (!ringEl) { ringEl = el('span', 'w-ring'); ringEl.setAttribute('aria-hidden', 'true'); document.body.append(ringEl); }
-    ringEl.style.left = `${x}px`; ringEl.style.top = `${y}px`;
-    ringEl.classList.remove('go'); void ringEl.offsetWidth; ringEl.classList.add('go');
-  }
   function wireLooks() {
-    document.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || lookNow() !== 'water' || calmMotion() || !(e.target instanceof Element)) return;
-      if (e.target.closest('.modal, .ctx-menu, .music-pop, #split-pop, #cc-pop, .pal-box, .widgets, .dock-bar, .fan, .ql')) return rippleRing(e.clientX, e.clientY);
-      if (e.target.closest(WALL_SURFACES) || (state.mode === 'desktop' && e.target.closest('#view'))) rippleAt(e.clientX, e.clientY, 1);
-    }, { passive: true, capture: true });
-    document.addEventListener('pointermove', (e) => {
-      if (!wall.gl || e.pointerType === 'touch' || lookNow() !== 'water' || !(e.target instanceof Element) || !e.target.closest(WALL_SURFACES)) return;
-      const now = performance.now(), a = wall.at;
-      if (a && (now - a.t < RIPPLE_STEP_MS || Math.hypot(e.clientX - a.x, e.clientY - a.y) < RIPPLE_STEP_PX)) return;
-      wall.at = { x: e.clientX, y: e.clientY, t: now };
-      rippleAt(e.clientX, e.clientY, 0.38);
-    }, { passive: true });
     // what the panes lie on moves with them
     document.addEventListener('scroll', (e) => { if (wall.gl && state.mode === 'desktop' && e.target instanceof Element && e.target.classList.contains('dt-wrap')) wallLater(); }, { passive: true, capture: true });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { wallLater(true); wallRun(); } });
@@ -27512,7 +27794,7 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     }
     return box;
   }
-  window.heliumDiagnostics.wall = () => ({ look: lookNow(), on: !!wall.box, gl: !!wall.gl, broken: wall.broken, draws: wall.draws, panes: wall.panes || 0, ripples: wall.ripples.length, moving: !!wall.timer, time: wall.time, scale: wall.scale, waiting: !!wall.raf, kind: wallBg().kind });
+  window.heliumDiagnostics.wall = () => ({ look: lookNow(), on: !!wall.box, gl: !!wall.gl, broken: wall.broken, draws: wall.draws, panes: wall.panes || 0, moving: !!wall.timer, time: wall.time, scale: wall.scale, waiting: !!wall.raf, kind: wallBg().kind });
   // the colour on the screen at a point, for the in-app test: drawn and read in one go
   window.heliumDiagnostics.wallPixel = (x, y) => { if (!wall.gl) return null; cancelAnimationFrame(wall.raf); wallDraw(performance.now()); const gl = wall.gl, k = wall.canvas.width / window.innerWidth, out = new Uint8Array(4); gl.readPixels(Math.round(x * k), wall.canvas.height - 1 - Math.round(y * k), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out); return [...out]; };
   window.heliumDiagnostics.wallFocus = (on) => { wall.blurred = !on; if (on) wallRun(); };
@@ -27617,8 +27899,181 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     const a = list.indexOf(from), b = list.indexOf(to);
     document.body.style.setProperty('--in-x', a < 0 || b < 0 || a === b ? '0px' : a < b ? '26px' : '-26px');
   }
-  function wireFeel() { wireBars(); wireBounce(); wireGrow(); }
+  function wireFeel() { wireBars(); wireBounce(); wireGrow(); wireGrab(); wireSlide(); wireFsBar(); }
   window.heliumDiagnostics.feel = () => ({ bouncing: !!feel.bounce, at: feel.bounce ? feel.bounce.at : 0, bars: document.querySelectorAll('.sb-on').length });
+  // ---------- dragging the page to scroll it (3.4) ----------
+  // Hold the left button on empty background and drag: the page follows, glides on when let go and
+  // bounces softly at its end. Only background counts: not words, controls, cards or anything else
+  // that holds something. Where dragging used to select, Shift (or Ctrl) and dragging still does.
+  //
+  // Ownership: `grab.now` is the one drag or glide there can be. Its listeners are on the window and
+  // go when the button does; the glide's animation frame goes at the next press, wheel or key.
+  const GRAB_START_PX = 5; // less is a click
+  const GRAB_KEEP = 0.95; // how much of its speed a glide keeps from one frame (16 ms) to the next
+  const GRAB_STOP = 0.02; // px per ms: slower than this it stands still
+  const GRAB_MAX = 4.5; // px per ms
+  const GRAB_STALE_MS = 70; // held still this long before letting go: no glide
+  const GRAB_NOT = 'a, button, input, select, textarea, label, summary, option, video, audio, canvas, iframe, img, svg, [contenteditable="true"], [draggable="true"], [role="button"], [role="slider"], [role="separator"], [data-no-grab], .monaco-editor, .wall, .tg-col, .marquee, .titlebar, .dock-bar, .ctx-menu, .pdf-pages, .sheet-scroll, .graph, .lock-screen';
+  const grab = { now: null };
+
+  const grabOn = () => state.settings.grabScroll !== false;
+  const seenColour = (c) => { const m = /[/,]\s*([\d.]+)\)$/.exec(c); return c !== 'transparent' && !(m && /^(rgba|color|oklab|oklch)/.test(c) && Number(m[1]) < 0.02); };
+  // something with its own surface: a card, a row, a list. The scrolled box itself is background
+  function grabHolder(n, box) {
+    const s = getComputedStyle(n);
+    if (!seenColour(s.backgroundColor) && s.backgroundImage === 'none' && !(parseFloat(s.borderTopWidth) && parseFloat(s.borderBottomWidth) && seenColour(s.borderTopColor))) return false;
+    const r = n.getBoundingClientRect(), b = box.getBoundingClientRect();
+    return r.width < b.width * 0.94 || r.height < Math.min(b.height * 0.5, 120);
+  }
+  // are there words right under the pointer? An empty part of a paragraph's box is background too
+  function grabWords(x, y, target) {
+    for (const t of target.childNodes) {
+      if (t.nodeType !== 3 || !t.data.trim()) continue;
+      const r = document.createRange(); r.selectNodeContents(t);
+      for (const b of r.getClientRects()) if (x >= b.left - 3 && x <= b.right + 3 && y >= b.top - 2 && y <= b.bottom + 2) return true;
+    }
+    return false;
+  }
+  // what would scroll if this press became a drag: { x, y } (boxes, either may be null), or null
+  function grabFrom(e) {
+    const t = e.target;
+    if (!grabOn() || e.button !== 0 || e.pointerType === 'touch' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || !(t instanceof Element) || t.closest(GRAB_NOT)) return null;
+    let x = null, y = null;
+    for (let n = t; n && n !== document.documentElement; n = n.parentElement) {
+      if (!x && scrolls(n, 'x')) x = n;
+      if (!y && scrolls(n, 'y')) y = n;
+      if (n.matches('.modal, .widgets, #cc-pop, #view, .sidebar')) break; // never what lies behind a dialog or a panel
+    }
+    const box = x && y ? (x.contains(y) ? y : x) : x || y;
+    if (!box) return null;
+    const r = box.getBoundingClientRect();
+    if (e.clientX > r.left + box.clientLeft + box.clientWidth || e.clientY > r.top + box.clientTop + box.clientHeight) return null; // the scroll bar
+    for (let n = t; n && n !== box; n = n.parentElement) if (grabHolder(n, box)) return null;
+    return grabWords(e.clientX, e.clientY, t) ? null : { x, y };
+  }
+  function grabStop() {
+    const g = grab.now;
+    if (!g) return;
+    grab.now = null;
+    cancelAnimationFrame(g.raf);
+    window.removeEventListener('pointermove', g.move); window.removeEventListener('pointerup', g.up); window.removeEventListener('pointercancel', g.up); window.removeEventListener('blur', g.up);
+    document.body.classList.remove('grabbing');
+    if (feel.bounce) bounceBack();
+  }
+  // pulls the box past its end: the further, the stiffer (the same feel as the wheel's bounce)
+  function grabPull(n, by) {
+    if (!n || calmMotion() || n.matches(BOUNCE_NOT)) return;
+    const b = feel.bounce && feel.bounce.n === n ? feel.bounce : (feel.bounce = { n, pull: 0, at: 0, timer: 0 });
+    b.pull = by;
+    b.at = Math.sign(by) * BOUNCE_MAX_PX * 1.6 * (1 - Math.exp(-Math.abs(by) / 150));
+    n.style.transform = b.at ? `translateY(${b.at.toFixed(1)}px)` : '';
+    if (wall.gl) wallLater();
+  }
+  function grabGlide(g) {
+    let last = performance.now();
+    const step = (now) => {
+      if (grab.now !== g) return;
+      const dt = Math.min(50, now - last); last = now;
+      const keep = Math.pow(GRAB_KEEP, dt / 16);
+      g.vx *= keep; g.vy *= keep;
+      const wasX = g.x ? g.x.scrollLeft : 0, wasY = g.y ? g.y.scrollTop : 0;
+      if (g.x) { g.px -= g.vx * dt; g.x.scrollLeft = g.px; if (Math.abs(g.x.scrollLeft - g.px) > 2) g.vx = 0; }
+      if (g.y) {
+        g.py -= g.vy * dt; g.y.scrollTop = g.py;
+        if (Math.abs(g.y.scrollTop - g.py) > 2) { // the end: what speed is left goes into a small bounce
+          if (Math.abs(g.vy) > 0.4) { grabPull(g.y, g.vy * 60); grab.now = null; bounceBack(); return; }
+          g.vy = 0;
+        }
+      }
+      if (Math.hypot(g.vx, g.vy) < GRAB_STOP || (!g.vx && !g.vy) || (g.x && !g.x.isConnected) || (g.y && !g.y.isConnected)) { grab.now = null; return; }
+      if (wasX === (g.x ? g.x.scrollLeft : 0) && wasY === (g.y ? g.y.scrollTop : 0) && Math.hypot(g.vx, g.vy) < 0.05) { grab.now = null; return; }
+      g.raf = requestAnimationFrame(step);
+    };
+    g.raf = requestAnimationFrame(step);
+  }
+  function grabStart(e) {
+    grabStop();
+    if (e.defaultPrevented) return;
+    const on = grabFrom(e);
+    if (!on) return;
+    const g = { ...on, raf: 0, vx: 0, vy: 0, px: on.x ? on.x.scrollLeft : 0, py: on.y ? on.y.scrollTop : 0, moving: false };
+    const sx = e.clientX, sy = e.clientY, fromX = g.px, fromY = g.py;
+    let lx = sx, ly = sy, lt = e.timeStamp;
+    g.move = (ev) => {
+      if (ev.pointerId !== undefined && ev.pointerId !== e.pointerId) return;
+      if (ev.buttons === 0) return g.up(ev); // let go outside the window
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (!g.moving) {
+        if (Math.hypot(dx, dy) < GRAB_START_PX) return;
+        g.moving = true;
+        document.body.classList.add('grabbing');
+      }
+      const dt = Math.max(1, ev.timeStamp - lt), k = Math.min(1, dt / 40);
+      const top = (v) => Math.max(-GRAB_MAX, Math.min(GRAB_MAX, v));
+      g.vx += (top((ev.clientX - lx) / dt) - g.vx) * k; g.vy += (top((ev.clientY - ly) / dt) - g.vy) * k;
+      lx = ev.clientX; ly = ev.clientY; lt = ev.timeStamp;
+      if (g.x) { g.x.scrollLeft = fromX - dx; g.px = g.x.scrollLeft; }
+      if (g.y) {
+        g.y.scrollTop = fromY - dy; g.py = g.y.scrollTop;
+        const over = g.py - (fromY - dy);
+        if (Math.abs(over) > 2) grabPull(g.y, over); else if (feel.bounce) grabPull(g.y, 0);
+      }
+    };
+    g.up = (ev) => {
+      const moved = g.moving, held = ev.timeStamp - lt > GRAB_STALE_MS || ev.type !== 'pointerup';
+      const over = !!feel.bounce && Math.abs(feel.bounce.at) > 1;
+      grabStop();
+      if (!moved) return;
+      // the click that ends a drag opens nothing
+      const stop = (c) => { c.stopPropagation(); c.preventDefault(); };
+      window.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', stop, true), 60);
+      if (held || over || calmMotion() || Math.hypot(g.vx, g.vy) < GRAB_STOP * 4) return;
+      if (!g.x) g.vx = 0;
+      if (!g.y) g.vy = 0;
+      grab.now = g;
+      grabGlide(g);
+    };
+    grab.now = g;
+    window.addEventListener('pointermove', g.move); window.addEventListener('pointerup', g.up); window.addEventListener('pointercancel', g.up); window.addEventListener('blur', g.up);
+  }
+  function wireGrab() {
+    document.addEventListener('pointerdown', grabStart);
+    // a press on anything, the wheel or a key ends a glide
+    document.addEventListener('pointerdown', () => { if (grab.now) grabStop(); }, { capture: true, passive: true });
+    document.addEventListener('wheel', () => { if (grab.now && !grab.now.moving) grabStop(); else if (grab.now && grab.now.raf) grabStop(); }, { capture: true, passive: true });
+    document.addEventListener('keydown', () => { if (grab.now && grab.now.raf) grabStop(); }, true);
+  }
+
+  // ---------- small things that move as on a Mac (3.4) ----------
+  // The highlight of a group of tabs slides from the old choice to the new one. The group may be
+  // drawn afresh by the click, so the place it was at is remembered and the new highlight starts
+  // there; nothing is kept once it has arrived.
+  const SLIDE_GROUPS = '.views, .cc-seg, .type-toggle, .tabs';
+  const SLIDE_ON = '.active, .on';
+  function wireSlide() {
+    document.addEventListener('click', (e) => {
+      if (calmMotion() || !(e.target instanceof Element)) return;
+      const b = e.target.closest('button'), group = b && b.closest(SLIDE_GROUPS), was = group && group.querySelector(SLIDE_ON);
+      if (!was || was === b) return;
+      const from = was.getBoundingClientRect(), x = e.clientX, y = e.clientY;
+      requestAnimationFrame(() => {
+        const at = b.isConnected ? b : (document.elementFromPoint(x, y) || document.body).closest('button');
+        const on = at && at.matches(SLIDE_ON) ? at : null;
+        if (!on) return;
+        const to = on.getBoundingClientRect();
+        if (!to.width || Math.abs(to.top - from.top) + Math.abs(to.left - from.left) > 900) return;
+        const water = lookNow() === 'water', dx = from.left - to.left, dy = from.top - to.top, k = from.width / to.width;
+        const o = { transformOrigin: '0 0' };
+        // Water: it stretches on the way, and settles
+        on.animate(water
+          ? [{ ...o, transform: `translate(${dx}px, ${dy}px) scale(${k}, 1)` }, { ...o, transform: `translate(${dx * 0.45}px, ${dy * 0.45 + to.height * 0.06}px) scale(${(1 + k) / 2 * 1.18}, .88)`, offset: 0.45 }, { ...o, transform: 'none' }]
+          : [{ ...o, transform: `translate(${dx}px, ${dy}px) scale(${k}, 1)` }, { ...o, transform: 'none' }],
+        { duration: water ? 380 : 240, easing: water ? 'cubic-bezier(.3, 1.25, .5, 1)' : 'cubic-bezier(.25, .9, .3, 1)', pseudoElement: '::before' });
+      });
+    }, true);
+  }
+  window.heliumDiagnostics.grab = () => ({ on: !!grab.now, moving: !!(grab.now && grab.now.moving), gliding: !!(grab.now && grab.now.raf), vy: grab.now ? grab.now.vy : 0 });
   // ---------- the Desktop's cards where you put them (3.3.2) ----------
   // Drag a card by its top line, or pull its corner. The first time, the cards keep exactly the
   // places they had and from then on lie where they are put (state.desktop.look.free and .place;
@@ -27803,7 +28258,7 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
   // same setting as its usual place.
   // Ownership: while open, one timer (the focus countdown) and one music listener; both go with it.
   const CC_TICK_MS = 1000;
-  const ccUI = { timer: 0, music: null };
+  const ccUI = { timer: 0, music: null, mixer: false };
   const CC_ICONS = {
     private: 'M3 3l18 18M10.600 5.100A10 10 0 0 1 12 5c5 0 9 4.500 10 7a12 12 0 0 1-3.200 4.300M6.600 6.600C4.400 8 2.900 10.100 2 12c1 2.500 5 7 10 7 1.700 0 3.300-.5 4.600-1.300M9.900 9.900a3 3 0 0 0 4.200 4.200',
     bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 20.500h4', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', still: 'M8 5v14M16 5v14',
@@ -27823,7 +28278,7 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     const pop = $('#cc-pop');
     if (!pop || pop.hidden) return;
     const held = document.activeElement && pop.contains(document.activeElement) ? document.activeElement : null;
-    if (held && held.type === 'range') return; // not under a hand on a slider
+    if (sys.held || (held && held.type === 'range')) return; // not under a hand on a slider
     const key = held ? held.dataset.cc : '';
     const s = state.settings;
     const tile = (cls, ...kids) => { const t = el('div', `cc-tile ${cls}`); t.append(...kids); return t; };
@@ -27886,7 +28341,8 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     act('clock', 'clock', 'Alarms', () => openAlarms(true, 'alarms'));
     act('task', 'task', taskManagerName(), () => openTaskManager());
     act('lock', 'lock', 'Lock Helium', () => lockNowAction());
-    pop.replaceChildren(switches, focus, music, looks, acts);
+    pop.replaceChildren(...sysTiles(tile), switches, focus, music, looks, acts);
+    pop.classList.toggle('tall', pop.scrollHeight > window.innerHeight - 74); // then it scrolls
     const back = key && pop.querySelector(`[data-cc="${key}"]`);
     if (back) back.focus();
   }
@@ -27898,12 +28354,14 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     if (ccUI.music) { ccUI.music(); ccUI.music = null; }
     pop.hidden = !on;
     $('#btn-cc').setAttribute('aria-expanded', String(on));
-    if (!on) { pop.replaceChildren(); return undefined; }
+    ccUI.mixer = false;
+    if (!on) { setTimeout(() => { if (pop.hidden) pop.replaceChildren(); }, 220); return undefined; } // emptied when it has faded
     $('#alarm-pop').hidden = true; $('#music-pop').hidden = true; splitMenu(false);
     const r = $('#btn-cc').getBoundingClientRect();
     pop.style.top = `${r.bottom + 9}px`;
     pop.style.right = `${Math.max(10, window.innerWidth - r.right - 60)}px`;
     ccPaint();
+    sysWatch(); // Wi-Fi, sound and the rest, as they are now (82-system.js)
     ccUI.timer = setInterval(() => { const t = $('#cc-focus'); if (t && FOCUS().running) t.textContent = fmtSw(focusLeft(), false); }, CC_TICK_MS);
     ccUI.music = Music.onChange(() => ccPaint());
     pop.querySelector('button').focus({ preventScroll: true });
@@ -28292,6 +28750,325 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     }, true);
   }
   window.heliumDiagnostics.quickLook = () => ({ open: !!ql.box, at: ql.at, of: ql.list.length, pdf: !!ql.task });
+  // ---------- the computer's own switches (3.4): Wi-Fi, Bluetooth, sound, brightness ----------
+  // Asked of system.rs while the Control Centre, Widgets or a Desktop card that shows them is on
+  // screen, and only then. What this computer cannot do is null and is left out. Works offline.
+  //
+  // Ownership: `sys` holds the last answer and one timer, which runs only while something shows it.
+  const SYS_EVERY_MS = 4000;
+  const SYS_SEND_MS = 70; // a slider being dragged sends at most this often
+  const sys = { st: null, apps: null, timer: 0, busy: false, held: false, wait: new Map(), hold: 0 };
+  Object.assign(CC_ICONS, {
+    wifi: 'M2.500 9a14 14 0 0 1 19 0M5.700 12.500a9 9 0 0 1 12.600 0M8.900 16a4.500 4.500 0 0 1 6.200 0M12 19.500h.01',
+    bluetooth: 'M7 7.500l10 9L12 21V3l5 4.500-10 9', airplane: 'M12 3c1 0 1.500 1 1.500 2.500V10l7 4v2l-7-2v4l2 1.500V21l-3.500-1-3.500 1v-1.500l2-1.500v-4l-7 2v-2l7-4V5.500C10.500 4 11 3 12 3z',
+    mute: 'M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5', sound: 'M4 9.500v5h3.500L12 19V5L7.500 9.500zM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11',
+    mic: 'M12 3.500a3 3 0 0 0-3 3V11a3 3 0 0 0 6 0V6.500a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v3.500M9 20.500h6', micoff: 'M9 9V6.500a3 3 0 0 1 6 0V11M6 11a6 6 0 0 0 9.500 4.900M18 11a6 6 0 0 1-.4 2.100M12 17v3.500M9 20.500h6M4 4l16 16',
+    sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400',
+    moon: 'M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z', cup: 'M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10.500h1.500a2.500 2.500 0 0 1 0 5H16M8 3.500v2M12 3.500v2', screen: 'M4 5h16v11H4zM9 20h6M12 16v4', mixer: 'M6 4v6M6 14v6M12 4v2M12 10v10M18 4v9M18 17v3M4 12h4M10 8h4M16 15h4',
+  });
+
+  const sysShown = () => !PANE && !document.hidden && (!$('#cc-pop').hidden || !$('#widgets').hidden || !!document.querySelector('#view [data-sys]'));
+  async function sysRefresh() {
+    if (!api || !api.systemStatus || sys.busy || sys.held) return;
+    sys.busy = true;
+    try {
+      const [st, apps] = await Promise.all([api.systemStatus(), api.systemApps()]);
+      if (!sys.held) { sys.st = st; sys.apps = apps; sysPaint(); }
+    } catch (e) { console.warn('system', e); } finally { sys.busy = false; }
+  }
+  // starts asking when something shows it; stops by itself when nothing does
+  function sysWatch() {
+    if (!api || !api.systemStatus || sys.timer) return;
+    sysRefresh();
+    sys.timer = setInterval(() => { if (!sysShown()) { clearInterval(sys.timer); sys.timer = 0; return; } sysRefresh(); }, SYS_EVERY_MS);
+  }
+  // every place that shows it is drawn again where it stands
+  function sysPaint() {
+    if (sys.held) return;
+    if (!$('#cc-pop').hidden) ccPaint();
+    for (const n of document.querySelectorAll('[data-sys]')) {
+      if (n.contains(document.activeElement) && document.activeElement.type === 'range') continue;
+      const key = document.activeElement && n.contains(document.activeElement) ? document.activeElement.dataset.sk : '';
+      const fresh = SYS_PARTS[n.dataset.sys]();
+      if (!fresh) { n.replaceChildren(el('p', 'set-hint', sysNone())); continue; }
+      n.replaceChildren(fresh);
+      const back = key && n.querySelector(`[data-sk="${key}"]`);
+      if (back) back.focus({ preventScroll: true });
+    }
+  }
+  const sysNone = () => (!api || !api.systemStatus ? 'This needs the desktop app.' : !sys.st ? 'Asking the computer…' : 'This computer does not let apps change these.');
+  async function sysSet(what, value) {
+    try { await api.systemSet(what, value); return true; } catch (e) { toast(String(e && e.message || e)); return false; } finally { if (!sys.held) setTimeout(sysRefresh, 250); }
+  }
+  // while a slider moves, the newest value goes out and the ones in between are dropped
+  function sysSlide(key, what, value) {
+    const w = sys.wait.get(key);
+    if (w) { w.value = value; return; }
+    const job = { value: undefined };
+    sys.wait.set(key, job);
+    api.systemSet(what, value).catch((e) => toast(String(e && e.message || e))).finally(() => setTimeout(() => { sys.wait.delete(key); if (job.value !== undefined) sysSlide(key, what, job.value); }, SYS_SEND_MS));
+  }
+  function sysHold(on) {
+    clearTimeout(sys.hold);
+    if (on) { sys.held = true; return; }
+    sys.hold = setTimeout(() => { sys.held = false; sysRefresh(); }, 500);
+  }
+
+  // ----- the pieces -----
+  function sysSwitch(key, ic, label, now, on, fn) {
+    const b = el('button', `cc-sw${on ? ' on' : ''}`);
+    b.type = 'button'; b.dataset.sk = key; b.dataset.cc = key; b.setAttribute('aria-pressed', String(!!on));
+    const dot = el('span', 'cc-dot'); dot.append(ccIcon(ic));
+    const t = el('span', 'cc-text'); t.append(el('b', null, label), el('span', null, now));
+    b.append(dot, t);
+    b.onclick = () => { b.classList.toggle('on', !on); b.disabled = true; fn(); };
+    return b;
+  }
+  // a slider with a sign at its left: `{ key, ic, label, value, off, set(v), press() }`
+  function sysRange({ key, ic, label, value, off, set, press }) {
+    const row = el('div', `cc-slide sys-slide${off ? ' off' : ''}`);
+    const b = el('button', 'icon-btn sys-ic'); b.type = 'button'; b.dataset.sk = `${key}-press`; b.append(ccIcon(ic));
+    if (press) { b.onclick = press; b.setAttribute('aria-label', off ? `Sound on: ${label}` : `Mute ${label}`); b.setAttribute('aria-pressed', String(!!off)); b.title = b.getAttribute('aria-label'); } else { b.tabIndex = -1; b.setAttribute('aria-hidden', 'true'); b.disabled = true; }
+    const r = el('input'); r.type = 'range'; r.min = '0'; r.max = '100'; r.value = String(value); r.dataset.sk = key; r.dataset.cc = key; r.setAttribute('aria-label', label);
+    const num = el('span', 'sys-num', String(value));
+    r.onpointerdown = () => sysHold(true);
+    r.oninput = () => { sysHold(true); num.textContent = r.value; set(Number(r.value)); };
+    r.onchange = () => { sysHold(false); r.blur(); };
+    r.onpointerup = () => sysHold(false); r.onpointercancel = () => sysHold(false);
+    row.append(b, r, num);
+    return row;
+  }
+  // Wi-Fi, Bluetooth and airplane mode together, as switches
+  function sysRadios() {
+    const s = sys.st, out = [];
+    if (!s) return out;
+    if (s.wifi) out.push(sysSwitch('wifi', 'wifi', 'Wi-Fi', s.wifi.on ? (s.wifi.name ? pvText(s.wifi.name) : 'On') : 'Off', s.wifi.on, () => sysSet('wifi', !s.wifi.on)));
+    if (s.bluetooth) out.push(sysSwitch('bluetooth', 'bluetooth', 'Bluetooth', s.bluetooth.on ? 'On' : 'Off', s.bluetooth.on, () => sysSet('bluetooth', !s.bluetooth.on)));
+    if (s.airplane !== null && s.airplane !== undefined) { const b = sysSwitch('airplane', 'airplane', 'Airplane mode', s.airplane ? 'On' : 'Off', s.airplane, () => sysSet('airplane', !s.airplane)); b.title = 'Turns Wi-Fi and Bluetooth off, and brings back those that were on'; out.push(b); }
+    return out;
+  }
+  function sysMore() {
+    const s = sys.st, out = [];
+    if (!s) return out;
+    if (s.mic) out.push(sysSwitch('mic', s.mic.mute ? 'micoff' : 'mic', 'Microphone', s.mic.mute ? 'Muted' : 'On', !s.mic.mute, () => sysSet('mic', !s.mic.mute)));
+    if (s.awake !== null && s.awake !== undefined) out.push(sysSwitch('awake', 'cup', 'Keep awake', s.awake ? 'On' : 'Off', s.awake, () => sysSet('awake', !s.awake)));
+    if (s.dark !== null && s.dark !== undefined) out.push(sysSwitch('dark', 'moon', 'Windows dark mode', s.dark ? 'On' : 'Off', s.dark, () => sysSet('dark', !s.dark)));
+    return out;
+  }
+  function sysSliders() {
+    const s = sys.st, out = [];
+    if (!s) return out;
+    if (s.brightness !== null && s.brightness !== undefined) out.push(sysRange({ key: 'brightness', ic: 'sun', label: 'Brightness', value: s.brightness, set: (v) => sysSlide('brightness', 'brightness', v) }));
+    if (s.sound) out.push(sysRange({ key: 'sound', ic: s.sound.mute ? 'mute' : 'sound', label: 'the sound of this computer', value: s.sound.volume, off: s.sound.mute, set: (v) => sysSlide('sound', 'volume', v), press: () => sysSet('mute', !s.sound.mute) }));
+    return out;
+  }
+  function sysMixer() {
+    if (!sys.st || !sys.st.sound) return null;
+    const box = el('div', 'sys-mix');
+    if (sys.st.sound.device) box.append(el('p', 'set-hint', sys.st.sound.device));
+    const all = sysSliders().pop(); // the sound comes last
+    all.prepend(el('b', 'sys-name', 'Everything'));
+    box.append(all);
+    if (sys.apps === null) box.append(el('p', 'set-hint', 'One slider for each program needs Windows.'));
+    else if (!sys.apps.length) box.append(el('p', 'set-hint', 'Programs show up here while they play sound.'));
+    for (const a of sys.apps || []) {
+      const r = sysRange({ key: `app-${a.id}`, ic: a.mute ? 'mute' : 'sound', label: a.name, value: a.volume, off: a.mute, set: (v) => sysSlide(`app-${a.id}`, 'app', { id: a.id, volume: v }), press: () => sysSet('app', { id: a.id, mute: !a.mute }) });
+      r.prepend(el('b', 'sys-name', a.name));
+      box.append(r);
+    }
+    return box;
+  }
+  function sysControls() {
+    if (!sys.st) return null;
+    const box = el('div', 'sys-ctl'), sw = [...sysRadios(), ...sysMore()], sl = sysSliders();
+    if (!sw.length && !sl.length && !sys.st.lock && !sys.st.screenOff) return null;
+    const grid = el('div', 'sys-grid'); grid.append(...sw);
+    const foot = el('div', 'sys-foot');
+    const act = (key, ic, label, fn) => { const b = el('button', 'btn'); b.type = 'button'; b.dataset.sk = key; b.append(ccIcon(ic), el('span', null, label)); b.onclick = fn; foot.append(b); };
+    if (sys.st.screenOff) act('screenOff', 'screen', 'Screen off', () => { api.systemSet('screenOff', true).catch((e) => toast(String(e))); });
+    if (sys.st.lock) act('lock', 'lock', api && api.platform === 'win32' ? 'Lock the PC' : 'Lock', () => { api.systemSet('lock', true).catch((e) => toast(String(e))); });
+    box.append(...[sw.length ? grid : null, ...sl, foot.childElementCount ? foot : null].filter(Boolean));
+    return box;
+  }
+  // rings, as on a Mac: the battery, and how busy the computer is
+  function sysRings() {
+    const s = sys.st;
+    if (!s) return null;
+    const list = [];
+    if (s.battery) list.push(['Battery', s.battery.percent, s.battery.percent <= 15 && !s.battery.charging ? 'var(--danger)' : '#34c759', s.battery.charging ? '⚡' : '']);
+    if (s.usage) for (const [k, l, c] of [['cpu', 'Processor', '#0a84ff'], ['memory', 'Memory', '#ff9f0a'], ['disk', 'Disk', '#bf5af2']]) if (Number.isFinite(s.usage[k])) list.push([l, s.usage[k], c, '']);
+    if (!list.length) return null;
+    const box = el('div', `sys-rings${list.length === 1 ? ' one' : ''}`);
+    for (const [label, pct, col, mark] of list.slice(0, 4)) {
+      const it = el('div', 'sys-ring'); it.style.setProperty('--p', String(pct)); it.style.setProperty('--col', col);
+      const dial = el('span', 'sys-dial'); dial.setAttribute('role', 'img'); dial.setAttribute('aria-label', `${label}: ${pct} percent`); dial.append(el('b', null, `${mark}${pct}`));
+      it.append(dial, el('span', 'set-hint', label));
+      box.append(it);
+    }
+    return box;
+  }
+  const SYS_PARTS = { controls: sysControls, mixer: sysMixer, rings: sysRings };
+  // a box that shows one part and keeps showing it
+  function sysBox(part) {
+    const n = el('div', 'sys-box'); n.dataset.sys = part;
+    n.append(SYS_PARTS[part]() || el('p', 'set-hint', sysNone()));
+    setTimeout(sysWatch, 0);
+    return n;
+  }
+  // the Control Centre's tiles, above its own
+  function sysTiles(tile) {
+    if (!sys.st) return [];
+    const out = [], radios = sysRadios(), more = sysMore(), sliders = sysSliders();
+    if (radios.length || more.length) out.push(tile('cc-wide cc-sys', ...radios, ...more));
+    if (sliders.length) {
+      if (ccUI.mixer && sys.st.sound) { const m = sysMixer(), b = sys.st.brightness; out.push(tile('cc-wide', ...(b !== null && b !== undefined ? [sliders[0]] : []), m)); } else out.push(tile('cc-wide', ...sliders));
+      if (sys.st.sound) { const b = el('button', 'btn ghost wg-mini cc-mixbtn', ccUI.mixer ? 'Hide the mixer' : 'Sound mixer'); b.type = 'button'; b.dataset.cc = 'mixer'; b.setAttribute('aria-expanded', String(!!ccUI.mixer)); b.onclick = (e) => { e.stopPropagation(); ccUI.mixer = !ccUI.mixer; ccPaint(); }; out[out.length - 1].append(b); }
+    }
+    return out;
+  }
+  window.heliumDiagnostics.system = () => ({ st: sys.st, apps: sys.apps, timer: !!sys.timer, held: sys.held });
+  // for looking at the pieces without a computer behind them
+  window.heliumDiagnostics.systemFeed = (st, apps) => { sys.st = st; sys.apps = apps; sysPaint(); };
+  // ---------- clocks and small square widgets (3.4) ----------
+  // Two side by side, like on a Mac. The hands of a clock are moved by the style sheet: each turns
+  // round once in its own time and starts part of the way (a negative delay), so a clock needs no
+  // timer and stays right for as long as it is shown.
+  const FACES = [['white', 'White'], ['black', 'Black'], ['numbers', 'Numbers'], ['lines', 'Lines'], ['clear', 'Clear'], ['digital', 'Digital']];
+  const faceNow = () => (FACES.some(([k]) => k === state.settings.clockFace) ? state.settings.clockFace : 'white');
+  const SVG = (tag, at, ...kids) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) n.setAttribute(k, at[k]); n.append(...kids); return n; };
+
+  /** A clock face as a picture, for the time in zone `tz` (this computer's when left out). */
+  function clockFace(face, tz) {
+    const now = new Date();
+    const [h, m, s] = (() => {
+      if (!tz) return [now.getHours(), now.getMinutes(), now.getSeconds()];
+      const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }).formatToParts(now);
+      return ['hour', 'minute', 'second'].map((k) => Number((p.find((x) => x.type === k) || {}).value) || 0);
+    })();
+    const sec = s + now.getMilliseconds() / 1000;
+    const g = SVG('svg', { viewBox: '0 0 200 200', class: `face face-${face}`, role: 'img', 'aria-label': `${R.pad(h)}:${R.pad(m)}` });
+    g.append(SVG('circle', { cx: 100, cy: 100, r: 97, class: 'f-dial' }));
+    const at = (deg, r) => [100 + r * Math.sin(deg * Math.PI / 180), 100 - r * Math.cos(deg * Math.PI / 180)].map((x) => x.toFixed(2));
+    for (let i = 0; i < 60; i++) {
+      const hour = i % 5 === 0;
+      if (face === 'numbers' && hour) continue;
+      const [x1, y1] = at(i * 6, 92), [x2, y2] = at(i * 6, hour ? (face === 'lines' ? 74 : 82) : 87);
+      g.append(SVG('line', { x1, y1, x2, y2, class: hour ? 'f-hour' : 'f-min' }));
+    }
+    if (face !== 'lines' && face !== 'clear') for (let i = 1; i <= 12; i++) { const [x, y] = at(i * 30, face === 'numbers' ? 78 : 67); g.append(SVG('text', { x, y, class: 'f-num', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, String(i))); }
+    const hand = (cls, y1, y2, period, done) => { const l = SVG('g', { class: `f-hand ${cls}` }, SVG('line', { x1: 100, y1, x2: 100, y2 })); l.style.animationDuration = `${period}s`; l.style.animationDelay = `${-done.toFixed(2)}s`; return l; };
+    g.append(hand('f-h', 100, 52, 43200, (h % 12) * 3600 + m * 60 + sec), hand('f-m', 100, 22, 3600, m * 60 + sec), SVG('circle', { cx: 100, cy: 100, r: 6, class: 'f-hub' }), hand('f-s', 118, 14, 60, sec), SVG('circle', { cx: 100, cy: 100, r: 3.4, class: 'f-pin' }));
+    return g;
+  }
+  function digitalFace() {
+    const n = el('div', 'face-dig'), now = new Date();
+    n.append(el('b', null, R.pad(now.getHours() % (state.settings.h12 ? 12 : 24) || (state.settings.h12 ? 12 : 0))), el('b', 'dim', R.pad(now.getMinutes())), el('span', null, now.toLocaleDateString(undefined, { weekday: 'long' })));
+    return n;
+  }
+  // press it for the next face
+  function clockWidget() {
+    const b = el('button', 'wg wg-sq wg-clock'), f = faceNow();
+    b.type = 'button'; b.dataset.wg = 'clock';
+    b.title = `${FACES.find(([k]) => k === f)[1]} · click for another face`; b.setAttribute('aria-label', `Clock, ${b.title}`);
+    b.append(f === 'digital' ? digitalFace() : clockFace(f));
+    b.onclick = () => { state.settings.clockFace = FACES[(FACES.findIndex(([k]) => k === f) + 1) % FACES.length][0]; save(); const again = clockWidget(); b.replaceWith(again); again.focus(); if (state.mode === 'desktop' && !$('#widgets').hidden) renderDesktop(); };
+    return b;
+  }
+  // day of the week, a big number, and what is on
+  function dayWidget() {
+    const b = el('button', 'wg wg-sq wg-day'), now = new Date();
+    b.type = 'button'; b.dataset.wg = 'day'; b.title = 'Open the calendar';
+    const n = R.allOccurrences(vEvents().filter((e) => e.start && !e.board), R.startOfDay(now), R.addDays(R.startOfDay(now), 1)).filter((o) => !isDone(o) && (o.ev.allDay || o.end > now)).sort((x, y) => x.start - y.start);
+    const list = el('span', 'wg-day-list');
+    for (const o of n.slice(0, 2)) { const r = el('span', 'wg-day-ev', evT(o.ev)); r.style.setProperty('--c', colorOf(o.ev)); list.append(r); }
+    if (!n.length) list.append(el('span', 'set-hint', 'Nothing left today'));
+    b.append(el('span', 'wg-day-w', now.toLocaleDateString(undefined, { weekday: 'long' })), el('b', 'wg-day-n', String(now.getDate())), list);
+    b.onclick = () => { closeWidgets(); setMode('calendar'); };
+    return b;
+  }
+  // the month, today marked
+  function monthWidget() {
+    const b = el('button', 'wg wg-sq wg-month'), now = new Date(), y = now.getFullYear(), m = now.getMonth();
+    b.type = 'button'; b.dataset.wg = 'month'; b.title = 'Open the month';
+    b.append(el('span', 'wg-month-n', now.toLocaleDateString(undefined, { month: 'long' })));
+    const grid = el('span', 'wg-month-g'), first = (new Date(y, m, 1).getDay() - state.settings.weekStart + 7) % 7, days = new Date(y, m + 1, 0).getDate();
+    for (let i = 0; i < 7; i++) grid.append(el('i', null, new Date(2024, 0, 7 + ((state.settings.weekStart + i) % 7)).toLocaleDateString(undefined, { weekday: 'narrow' })));
+    for (let i = 0; i < first; i++) grid.append(el('span'));
+    for (let d = 1; d <= days; d++) grid.append(el('span', d === now.getDate() ? 'on' : '', String(d)));
+    b.append(grid);
+    b.onclick = () => { closeWidgets(); setMode('calendar'); state.view = 'month'; render(); };
+    return b;
+  }
+  // how long until the next thing, with a ring that fills over the last hours
+  const NEXT_RING_H = 6;
+  function nextWidget() {
+    const b = el('button', 'wg wg-sq wg-next'), now = new Date();
+    b.type = 'button'; b.dataset.wg = 'next';
+    const o = R.allOccurrences(vEvents().filter((e) => e.start && !e.board && !e.allDay), now, R.addDays(now, 7)).filter((x) => !isDone(x) && x.start > now).sort((x, y) => x.start - y.start)[0];
+    if (!o) { b.append(el('span', 'wg-next-h', 'Next up'), el('b', null, 'Nothing'), el('span', 'set-hint', 'in the next 7 days')); b.onclick = () => { closeWidgets(); openEditor(null, { type: 'event' }); }; b.title = 'Add an event'; return b; }
+    const min = Math.max(1, Math.round((o.start - now) / 60000)), h = Math.floor(min / 60), d = Math.floor(h / 24);
+    const ring = el('span', 'sys-dial'); ring.style.setProperty('--p', String(Math.max(3, Math.round(100 - Math.min(1, min / (NEXT_RING_H * 60)) * 100)))); ring.style.setProperty('--col', colorOf(o.ev));
+    ring.append(el('b', null, d ? `${d} d` : h ? `${h}:${R.pad(min % 60)}` : String(min)), el('small', null, d ? '' : h ? 'hours' : 'min'));
+    b.append(ring, el('span', 'wg-next-t', evT(o.ev)));
+    b.title = `${evT(o.ev)}, ${whenText(o)}`;
+    b.onclick = () => { closeWidgets(); openEditor(o); };
+    return b;
+  }
+  // up to four places at once, light where it is day and dark where it is night
+  function worldFaces() {
+    const cities = savedCities().slice(0, 4);
+    if (!cities.length) return null;
+    const card = el('button', 'wg wg-world'); card.type = 'button'; card.dataset.wg = 'world'; card.title = 'World clock';
+    for (const [name, , tz] of cities) {
+      const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+      const c = el('span', 'wg-city');
+      c.append(clockFace(hour >= 6 && hour < 18 ? 'white' : 'black', tz), el('b', null, name), el('span', 'set-hint', diffText(tz).replace(' as here', '')));
+      card.append(c);
+    }
+    card.onclick = () => { closeWidgets(); openAlarms(true, 'world'); };
+    return card;
+  }
+  const sysCard = (part, title) => { const c = el('section', `wg${part === 'rings' ? ' wg-sq wg-rings' : ''}`); c.dataset.wg = part; if (part !== 'rings') { const h = el('div', 'wg-head'); h.append(el('h3', null, title)); c.append(h); } c.append(sysBox(part)); return c; };
+
+  // ----- which widgets show, and in what order (settings.widgets: [id, …]; those left out are off) -----
+  const WIDGETS = [
+    ['clock', 'Clock', clockWidget], ['day', 'Today’s date', dayWidget], ['controls', 'Controls: Wi-Fi, sound, brightness', () => sysCard('controls', 'Controls')], ['mixer', 'Sound mixer', () => sysCard('mixer', 'Sound mixer')],
+    ['month', 'Month', monthWidget], ['next', 'Next up', nextWidget], ['rings', 'Battery and computer', () => sysCard('rings', '')], ['world', 'World clock', () => worldFaces() || worldCardSmall()],
+    ['search', 'Web search', () => webSearchCard()], ['self', 'Note to self', () => noteToSelfCard()], ['habits', 'Habits', () => habitsCard()], ['weather', 'Weather', () => weatherCard()], ['reminders', 'Reminders', () => remindersCard()], ['calc', 'Calculator', () => calcCard()],
+    ['news', 'News', () => newsCard()], ['gmail', 'Gmail', () => gmailCard()], ['stt', 'Dictation', () => sttCard()], ['fidget', 'Fidget', () => fidgetCard()], ['pet', 'Pet', () => petCard()], ['games', 'Games', () => gamesCard()], ['ambient', 'Ambient sounds', () => ambientCard()],
+    ['tools', 'Tools', () => toolsCard()], ['clocktools', 'Alarms and stopwatch', () => clockToolsCard()], ['today', 'Today & tomorrow', () => todayCard()], ['music', 'Music', () => musicCard()],
+  ];
+  const widgetIds = () => { const s = state.settings.widgets, all = WIDGETS.map(([id]) => id); return Array.isArray(s) ? s.filter((id, i) => all.includes(id) && s.indexOf(id) === i) : all; };
+  let widgetEdit = false;
+  function widgetList() {
+    const ids = widgetIds(), out = [];
+    for (const id of ids) {
+      const [, name, make] = WIDGETS.find((w) => w[0] === id);
+      let c;
+      try { c = make(); } catch (e) { console.error('widget', id, e); c = el('section', 'wg'); c.append(el('p', 'set-hint', `${name} could not be shown.`)); }
+      if (c) { c.dataset.wg = c.dataset.wg || id; out.push(c); }
+    }
+    return out;
+  }
+  function widgetEditor() {
+    const box = el('section', 'wg wg-edit'), on = widgetIds();
+    box.append(el('p', 'set-hint', 'Choose what shows and in which order. The small square ones stand two in a row.'));
+    const set = (list, key) => { state.settings.widgets = list; save(); paintWidgets(); const n = key && $(`#widgets [data-we="${key}"]`); if (n) n.focus(); };
+    for (const [id, name] of [...on.map((x) => WIDGETS.find((w) => w[0] === x)), ...WIDGETS.filter((w) => !on.includes(w[0]))]) {
+      const i = on.indexOf(id), r = el('div', 'wg-row'), move = (d) => { const l = [...on]; [l[i], l[i + d]] = [l[i + d], l[i]]; set(l, `${d < 0 ? 'up' : 'dn'}-${id}`); };
+      const sw = switchCtl(i >= 0, (v) => set(v ? [...on, id] : on.filter((x) => x !== id), `sw-${id}`)); sw.querySelector('input').setAttribute('aria-label', `Show ${name}`); sw.querySelector('input').dataset.we = `sw-${id}`;
+      r.append(sw, el('span', 'wg-ev', name));
+      for (const [d, t, w] of [[-1, '↑', 'up'], [1, '↓', 'down']]) { const b = el('button', 'icon-btn', t); b.type = 'button'; b.dataset.we = `${d < 0 ? 'up' : 'dn'}-${id}`; b.setAttribute('aria-label', `Move ${name} ${w}`); b.disabled = i < 0 || !on[i + d]; b.onclick = () => move(d); r.append(b); }
+      box.append(r);
+    }
+    const all = el('button', 'btn ghost', 'Show them all, in the usual order'); all.type = 'button'; all.onclick = () => { delete state.settings.widgets; save(); paintWidgets(); };
+    box.append(all);
+    return box;
+  }
+  function wireFaces() {
+    const b = $('#widgets-edit');
+    if (b) b.onclick = () => { widgetEdit = !widgetEdit; b.textContent = widgetEdit ? 'Done' : 'Edit'; b.setAttribute('aria-pressed', String(widgetEdit)); paintWidgets(); };
+  }
   // ---------- clock ----------
   function tickClock() {
     const n = new Date();
@@ -28374,7 +29151,7 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     window.heliumDiagnostics.libOpen = (id) => openLibrary(id);
     wireLab();
     wireTemplates();
-    wireFeel();
+    wireFeel(); wireFaces();
     wireLooks();
     wireQuickLook();
     if (PANE) paneReady(); // a part of a split view: everything below is the host's to do

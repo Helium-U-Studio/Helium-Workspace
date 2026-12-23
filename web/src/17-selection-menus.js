@@ -69,6 +69,7 @@
     }, true);
     view.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || !boxable()) return;
+      if (grabFrom(e)) return; // plain dragging scrolls where there is something to scroll (77b-grab.js); Shift + drag selects
       if (e.target.closest(`${PICKABLE}, button, input, select, textarea, a, [contenteditable], .bl-head, .num, .lib-reader, .life`)) return;
       const sx = e.clientX, sy = e.clientY, additive = e.shiftKey || e.ctrlKey || e.metaKey;
       const baseEv = new Set(additive ? evSel : []), baseLib = new Set(additive ? libSel : []);

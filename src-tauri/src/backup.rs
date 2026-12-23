@@ -289,8 +289,18 @@ pub fn export_zip(data: &Path, dest: &Path) -> Result<usize, String> {
         if main.exists() {
             add(&mut zip, &main, storage::DATA_FILE.to_string())?;
         }
-        for folder in EXPORT_FOLDERS {
-            let mut stack = vec![data.join(folder)];
+        let mut folders: Vec<(PathBuf, PathBuf)> = EXPORT_FOLDERS
+            .iter()
+            .map(|f| (data.join(f), data.to_path_buf()))
+            .collect();
+        // 3.4: the vault's files are in a folder of the user's, encrypted as they are
+        if let Some(d) = crate::vault::files_folder(data) {
+            if let Some(up) = d.parent().map(Path::to_path_buf) {
+                folders.push((d, up));
+            }
+        }
+        for (folder, root) in folders {
+            let mut stack = vec![folder];
             while let Some(current) = stack.pop() {
                 let Ok(entries) = fs::read_dir(&current) else {
                     continue;
@@ -303,7 +313,7 @@ pub fn export_zip(data: &Path, dest: &Path) -> Result<usize, String> {
                     if kind.is_dir() {
                         stack.push(path);
                     } else if kind.is_file() {
-                        let Ok(rel) = path.strip_prefix(data) else {
+                        let Ok(rel) = path.strip_prefix(&root) else {
                             continue;
                         };
                         let name = rel

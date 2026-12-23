@@ -60,7 +60,10 @@ flowchart LR
 | `online.rs` | the online library: one search per source, replies reduced to one result shape with an access label, downloads checked and saved through `library.rs` | run unless the page asks; send anything but the search words; pass a non-https address on |
 | `player.rs` | the separate YouTube player process: claiming the start request, the local token-checked connection, the player window | let anything but YouTube's embed address load, or listen beyond 127.0.0.1 |
 | `stt.rs` | offline speech-to-text: finds the model, the checked one-time download, whisper.cpp jobs with a stop flag, the CPU check (docs/SPEECH.md) | keep the model loaded between jobs |
-| `vault.rs` | the vault and locked files: Argon2id keys, AES-256-GCM in 1 MiB pieces, the sealed list, auto-lock watcher, private temporary copies (docs/VAULT.md) | let a key or password reach the page |
+| `vault.rs` | the open vault: its key, its list, copies open elsewhere, auto-lock; locked files (docs/VAULT.md) | let a key or password reach the page; take a path from the page |
+| `vaultdir.rs` | 3.4: the `.hwvault` file format and the vault's folder; every write read back before it counts | hold a password or remember anything |
+| `vaultold.rs` | 3.4: reads the vault's storage before 3.4 and moves it over | write that format, or delete it unasked |
+| `system.rs` | 3.4: Wi-Fi, Bluetooth, sound, microphone, brightness, battery, keep awake (decision 055) | poll, ask for administrator rights, or be reachable by an assistant |
 | `reader.rs` | the reader window for "View in Library": http(s) only, links kept inside, downloads into the Library or Downloads | give the pages in it any capability |
 | `watch.rs` | 2.8 Watch tabs: child webviews inside the main window (feature `watch`, Tauri `unstable`), https only, new windows kept in the tab, downloads refused, own profile folder `watch-profile`, the T/Esc/F11 signal host, Windows fullscreen and permission hooks, clearing the profile | give the pages in it any capability, keep handles of its own (Tauri owns the webviews; they are found by label), or run before a tab is opened |
 | `watch_spike.rs` | compile-only spike of the API `watch.rs` uses (feature `watch-spike`) | be called, or be in a release build |
@@ -1170,15 +1173,19 @@ matches; `stt-progress` events carry `{ got, total }`.
 
 ## Vault
 
-Format, diagrams and requirements are in docs/VAULT.md (decision 011). `vault.rs` owns every key:
-`Vault { open: Mutex<Option<Open>>, idle, stop, picked }` sits in `AppState` behind an `Arc`, so
-the watcher thread can hold it. Each `vault_*` command runs on a blocking thread and holds the
-`open` lock for the whole call; nothing else is locked inside it. The watcher thread
-(`vault-watch`) wakes every 30 s, locks an unused vault and emits `vault-locked`; it ends when
-`shutdown` drops its channel at `RunEvent::Exit`, which also wipes the key and clears the
-temporary folder. Lock / Unlock a file take paths only from the Rust-side pick list, never from
-the page. `41-vault.js` is the page; a vault PDF goes to the PDF reader as bytes with `it.vault`,
-which hides highlights and skips the saved place and the search text.
+Format, diagrams and requirements are in docs/VAULT.md (decisions 011 and 053). `Vault` sits in `AppState` behind an `Arc`, so
+the watcher thread can hold it. Each `vault_*` command runs on a blocking thread and holds the `open` lock for the whole call.
+The watcher (`vault-watch`) wakes every 30 s, saves back copies other programs changed, locks an unused vault and emits
+`vault-locked` with the names of copies it could not save; it ends when `shutdown` drops its channel at `RunEvent::Exit`, which
+also wipes the key and clears the temporary folder. The page refers to picked files and to originals by number, never by path.
+
+A double-click in Explorer starts Helium with the path (or reaches the running one through single-instance); on a Mac it comes
+as `RunEvent::Opened`. Both go to `files_opened`, which keeps the paths and emits `vault-arrived`. The page asks for the names
+with `vault_arrivals` and, once the vault is open, for the files with `vault_visit`.
+
+`41-vault.js` is the page, `41b-vault-edit.js` writes text and documents: `vaultUI.view` holds the words while they are shown
+and one timer that saves them, 600 ms after the first unsaved letter and at once when the window loses focus, the file is left
+or the vault is locked by hand. The words are never in `state`, so they cannot reach the data file, a backup or the search.
 
 ## Sequence ID
 
@@ -1366,9 +1373,9 @@ stateDiagram-v2
   Stage --> Normal: Esc / T, when fsBefore was false
   Stage --> Fullscreen: Esc / T, when fsBefore was true
   note right of Fullscreen
-    body.fullscreen
-    the app's title bar hidden
-    the "Leave full screen (F11)" pill shown
+    body.fullscreen: the bar stays, with the leave button in it (3.4)
+    + fs-hide when Settings hides the bar: it slides down (fs-peek) at the
+    top edge, and the leave button is in the corner
   end note
   note right of Stage
     body.stage (+ stage-watch / stage-video / stage-youtube)
@@ -1691,8 +1698,8 @@ stateDiagram-v2
 and the Dock. `dockGrow` keeps one animation frame at most and works from where the icons rest. Nothing runs when the
 Dock is off or motion is reduced.
 
-## Looks and the wall (3.3.2, decision 051)
-`76-looks.js`, with the colours of the day in `web/wall.js` (pure, tested).
+## Looks and the wall (3.3.2 and 3.4, decisions 051 and 054)
+`76-looks.js` and `web/looks.css`, with the colours of the day in `web/wall.js` (pure, tested).
 
 ```mermaid
 flowchart LR
@@ -1706,21 +1713,22 @@ flowchart LR
   paper --> screen
   blur --> screen["screen: wallpaper, then each pane bent, tinted, lit"]
   panes["boxes of .hd-card, .sidebar, .titlebar…"] --> screen
-  touch["ripples (8 at most)"] --> screen
   screen --> gl
 ```
 
 | Look | Background | Behind the wall's canvas | Panes |
 |---|---|---|---|
-| Current | on the Desktop only | only for a living wallpaper | `styles.css`, as in 3.3.1 |
+| Helium (stored as `current`) | on the Desktop only | only for a living wallpaper | `styles.css`, as in 3.3.1 |
 | Glass | whole window | only for a living wallpaper | `backdrop-filter` |
 | Water | whole window | always | drawn by the canvas; the elements hold only the words |
 
-- **Body classes**: `look-g` (Glass or Water), `look-glass`, `look-water`, `look-clear|balanced|frosted`, `wall-on`, and
-  `wall-gl` while the canvas draws the panes. Without `wall-gl`, Water falls back to Glass's CSS.
-- **When it draws**: on a change (`wallLater`), while a ripple lasts, and 12 times a second for a living wallpaper.
+- **Body classes**: `look-g` (Glass or Water), `look-glass`, `look-water`, `look-clear|balanced|frosted`, `wall-on`,
+  `sheet` (every section but the Desktop lies on one pane, `#view`), and `wall-gl` while the canvas draws the panes. Without `wall-gl`, Water falls back to Glass's CSS.
+- **When it draws**: on a change (`wallLater`) and 12 times a second for a living wallpaper.
   `wallMoves()` decides the last: on the Desktop, in front, not covered, motion allowed. Otherwise nothing runs.
-- **Slow computers**: during ripples, frames over 42 ms lower the number of pixels drawn (`wall.scale` 1, 0.7, 0.4).
+- **Under the bar**: a pane inside `#view` is cut off at its edge by the shader, so a card scrolled up does not show through.
+- **looks.css** groups every surface of `styles.css` and shapes each group once per look, from variables (`--c-fill`, `--c-edge`,
+  `--c-r`…). A new surface has to join a group: `test/looks.test.js` fails otherwise.
 - **Lifetimes**: `wall` owns the canvas, its context, one frame, one timer. `wallClose()` loses the context on purpose, so its
   memory goes at once. A lost context (driver reset) falls back to Glass and starts again when it is restored.
 - **Your own picture** is read through `heliumfile:` with CORS, drawn once into a texture at most 2048 wide.
@@ -1730,17 +1738,22 @@ stateDiagram-v2
   [*] --> Off
   Off --> Plain: Glass, still background
   Off --> Drawing: Water, or a living wallpaper
-  Drawing --> Still: nothing touched, nothing moves
-  Still --> Drawing: a ripple, a scroll, a resize
+  Drawing --> Still: nothing moves
+  Still --> Drawing: a scroll, a resize, something redrawn
   Drawing --> Plain: no WebGL, or the context is lost
-  Plain --> Off: Current
-  Still --> Off: Current, or another section
+  Plain --> Off: Helium
+  Still --> Off: Helium
 ```
 
 ## How things move (3.3.2)
 `77-feel.js`. Scroll bars: `.sb-on` on what is scrolled, for 0.9 s, or while the pointer is within 16 px of its edge. The
 bounce is a transform on the scrolled box itself, from the wheel's leftover movement, and is off on macOS, which has its own.
 Dialogs grow from `--from-x/-y`, set by the last press and cleared 0.7 s later.
+
+**Dragging the background (3.4, `77b-grab.js`)**: `grab.now` is the one drag or glide there can be. A press counts only on
+background: `grabHolder` walks up from what was pressed and stops at text, a control or anything with a surface of its own.
+The listeners go when the button does, the glide's frame at the next press, wheel or key. Selecting by dragging needs Shift
+while it is on. The same file slides the highlight in a row of buttons.
 
 ## Cards placed by hand (3.3.2)
 `78-free-cards.js` and `web/cardgrid.js` (pure, tested: nothing ever overlaps, places are whole units inside 12 columns). The
@@ -1789,3 +1802,32 @@ sequenceDiagram
 called by their fixed place in the interface. `tidy_icon` cuts out a small icon that sits in a large empty picture and halves
 it to 128 pixels. `launcher_icons` reads icons again, only for paths on the allowed list. `open_task_manager` starts a fixed
 path; nothing from the page is part of it.
+
+## Switches of the computer, and widgets (3.4, decision 055)
+
+```mermaid
+sequenceDiagram
+  participant W as Control Centre / Widgets / a Desktop card
+  participant J as 82-system.js
+  participant R as system.rs (blocking thread)
+  participant O as Windows / macOS
+  W->>J: shown: sysWatch()
+  loop every 4 s while something shows it
+    J->>R: system_status, system_apps
+    R->>O: read once
+    R-->>J: values, null for what cannot be changed
+    J->>W: drawn again where it stands (not while a slider is held)
+  end
+  W->>J: a switch or slider
+  J->>R: system_set(what, value), at most every 70 ms
+  alt refused
+    R-->>J: why, in words
+    J->>W: a message; the switch goes back at the next reading
+  end
+```
+
+- `Kept` (in `AppState`) is all that lasts: the keep-awake thread, and which radios airplane mode turned off. Dropping it with
+  the app ends keep awake. Radios stay as they are.
+- `83-widget-faces.js` holds the list of widgets (`WIDGETS`) and which show (`widgetIds`). A clock's hands are CSS animations
+  with a negative delay, so a clock has no timer.
+- `web/quotes.js` (pure, tested) picks the line of the day. Each has a source, or none, which shows as "attributed".

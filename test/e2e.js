@@ -541,11 +541,11 @@
     await wait(150);
     return seen.length ? seen.join(', ') : 'none';
   };
-  await safe('notes: plain drag draws a selection box; right-click menu deletes the selection', async () => {
+  await safe('notes: Shift + drag draws a selection box; right-click menu deletes the selection', async () => {
     q('[data-mode=notes]').click(); await wait(200);
     q('#notes-fit').click(); await wait(100);
     const wall = q('.notes-wall'), r = wall.getBoundingClientRect();
-    ptr(wall, 'pointerdown', r.left + 2, r.top + 2); ptr(wall, 'pointermove', r.right - 2, r.bottom - 2); ptr(wall, 'pointerup', r.right - 2, r.bottom - 2);
+    ptr(wall, 'pointerdown', r.left + 2, r.top + 2, { shiftKey: true }); ptr(wall, 'pointermove', r.right - 2, r.bottom - 2, { shiftKey: true }); ptr(wall, 'pointerup', r.right - 2, r.bottom - 2, { shiftKey: true });
     await wait(100);
     const total = document.querySelectorAll('.note').length, sel = document.querySelectorAll('.note.selected').length;
     const n = q('.note.selected'), nr = n.getBoundingClientRect();
@@ -555,7 +555,7 @@
     const left = (await inv('load_data')).notes.length;
     key('z'); await wait(600);
     const back = (await inv('load_data')).notes.length;
-    await check('notes: plain drag draws a selection box; right-click menu deletes the selection', sel === total && total > 1 && labels.some((l) => l.startsWith(`Copy ${total} items`)) && left === 0 && back === total, `selected ${sel}/${total}; menu: ${labels.join(' | ')}; after delete ${left}, after Ctrl+Z ${back}`);
+    await check('notes: Shift + drag draws a selection box; right-click menu deletes the selection', sel === total && total > 1 && labels.some((l) => l.startsWith(`Copy ${total} items`)) && left === 0 && back === total, `selected ${sel}/${total}; menu: ${labels.join(' | ')}; after delete ${left}, after Ctrl+Z ${back}`);
   });
 
   await safe('boards: drag a box over cards, Ctrl + D copies them, Del deletes them', async () => {
@@ -2400,7 +2400,7 @@
     palKey('Escape');
     q('#btn-widgets').click(); await wait(300);
     const card = [...document.querySelectorAll('#widgets-body .wg')].find((c) => c.querySelector('h3') && c.querySelector('h3').textContent === 'Web search');
-    const cardOk = !!card && !!card.querySelector('.web-input') && card.querySelector('.web-scope').options.length >= 2 && card === document.querySelector('#widgets-body .wg');
+    const cardOk = !!card && !!card.querySelector('.web-input') && card.querySelector('.web-scope').options.length >= 2;
     q('#widgets-close').click(); await wait(150);
     q('[data-mode=settings]').click(); await wait(200);
     const row = (label) => [...document.querySelectorAll('.set-row')].find((r) => r.querySelector('.set-label').textContent.startsWith(label));
@@ -2416,7 +2416,7 @@
     try { await inv('open_terminal', { admin: false }); refusal = 'opened'; } catch (e) { refusal = String(e); }
     q('[data-mode=calendar]').click(); await wait(100);
     await check('web search: shown by default, ? for web only, Ctrl+Shift+K, the Widgets card, and it can be switched off; terminal buttons', before === 1 && scholar && webOnly && shiftK && cardOk && scopesRow && offNow && sections.includes('Online (needs internet)') && terminal && /only set up for Windows and macOS/.test(refusal),
-      `Google row by default ${before}, Scholar too ${scholar}; "?" gives only web rows ${webOnly}; Ctrl+Shift+K opens it ${shiftK}; Web search card first in Widgets ${cardOk}; choice of searches ${scopesRow}; switched off hides them ${offNow}; terminal rows ${terminal}; ${refusal}`);
+      `Google row by default ${before}, Scholar too ${scholar}; "?" gives only web rows ${webOnly}; Ctrl+Shift+K opens it ${shiftK}; Web search card in Widgets ${cardOk}; choice of searches ${scopesRow}; switched off hides them ${offNow}; terminal rows ${terminal}; ${refusal}`);
   });
 
   await safe('undo history stays inside its limits', async () => {
@@ -3263,52 +3263,120 @@
     key: (k, more = {}) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more })),
     menu: (label) => [...document.querySelectorAll('#ctx-menu .ctx-item')].find((b) => b.firstChild.textContent === label),
   };
-  await safe('Looks (3.3.2): Glass and Water from Settings; Water bends the background at a card’s edge and ripples where it is pressed, then stands still; pages stay solid; high contrast and Current put everything back', async () => {
-    const D = window.heliumDiagnostics, W = () => D.wall();
-    await at332.look('glass');
-    const kept = await at332.until(async () => (await inv('load_data')).settings.prefs.look === 'glass');
-    const glassOn = document.body.classList.contains('look-glass') && W().on && !W().gl;
-    const solid = !/rgba\(.*, 0\)|transparent/.test(getComputedStyle(q('#view')).backgroundColor); // Settings is read: solid
-    q('#mode [data-mode=desktop]').click(); await wait(400);
-    const blur = getComputedStyle(q('.hd-card')), glass = /blur/.test(blur.backdropFilter || blur.webkitBackdropFilter || '') && getComputedStyle(q('#view')).backgroundColor === 'rgba(0, 0, 0, 0)';
-    say('SHOT-332-1'); await wait(500);
-    await at332.look('water');
+  await safe('Looks (3.4): Helium, Glass and Water differ down to their controls in every section; Water bends the background and stands still; nothing shows under the top bar; high contrast and Helium put everything back', async () => {
+    const D = window.heliumDiagnostics, W = () => D.wall(), css = (sel, p, pseudo) => getComputedStyle(q(sel), pseudo).getPropertyValue(p);
+    const named = (await at332.look('current'), q('.look-opt[data-look=current]').textContent === 'Helium');
+    const seen = {};
+    for (const id of ['current', 'glass', 'water']) {
+      await at332.look(id);
+      const of = { switch: css('.switch span', 'width', '::after') + css('.switch span', 'border-radius', '::after'), select: css('.set-row select', 'border-radius'), sheet: css('#view', 'border-top-left-radius') };
+      q('#mode [data-mode=calendar]').click(); await wait(250);
+      { q('#btn-new').click(); await wait(300); of.form = css('#form .field', 'display') + css('#f-title', 'font-size') + css('#f-category', 'border-radius'); q('#f-close').click(); await wait(300); }
+      seen[id] = of;
+    }
+    const keys = Object.keys(seen.glass), differ = keys.length === 4 && keys.every((k) => new Set(Object.values(seen).map((x) => x[k])).size === 3);
+    const kept = await at332.until(async () => (await inv('load_data')).settings.prefs.look === 'water');
     q('#mode [data-mode=desktop]').click(); await wait(700);
     const drawn = await at332.until(() => W().gl && W().panes >= 8 && !W().waiting);
     say('SHOT-332-2'); await wait(500);
     const c = q('.hd-card').getBoundingClientRect(), y = Math.round(c.top + c.height / 2);
     const px = (x, yy = y) => D.wallPixel(Math.round(x), Math.round(yy)) || [0, 0, 0];
-    const far = (a, b) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0);
+    const far = (a2, b2) => a2.reduce((n, v, i) => n + Math.abs(v - b2[i]), 0);
     const rim = far(px(c.left + 1), px(c.left + 60)) > 12; // the lit edge
-    await at332.until(() => !W().waiting && !W().ripples, 4000);
-    const n0 = W().draws; await wait(700);
-    const still = W().draws === n0; // nothing is drawn while nothing is touched
-    const calmPx = [20, 40, 60, 80].map((d) => px(c.left + 200 + d, y));
-    const body = q('.hd-card');
-    at332.ptr('pointerdown', body, c.left + 200, y); await wait(120);
-    const ripple = W().ripples >= 1 && W().draws > n0;
-    // the wave passes four points; watched for as long as it lasts, since a busy computer draws few frames
-    const moved = await at332.until(() => [20, 40, 60, 80].some((d, i) => far(px(c.left + 200 + d, y), calmPx[i]) > 3), 1500);
-    at332.ptr('pointerup', body, c.left + 200, y);
-    const settles = await at332.until(() => !W().ripples && !W().waiting, 6000);
-    // the rest of the app
+    await at332.until(() => !W().waiting, 4000);
+    const n0 = W().draws, card = q('.hd-card');
+    // no ripples since 3.4: pressing and moving over a pane draws nothing
+    at332.ptr('pointermove', card, c.left + 100, y); at332.ptr('pointerdown', card, c.left + 200, y); await wait(100); at332.ptr('pointermove', card, c.left + 260, y); at332.ptr('pointerup', card, c.left + 260, y); await wait(700);
+    const still = W().draws === n0 && !q('.w-ring');
+    // scrolled, a card's edge must not show through the bar at the top
+    const wrap = q('.dt-wrap'), bar = q('.titlebar').getBoundingClientRect(), by = bar.bottom - 3;
+    const xs = [c.left + 40, c.left + c.width / 2, c.right - 40], before = xs.map((x) => px(x, by));
+    let through = 0;
+    for (const top of [60, 120, 180, 240, 300, 360]) { wrap.scrollTop = top; await wait(60); xs.forEach((x, i) => { through = Math.max(through, far(px(x, by), before[i])); }); }
+    wrap.scrollTop = 0; await wait(100);
+    const cut = through <= 6;
     q('#mode [data-mode=calendar]').click(); await wait(400);
-    const calSolid = !/, 0\)$|transparent/.test(getComputedStyle(q('#view')).backgroundColor) && W().gl && W().panes === 2;
-    // less motion: no ripples at all
-    await at332.choose('Motion', 'reduce'); q('#mode [data-mode=desktop]').click(); await wait(300);
-    at332.ptr('pointerdown', q('.hd-card'), c.left + 200, y); await wait(150);
-    const calm = W().ripples === 0;
-    at332.ptr('pointerup', q('.hd-card'), c.left + 200, y);
-    await at332.choose('Motion', 'system');
+    const sheet = document.body.classList.contains('sheet') && W().gl && W().panes === 2;
     await at332.choose('Contrast', 'high');
-    const hc = !document.body.classList.contains('look-g') && !W().on && !q('#wall');
+    const hc = !document.body.classList.contains('look-g') && !W().on && !q('#wall') && !document.body.classList.contains('sheet');
     await at332.choose('Contrast', 'normal');
     await at332.look('current');
     q('#mode [data-mode=desktop]').click(); await wait(300);
-    const back = !W().on && !W().gl && !q('#wall') && !document.body.className.includes('look-');
-    await check('Looks (3.3.2): Glass and Water from Settings; Water bends the background at a card’s edge and ripples where it is pressed, then stands still; pages stay solid; high contrast and Current put everything back',
-      kept && glassOn && solid && glass && drawn && rim && still && ripple && moved && settles && calSolid && calm && hc && back,
-      `kept ${kept}; Glass on ${glassOn}, cards blurred ${glass}, Settings solid ${solid}; Water drawn ${drawn} ${JSON.stringify(W())}; rim ${rim}; still ${still}; ripple ${ripple}, changes the picture ${moved}, ends ${settles}; Calendar solid ${calSolid}; less motion ${calm}; high contrast ${hc}; back ${back}`);
+    const back = !W().on && !W().gl && !q('#wall') && !/look-|sheet/.test(document.body.className);
+    await check('Looks (3.4): Helium, Glass and Water differ down to their controls in every section; Water bends the background and stands still; nothing shows under the top bar; high contrast and Helium put everything back',
+      named && differ && kept && drawn && rim && still && cut && sheet && hc && back,
+      `named ${named}; differ ${differ} ${JSON.stringify(seen)}; kept ${kept}; drawn ${drawn} ${JSON.stringify(W())}; rim ${rim}; still ${still}; under the bar ${through} ${cut}; sheet ${sheet}; high contrast ${hc}; back ${back}`);
+  });
+
+  await safe('Dragging the background scrolls (3.4): with a glide, not from words, controls or cards; a click still clicks; Shift selects; the setting turns it off', async () => {
+    const G = () => window.heliumDiagnostics.grab();
+    q('#mode [data-mode=settings]').click(); await wait(300);
+    const set = q('.settings'), r = set.getBoundingClientRect(), x = r.left + 12, y = r.top + r.height * 0.7;
+    set.scrollTop = 0;
+    const pull = async (n, px0, py0, dy, wait0 = 16, more = {}) => { at332.ptr('pointerdown', n, px0, py0, more); for (let i = 1; i <= 8; i++) { at332.ptr('pointermove', n, px0, py0 + dy * i / 8, more); await wait(wait0); } };
+    await pull(set, x, y, -240);
+    const follows = set.scrollTop > 180, holding = G().moving && document.body.classList.contains('grabbing');
+    at332.ptr('pointerup', set, x, y - 240);
+    const at0 = set.scrollTop; await wait(500);
+    const glides = set.scrollTop > at0 + 10;
+    const stops = await at332.until(() => !G().on, 6000);
+    set.scrollTop = 0;
+    const lab = q('.set-label div'), lr = lab.getBoundingClientRect(); await pull(lab, lr.left + 8, lr.top + 6, -160); at332.ptr('pointerup', lab, lr.left + 8, lr.top - 150);
+    const words = set.scrollTop === 0;
+    const inp = q('.set-row select'), ir = inp.getBoundingClientRect(); await pull(inp, ir.left + 8, ir.top + 6, -160); at332.ptr('pointerup', inp, ir.left + 8, ir.top - 150);
+    const controls = set.scrollTop === 0;
+    // up past the beginning: it gives a little and comes back
+    await pull(set, x, r.top + 60, 200); const gives = /translateY/.test(set.style.transform); at332.ptr('pointerup', set, x, r.top + 260); await wait(600); const rests = !set.style.transform;
+    // still, then let go: no glide
+    await pull(set, x, y, -120); await wait(200); at332.ptr('pointerup', set, x, y - 120); const s1 = set.scrollTop; await wait(300); const steady = Math.abs(set.scrollTop - s1) < 2;
+    set.scrollTop = 0;
+    const row = [...document.querySelectorAll('.set-row')].find((n) => n.querySelector('.set-label').firstChild.textContent === 'Drag the background to scroll'); row.querySelector('input').click(); await wait(200);
+    const s2 = q('.settings'); s2.scrollTop = 0; await pull(s2, x, y, -160); at332.ptr('pointerup', s2, x, y - 160); const off = s2.scrollTop === 0;
+    [...document.querySelectorAll('.set-row')].find((n) => n.querySelector('.set-label').firstChild.textContent === 'Drag the background to scroll').querySelector('input').click(); await wait(200);
+    q('#mode [data-mode=calendar]').click(); await wait(150);
+    await check('Dragging the background scrolls (3.4): with a glide, not from words, controls or cards; a click still clicks; Shift selects; the setting turns it off',
+      follows && holding && glides && stops && words && controls && gives && rests && steady && off,
+      `follows ${follows}, holding ${holding}, glides ${glides} (${at0} to ${set.scrollTop}), stops ${stops}; words ${words}, controls ${controls}; gives at the end ${gives}, rests ${rests}; held still ${steady}; off ${off}`);
+  });
+
+  await safe('The computer’s switches (3.4): Wi-Fi, sound, the mixer, airplane mode in the Control Centre and in Widgets; asked only while shown', async () => {
+    const S = () => window.heliumDiagnostics.system(), st = () => inv('system_status');
+    q('#btn-cc').click(); await at332.until(() => q('#cc-pop [data-cc=wifi]'));
+    const tile = q('#cc-pop [data-cc=wifi]').classList.contains('on') && /Test network/.test(q('#cc-pop [data-cc=wifi]').textContent) && S().timer;
+    q('#cc-pop [data-cc=wifi]').click(); const wifi = await at332.until(async () => (await st()).wifi.on === false && !q('#cc-pop [data-cc=wifi]').classList.contains('on'));
+    const slide = (key, v) => { const n = q(`[data-sk="${key}"]`); at332.ptr('pointerdown', n, 5, 5); n.value = v; n.dispatchEvent(new Event('input')); at332.ptr('pointerup', n, 5, 5); n.dispatchEvent(new Event('change')); };
+    slide('sound', 23); const vol = await at332.until(async () => (await st()).sound.volume === 23);
+    slide('brightness', 55); const bright = await at332.until(async () => (await st()).brightness === 55);
+    q('#cc-pop [data-cc=mixer]').click(); await at332.until(() => q('[data-sk="app-game"]'));
+    slide('app-player', 31); const app = await at332.until(async () => (await inv('system_apps')).find((a) => a.id === 'player').volume === 31);
+    await at332.until(() => !S().held); q('[data-sk="app-game-press"]').click(); const unmute = await at332.until(async () => (await inv('system_apps')).find((a) => a.id === 'game').mute === false);
+    const refused = await inv('system_set', { what: 'shutdown', value: true }).then(() => false, () => true);
+    at332.key('Escape'); q('#cc-pop').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(400);
+    // Widgets: the clocks and squares, the same switches, choosing which ones show
+    q('#btn-widgets').click(); await at332.until(() => q('#widgets [data-wg=clock] .face'));
+    const sizes = ['clock', 'day', 'month', 'next', 'rings'].map((id) => { const n = q(`#widgets [data-wg=${id}]`); if (!n) return `${id} missing`; const b = n.getBoundingClientRect(); return `${id} ${Math.round(b.width)}x${Math.round(b.height)}`; });
+    const squares = sizes.every((s) => { const m = / (\d+)x(\d+)$/.exec(s); return m && Math.abs(m[1] - m[2]) < 12 && m[1] > 120; });
+    const f0 = q('#widgets .face').getAttribute('class'); q('#widgets [data-wg=clock]').click(); await wait(150); const face = q('#widgets .face').getAttribute('class') !== f0;
+    const now = new Date(), minute = (parseFloat(q('#widgets .f-m').style.animationDelay) * -1) / 60, right = Math.abs(minute - now.getMinutes() - now.getSeconds() / 60) < 1.2;
+    const inWidgets = !!q('#widgets [data-sk=airplane]'); q('#widgets [data-sk=airplane]').click(); const plane = await at332.until(async () => (await st()).airplane === true); await at332.until(() => q('#widgets [data-sk=airplane].on')); q('#widgets [data-sk=airplane]').click(); await at332.until(async () => (await st()).airplane === false);
+    q('#widgets-edit').click(); await wait(150); q('#widgets [data-we="sw-news"]').click(); await wait(150); q('#widgets [data-we="dn-clock"]').click(); await wait(150); q('#widgets-edit').click(); await wait(200);
+    const chosen = !q('#widgets [data-wg=news]') && q('#widgets-body').firstElementChild.dataset.wg === 'day' && await at332.until(async () => (await inv('load_data')).settings.prefs.widgets[1] === 'clock');
+    q('#widgets-close').click(); q('#mode [data-mode=calendar]').click();
+    const quiet = await at332.until(() => !S().timer, 9000);
+    await check('The computer’s switches (3.4): Wi-Fi, sound, the mixer, airplane mode in the Control Centre and in Widgets; asked only while shown',
+      tile && wifi && vol && bright && app && unmute && refused && squares && face && right && inWidgets && plane && chosen && quiet,
+      `tile ${tile}, Wi-Fi ${wifi}, volume ${vol}, brightness ${bright}, one program ${app}, unmuted ${unmute}, refused ${refused}; squares ${squares} ${sizes.join(', ')}, another face ${face}, right time ${right} (${minute}); in Widgets ${inWidgets}, airplane ${plane}; chosen ${chosen}; quiet ${quiet}`);
+  });
+
+  await safe('The greeting (3.4): a name from Settings, nothing after it when empty, and a line from history that a click changes', async () => {
+    const row = () => [...document.querySelectorAll('.set-row')].find((n) => n.querySelector('.set-label').firstChild.textContent === 'Your name').querySelector('input');
+    q('#mode [data-mode=settings]').click(); await wait(250); row().value = 'Ada'; row().dispatchEvent(new Event('change')); q('#mode [data-mode=desktop]').click(); await wait(400);
+    const hello = /^Good (night|morning|afternoon|evening), Ada$/.test(q('.hd-greet').textContent), a = q('.hd-quote').textContent;
+    q('.hd-quote').click(); await wait(150); const other = q('.hd-quote').textContent !== a && !!q('.hd-quote q').textContent && /, /.test(q('.hd-quote-who').textContent);
+    q('#mode [data-mode=settings]').click(); await wait(250); row().value = ''; row().dispatchEvent(new Event('change')); q('#mode [data-mode=desktop]').click(); await wait(400);
+    const none = /^Good (night|morning|afternoon|evening)$/.test(q('.hd-greet').textContent);
+    q('#mode [data-mode=calendar]').click();
+    await check('The greeting (3.4): a name from Settings, nothing after it when empty, and a line from history that a click changes', hello && other && none, `hello ${hello}, another ${other}, no name ${none}`);
   });
 
   await safe('Living wallpapers (3.3.2): picked from Background, they move on the Desktop only while Helium is in front, stand still with less motion, and go without a trace', async () => {
@@ -3699,18 +3767,20 @@
     q('#vault-add').click();
     await until(() => V().st && V().st.files === 3, 120);
     const added = V().st.files;
-    // nothing readable in the vault folder: not the text, not the names
-    const vdir = (await inv('library_folder')).replace(/library[\\/]?$/, 'vault');
+    const asked = document.querySelectorAll('.vault-orig').length === 3;
+    q('#vault-orig-keep').click(); await wait(150);
+    // nothing readable in the vault folder: not the words, and no name inside a file
+    const vdir = '/tmp/e2e-vault/Helium Vault';
     const files = await inv('test_dir_files', { path: vdir });
     const leaks = [];
     for (const [n] of files) for (const needle of ['ampicillin', 'notes.txt', 'dot.png', 'Ribosome']) if (await inv('test_file_has', { path: `${vdir}/${n}`, needle })) leaks.push(`${n} has ${needle}`);
-    const sealedCount = files.filter(([n]) => n.endsWith('.hwv')).length;
+    const sealedCount = files.filter(([n]) => n.endsWith('.hwvault')).length;
     const row = (n) => [...document.querySelectorAll('.vault-row')].find((r) => r.querySelector('.vault-name').textContent === n);
     // text, PDF and picture shown from memory
     row('notes.txt').querySelector('.vault-name').click();
-    await until(() => q('.vault-text'));
-    const textShown = /ampicillin/.test((q('.vault-text') || {}).textContent || '');
-    q('#vault-back').click(); await wait(150);
+    await until(() => q('#vault-edit'));
+    const textShown = /ampicillin/.test((q('#vault-edit') || {}).value || '');
+    q('#vault-back').click(); await wait(400);
     row('Two pages.pdf').querySelector('.vault-name').click();
     await until(() => window.heliumDiagnostics.pdf() && window.heliumDiagnostics.pdf().drawn >= 1, 80);
     const P = window.heliumDiagnostics.pdf();
@@ -3772,7 +3842,7 @@
     menuItems().find((b) => b.textContent.startsWith('Delete from the vault')).click();
     await wait(150); q('#confirm-yes').click();
     await until(() => V().st.files === 3, 80);
-    const deleted = V().st.files === 3 && (await inv('test_dir_files', { path: vdir })).filter(([n]) => n.endsWith('.hwv')).length === 3;
+    const deleted = V().st.files === 3 && (await inv('test_dir_files', { path: vdir })).filter(([n]) => n.endsWith('.hwvault')).length === 3;
     // auto-lock (scripted runs count it in seconds)
     await window.calendarAPI.vaultSetIdle(1);
     await until(() => V().st && V().st.open === false, 40);
@@ -3780,9 +3850,71 @@
     await window.calendarAPI.vaultSetIdle(10);
     q('#mode [data-mode=calendar]').click(); await wait(150);
     await check('Vault: make, recovery key, add, nothing readable on disk, view from memory, lock, wrong password, move from Library, Lock / Unlock a file, delete, auto-lock',
-      short && differ && codeOk && gated && added === 3 && sealedCount === 3 && !leaks.length && textShown && pdfShown && pdfGone && imgShown && viewGone && dataClean && locked && wrong && reopened && !!moveItem && moved
+      short && differ && codeOk && gated && added === 3 && asked && sealedCount === 3 && !leaks.length && textShown && pdfShown && pdfGone && imgShown && viewGone && dataClean && locked && wrong && reopened && !!moveItem && moved
         && /notes\.txt\.hwlock/.test(lockedName) && lockCardClean && hw === false && nextOne && fileWrong && /notes \(2\)\.txt/.test(unlockedName) && back === true && deleted && autoLocked,
       `short ${short}, differ ${differ}, code "${code}" ${codeOk}, gated ${gated}; added ${added}, sealed ${sealedCount}, leaks ${JSON.stringify(leaks)}; text ${textShown}, pdf ${pdfShown} gone ${pdfGone}, picture ${imgShown}, view gone ${viewGone}, data clean ${dataClean}; locked ${locked}, wrong ${wrong}, reopened ${reopened}; move item ${!!moveItem}, moved ${moved}; lock a file "${lockedName}" plaintext ${hw}, next ${nextOne}, wrong ${fileWrong}, unlock "${unlockedName}" back ${back}; deleted ${deleted}; auto-lock ${autoLocked}; err "${err()}"`);
+  });
+
+  await safe('Vault (3.4): write a text file and a document inside it, saved encrypted by itself; a file double-clicked in its folder; originals deleted only when asked; names hidden; the folder moved', async () => {
+    const U = at332.until;
+    const files = (d) => inv('test_dir_files', { path: d }).then((l) => l.map(([n]) => n).filter((n) => n.endsWith('.hwvault')).sort());
+    const at = '/tmp/e2e-vault/Helium Vault', row = (n) => [...document.querySelectorAll('.vault-row')].find((x) => x.querySelector('.vault-name').textContent === n);
+    const name = async (n) => { q('#name-input').value = n; q('#name-form').requestSubmit(); };
+    const type = (sel, v) => { const i = q(sel); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
+    q('#mode [data-mode=library]').click(); await wait(200); q('#lib-tabs [data-lib-tab=vault]').click(); await U(() => q('#vault-unlock') || q('#vault-add') || q('#vault-create'));
+    if (q('#vault-create')) { type('#vault-pw1', 'correct horse battery'); type('#vault-pw2', 'correct horse battery'); q('#vault-create').click(); await U(() => q('#vault-recovery'), 20000); q('#vault-wrote').click(); q('#vault-continue').click(); await wait(200); }
+    if (q('#vault-unlock')) { type('#vault-pw', 'correct horse battery'); q('#vault-unlock').click(); }
+    await U(() => q('#vault-newtext'), 20000);
+    // text
+    q('#vault-newtext').click(); await wait(150); await name('Diary');
+    await U(() => q('#vault-edit'));
+    type('#vault-edit', 'SEEDsecretwords one'); await wait(100); type('#vault-edit', 'SEEDsecretwords one two');
+    const saved = await U(() => /Saved, encrypted/.test(q('#vault-said').textContent), 6000);
+    const sealed = (await inv('test_file_has', { path: `${at}/Diary.txt.hwvault`, needle: 'SEEDsecret' })) === false;
+    const clean = !/SEEDsecret/.test(JSON.stringify(await inv('load_data')));
+    q('#vault-back').click(); await U(() => row('Diary.txt'));
+    row('Diary.txt').querySelector('.vault-name').click(); await U(() => q('#vault-edit'));
+    const kept = q('#vault-edit').value === 'SEEDsecretwords one two';
+    q('#vault-back').click(); await U(() => q('#vault-newdoc'));
+    // a document, with what a web page could do cleaned out
+    q('#vault-newdoc').click(); await wait(150); await name('Plan');
+    await U(() => q('#vault-doc'));
+    q('#vault-doc').innerHTML = '<h2>Head</h2><p>SEEDdoc <b>bold</b></p><img src="x" onerror="window.__bad=1">'; q('#vault-doc').dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(200); await U(() => /Saved, encrypted/.test(q('#vault-said').textContent), 6000);
+    q('#vault-back').click(); await U(() => row('Plan.hdoc')); row('Plan.hdoc').querySelector('.vault-name').click(); await U(() => q('#vault-doc'));
+    const doc = /Head/.test(q('#vault-doc h2').textContent) && !!q('#vault-doc b') && !q('#vault-doc img');
+    // locked with something just typed: it is kept
+    q('#vault-doc').append('LAST'); q('#vault-doc').dispatchEvent(new Event('input', { bubbles: true }));
+    q('#vault-lock').click(); await U(() => q('#vault-unlock'));
+    // double-clicked in the folder: the password is asked, then it opens
+    await inv('test_open_file', { path: `${at}/Plan.hdoc.hwvault` });
+    const wants = await U(() => /open “Plan\.hdoc”/.test((q('.vault-h') || {}).textContent || ''));
+    type('#vault-pw', 'correct horse battery'); q('#vault-unlock').click();
+    const opened = await U(() => q('#vault-doc') && /LAST/.test(q('#vault-doc').textContent), 20000);
+    q('#vault-back').click(); await U(() => q('#vault-add'));
+    await inv('test_open_file', { path: `${at}/Diary.txt.hwvault` });
+    const again = await U(() => q('#vault-edit') && /SEEDsecret/.test(q('#vault-edit').value));
+    q('#vault-back').click(); await U(() => q('#vault-add'));
+    // originals: only the ticked ones go
+    q('#vault-add').click(); await U(() => document.querySelectorAll('.vault-orig').length === 3, 20000);
+    document.querySelectorAll('.vault-orig input').forEach((t, i) => { t.checked = i === 2; });
+    const there = await inv('test_file_has', { path: '/tmp/vaultpick/dot.png', needle: 'PNG' });
+    q('#vault-orig-delete').click(); await wait(600);
+    const gone = there === true && (await inv('test_file_has', { path: '/tmp/vaultpick/dot.png', needle: 'PNG' })) === null && (await inv('test_file_has', { path: '/tmp/vaultpick/notes.txt', needle: 'ampicillin' })) === true;
+    // names
+    const shown = (await files(at)).includes('Diary.txt.hwvault');
+    const coded = async () => { const l = await files(at); return l.length > 0 && l.every((n) => /^[0-9a-f]{32}( \(\d+\))?\.hwvault$/.test(n)); };
+    q('#vault-names').click(); const hidden = await U(coded, 8000) && !!await U(() => row('Diary.txt')), names = (await files(at)).join(' | ');
+    await U(() => !q('.vault-busy') && q('#vault-names'));
+    q('#vault-names').click(); await U(async () => (await files(at)).includes('Diary.txt.hwvault'), 8000);
+    // moved to another folder
+    const n = (await files(at)).length;
+    q('#vault-move').click(); const moved = await U(async () => (await files('/tmp/e2e-vault2/Helium Vault').catch(() => [])).length === n, 10000);
+    await U(() => row('Diary.txt')); row('Diary.txt').querySelector('.vault-name').click(); const works = await U(() => q('#vault-edit') && /SEEDsecret/.test(q('#vault-edit').value));
+    q('#vault-back').click(); await wait(300); q('#vault-lock').click(); await wait(300); q('#mode [data-mode=calendar]').click();
+    await check('Vault (3.4): write a text file and a document inside it, saved encrypted by itself; a file double-clicked in its folder; originals deleted only when asked; names hidden; the folder moved',
+      saved && sealed && clean && kept && doc && !window.__bad && wants && opened && again && gone && shown && hidden && moved && works,
+      `saved ${saved}, sealed ${sealed}, not in the data file ${clean}, kept ${kept}; document ${doc}, cleaned ${!window.__bad}; asks ${wants}, opens ${opened}, while open ${again}; originals ${gone}; names shown ${shown}, hidden ${hidden} (${names}); moved ${moved}, works ${works}`);
   });
 
   await safe('Speech to text: get the model (checked), words from a sound file, Transcribe a voice note, Dictate buttons free themselves, own model, remove', async () => {
@@ -4500,7 +4632,7 @@
     const heads = () => window.heliumDiagnostics.deskLook().side;
     const noGoTo = !heads().includes('Go to') && heads()[0] === 'Pinned' && heads()[1] === 'Coming up';
     q('#hd-customise').click(); await wait(200);
-    const panel = !!q('.dcu') && document.querySelectorAll('.dcu-card').length === 11;
+    const panel = !!q('.dcu') && document.querySelectorAll('.dcu-card').length === 14;
     const order0 = window.heliumDiagnostics.dashboard().cards.slice(0, 2).join(',');
     q('.dcu [data-dcu=down-today]').click(); await wait(150); // Today moves below Tasks
     const order1 = window.heliumDiagnostics.dashboard().cards.slice(0, 2).join(',');
@@ -6826,7 +6958,9 @@
     F11(); await wait(700);
     const win = await fs();
     const marked = document.body.classList.contains('fullscreen');
-    const barGone = q('.titlebar') ? getComputedStyle(q('.titlebar')).display === 'none' : false;
+    // since 3.4 the bar stays, at the top, with the button in it; hidden by choice it comes at the edge
+    const bar = () => q('.titlebar').getBoundingClientRect();
+    const barStays = getComputedStyle(q('.titlebar')).display !== 'none' && bar().top === 0 && q('#view').getBoundingClientRect().top >= bar().bottom && !!q('.titlebar .fs-pill');
     const pill = q('.fs-pill');
     // the title bar carries the only close button, so full screen must always show a way back
     const wayBack = !!pill && /F11/.test(pill.textContent) && getComputedStyle(pill).display !== 'none';
@@ -6843,9 +6977,14 @@
     const onePill = document.querySelectorAll('.fs-pill').length === 1 && q('.fs-pill').isConnected;
     F11(); await wait(700);
     const noPill = document.querySelectorAll('.fs-pill').length === 0 && !(await fs());
+    await at332.choose('Bar in full screen', 'hide'); F11(); await wait(800);
+    const away = bar().bottom <= 0 && q('#view').getBoundingClientRect().top < 12 && !!q('body > .fs-pill');
+    document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 300, clientY: 1 })); await wait(400); const peeks = bar().top === 0;
+    document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 300, clientY: 400 })); await wait(400); const hides = away && peeks && bar().bottom <= 0;
+    F11(); await wait(700); await at332.choose('Bar in full screen', 'keep');
     await check('F11 is full screen and says so, in the app and from inside a site (3.0.1 test 5)',
-      startOff && win && marked && barGone && wayBack && left && barBack && onePill && noPill && ![...counts].some((n) => n > 1),
-      `started off ${startOff}; F11 -> window ${win}, body marked ${marked}, title bar hidden ${barGone}, way back “${pill ? pill.textContent : 'none'}” ${wayBack}; the pill left it ${left}, title bar back ${barBack}; over 30 toggles the pill count was only ever ${[...counts].sort().join('/')}, one while on ${onePill}, gone while off ${noPill}`);
+      startOff && win && marked && barStays && hides && wayBack && left && barBack && onePill && noPill && ![...counts].some((n) => n > 1),
+      `started off ${startOff}; F11 -> window ${win}, body marked ${marked}, the bar stays ${barStays}, hides and comes back when asked ${hides}, way back “${pill ? pill.textContent : 'none'}” ${wayBack}; the pill left it ${left}, title bar back ${barBack}; over 30 toggles the pill count was only ever ${[...counts].sort().join('/')}, one while on ${onePill}, gone while off ${noPill}`);
   });
 
   await safe('Stage is borderless on Watch, Lab and Library, and gives back the full screen it found (3.0.1 test 5)', async () => {

@@ -1,4 +1,6 @@
   // ---------- Library › Vault: files encrypted on this computer (vault.rs, docs/VAULT.md) ----------
+  // The files lie in a folder the user chose, one `.hwvault` file each (3.4). Writing inside the
+  // vault, the folder's settings and files opened from Explorer are in 41b-vault-edit.js.
   // The page never holds a key or keeps a password: password boxes are emptied as soon as their
   // value is sent. Decrypted bytes live only while a file is shown, and go when it is closed, when
   // the tab or mode changes, and when the vault locks (by hand, by the idle timer, or on exit).
@@ -6,10 +8,10 @@
   const VAULT_IDLE_CHOICES = [[1, '1 minute'], [5, '5 minutes'], [10, '10 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours'], [0, 'Never']];
   const VAULT_IDLE_DEFAULT = 10;
   const VAULT_TEXT_MAX = 4 << 20; // text shown, in bytes
-  const VAULT_KIND = { pdf: 'PDF', image: 'Picture', text: 'Text', other: 'File' };
+  const VAULT_KIND = { pdf: 'PDF', image: 'Picture', text: 'Text', doc: 'Document', other: 'File' };
   // st: the last vault_status; form: 'recover' | 'change' | null; view: { id, name, kind, url? }
   // pick: { kind 'lock' | 'unlock', names, i } after Lock / Unlock a file; done: its result
-  const vaultUI = { st: null, loading: false, busy: '', err: '', form: null, recovery: null, view: null, pick: null, done: null };
+  const vaultUI = { st: null, loading: false, busy: '', err: '', form: null, recovery: null, view: null, pick: null, done: null, originals: null, programs: [], moved: null, waiting: [] };
 
   const vaultIdle = () => (Number.isInteger(state.settings.vaultIdle) ? state.settings.vaultIdle : VAULT_IDLE_DEFAULT);
 
@@ -18,6 +20,7 @@
     const v = vaultUI.view;
     vaultUI.view = null;
     if (!v) return;
+    vaultEditEnd(v); // what was just typed is saved, encrypted, before it goes
     if (pdfNow && pdfNow.id === 'vault:' + v.id) pdfClose();
     if (v.url) URL.revokeObjectURL(v.url);
   }
@@ -42,11 +45,12 @@
       if (libUI.tab === 'vault') renderLibrary();
     }
   }
-  function vaultLocked(byTimer) {
+  function vaultLocked(byTimer, unsaved) {
     vaultClear();
-    vaultUI.st = vaultUI.st ? { exists: true, open: false, idleMin: vaultUI.st.idleMin } : null;
-    vaultUI.form = null;
+    vaultUI.st = vaultUI.st ? { ...vaultUI.st, exists: true, open: false, files: undefined, bad: undefined } : null;
+    vaultUI.form = null; vaultUI.originals = null; vaultUI.programs = []; vaultUI.moved = null;
     if (state.mode === 'library' && libUI.tab === 'vault') renderLibrary();
+    if (unsaved && unsaved.length) return toast(`Changes made in another program could not be kept for: ${unsaved.join(', ')}. Its copy is still open there: unlock the vault again to try once more.`);
     if (byTimer) toast(`The vault locked itself after ${vaultIdle() === 1 ? 'a minute' : `${vaultIdle()} minutes`} unused.`);
   }
 
@@ -97,10 +101,10 @@
     if (st && st.open) {
       const lock = el('button', 'btn ghost lib-side-btn', 'Lock now');
       lock.id = 'vault-lock';
-      lock.onclick = async () => { await api.vaultLock(); vaultLocked(false); };
+      lock.onclick = async () => { await vaultFlush(); const unsaved = await api.vaultLock(); vaultLocked(false, unsaved); };
       const change = el('button', 'btn ghost lib-side-btn', 'Change the password…');
       change.onclick = () => { vaultClear(); vaultUI.form = 'change'; vaultUI.err = ''; renderLibrary(); };
-      side.append(lock, change);
+      side.append(lock, change, ...vaultFolderSide(st));
     }
     side.append(el('h3', 'lib-h', 'Single files'));
     const lf = el('button', 'btn ghost lib-side-btn', 'Lock a file…');
@@ -144,7 +148,7 @@
     if (vaultUI.recovery) return vaultRecoveryShown(box);
     const st = vaultUI.st;
     if (st.broken) { box.append(vaultCard('The vault can’t be opened', el('p', '', st.broken))); return box; }
-    if (!st.exists) return vaultCreateForm(box);
+    if (!st.exists && !st.adopt) return vaultCreateForm(box);
     if (!st.open) return vaultUI.form === 'recover' ? vaultRecoverForm(box) : vaultUnlockForm(box);
     if (vaultUI.form === 'change') return vaultChangeForm(box);
     if (vaultUI.view) return vaultViewer(box);
@@ -167,7 +171,7 @@
     why.append(
       el('p', '', 'Files you put in the vault are encrypted on this computer (AES-256). Without the password nobody can read them, not even with the app.'),
       el('p', 'vault-warn', 'If you forget the password and lose the recovery key, the files cannot be recovered by anyone. You’ll get the recovery key next: write it down.'));
-    const card = vaultCard('Make a vault', why, ...pw.boxes, go);
+    const card = vaultCard('Make a vault', why, vaultPlace('The vault is a folder you can see. Files in it end in .hwvault: anyone can see that they are there, and nobody can open them without the password.'), ...pw.boxes, go);
     vaultErr(card);
     box.append(card);
     requestAnimationFrame(() => { const a = $('#vault-pw1'); if (a) a.focus(); });
@@ -202,14 +206,18 @@
       if (!pw.value) return;
       const password = pw.value;
       pw.value = '';
-      await vaultDo('Unlocking…', () => api.vaultUnlock(password), vaultRefresh);
+      const old = vaultUI.st.old;
+      await vaultDo(old ? 'Moving your files to the vault folder and checking each one…' : 'Unlocking…', () => api.vaultUnlock(password), vaultOpened);
     };
     go.onclick = run;
     pw.onkeydown = (e) => { if (e.key === 'Enter') run(); };
     const forgot = el('button', 'btn link', 'Forgot it? Use the recovery key');
     forgot.id = 'vault-forgot';
     forgot.onclick = () => { vaultUI.form = 'recover'; vaultUI.err = ''; renderLibrary(); };
-    const card = vaultCard('The vault is locked', pw, go, forgot);
+    const st = vaultUI.st, wait = vaultUI.waiting;
+    const card = vaultCard(...[wait.length ? `Unlock to open ${wait.length === 1 ? `“${wait[0].replace(/\.hwvault$/i, '')}”` : `${wait.length} files`}` : st.adopt ? 'This folder holds a vault' : 'The vault is locked',
+      st.old ? vaultPlace('New in 3.4: the vault is a folder you can see. When you unlock it now, your files move there, still encrypted, and each one is checked. The old ones are kept until you delete them.') : null,
+      st.adopt ? vaultPlace('Type its password to use it on this computer.') : null, pw, go, forgot].filter(Boolean));
     vaultErr(card);
     box.append(card);
     requestAnimationFrame(() => { const a = $('#vault-pw'); if (a && !vaultUI.busy) a.focus(); });
@@ -229,7 +237,7 @@
       if (bad) { vaultUI.err = bad; return renderLibrary(); }
       const [c, password] = [code.value, pw.value()];
       code.value = ''; pw.clear();
-      await vaultDo('Unlocking…', () => api.vaultRecover(c, password), async () => { vaultUI.form = null; await vaultRefresh(); toast('Unlocked. The vault now has the new password; the recovery key still works.'); });
+      await vaultDo('Unlocking…', () => api.vaultRecover(c, password), async (r) => { vaultUI.form = null; await vaultOpened(r); toast('Unlocked. The vault now has the new password; the recovery key still works.'); });
     };
     const back = el('button', 'btn ghost', 'Back');
     back.onclick = () => { vaultUI.form = null; vaultUI.err = ''; renderLibrary(); };
@@ -264,7 +272,9 @@
     if (!r) return;
     vaultUI.st.files = r.files;
     if (r.failed.length) vaultUI.err = r.failed.map((f) => `${f.name}: ${f.error}`).join('\n');
-    if (r.added.length) toast(`${plural(r.added.length, 'file')} encrypted into the vault. The originals are still where they were: delete them if they shouldn’t stay readable.`);
+    vaultUI.originals = r.originals && r.originals.length ? r.originals : null;
+    vaultUI.programs = r.programs || [];
+    if (r.added.length) toast(`${plural(r.added.length, 'file')} encrypted into the vault and checked.`);
   }
 
   function vaultList(box) {
@@ -274,10 +284,17 @@
     add.id = 'vault-add';
     add.disabled = !!vaultUI.busy;
     add.onclick = () => vaultDo('Encrypting…', () => api.vaultAdd(), vaultAddResult);
-    bar.append(add, el('span', 'set-hint', `${plural(st.files.length, 'file')} · ${fmtSize(st.files.reduce((n, f) => n + f.size, 0))} · Library items can be moved here with right-click › Move to the vault`));
+    const txt = el('button', 'btn', 'New text file');
+    txt.id = 'vault-newtext'; txt.disabled = !!vaultUI.busy || !st.found;
+    txt.onclick = () => vaultNew('text');
+    const doc = el('button', 'btn', 'New document');
+    doc.id = 'vault-newdoc'; doc.disabled = txt.disabled;
+    doc.onclick = () => vaultNew('doc');
+    bar.append(add, txt, doc, el('span', 'set-hint', `${plural(st.files.length, 'file')} · ${fmtSize(st.files.reduce((n, f) => n + f.size, 0))}`));
     box.append(bar);
     vaultErr(box);
-    if (!st.files.length) { box.append(el('p', 'set-hint vault-empty', 'Nothing here yet. Add files, or move a Library item in with right-click › Move to the vault.')); return box; }
+    box.append(...vaultNotices(st));
+    if (!st.files.length) { box.append(el('p', 'set-hint vault-empty', 'Nothing here yet. Add files, write something new, or move a Library item in with right-click › Move to the vault.')); return box; }
     const list = el('div', 'vault-list');
     list.setAttribute('role', 'list');
     for (const f of st.files) {
@@ -287,7 +304,7 @@
       const name = el('button', 'vault-name', f.name);
       name.title = f.kind === 'other' ? 'Open in its usual program' : 'Show it here';
       name.onclick = () => vaultShow(f);
-      const info = el('span', 'set-hint', `${VAULT_KIND[f.kind] || 'File'} · ${fmtSize(f.size)} · added ${new Date(f.added).toLocaleDateString()}${f.missing ? ' · missing from the vault folder' : ''}`);
+      const info = el('span', 'set-hint', `${VAULT_KIND[f.kind] || 'File'} · ${fmtSize(f.size)} · ${f.modified > f.added + 60000 ? 'changed' : 'added'} ${new Date(f.modified > f.added + 60000 ? f.modified : f.added).toLocaleDateString()}${f.in ? ` · in ${f.in}` : ''}`);
       const more = el('button', 'btn ghost wg-mini', '⋯');
       more.setAttribute('aria-label', `More for ${f.name}`);
       more.onclick = (e) => { const r = more.getBoundingClientRect(); vaultMenu(f, r.left, r.bottom); e.stopPropagation(); };
@@ -301,10 +318,11 @@
 
   function vaultMenu(f, x, y) {
     showMenu(x, y, [
-      f.kind !== 'other' && { label: 'Show it here', fn: () => vaultShow(f) },
-      { label: 'Open in its usual program…', fn: () => vaultOpenOutside(f) },
+      f.kind !== 'other' && { label: ['text', 'doc'].includes(f.kind) ? 'Open it here' : 'Show it here', fn: () => vaultShow(f) },
+      f.kind !== 'doc' && { label: 'Open in its usual program…', fn: () => vaultOpenOutside(f) },
       { label: 'Save a copy (not encrypted)…', fn: () => vaultSaveCopy(f) },
-      { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: f.name, maxLength: 255, onSave: (n) => vaultDo('Renaming…', () => api.vaultRename(f.id, n), (r) => { vaultUI.st.files = r; }) }) },
+      { label: api && api.platform === 'darwin' ? 'Show in Finder' : 'Show in the folder', fn: () => api.vaultShow(f.id).catch((e) => toast(String(e && e.message || e))) },
+      { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: f.kind === 'doc' ? f.name.replace(/\.hdoc$/, '') : f.name, maxLength: 240, onSave: (n) => vaultDo('Renaming…', () => api.vaultRename(f.id, f.kind === 'doc' ? `${n}.hdoc` : n), (r) => { vaultUI.st.files = r; }) }) },
       null,
       { label: 'Delete from the vault…', danger: true, fn: () => askConfirm(`Delete “${f.name}” from the vault? This can’t be undone: the encrypted copy is gone for good.`, 'Delete', async () => {
         await vaultDo('Deleting…', () => api.vaultDelete(f.id), (r) => { vaultUI.st.files = r; toast('Deleted from the vault.'); });
@@ -312,12 +330,12 @@
     ].filter((m) => m !== false));
   }
   function vaultOpenOutside(f) {
-    askConfirm(`To open “${f.name}” in another program, a decrypted copy is put in a private temporary folder. It is deleted when the vault locks or the app closes, but the other program may keep its own copy or list it in its recent files.`, 'Open it', () => {
+    askConfirm(`To open “${f.name}” in another program, a decrypted copy is put in a private temporary folder. What you save there comes back into the vault, encrypted. Close it in the other program before the vault locks: the copy is deleted then. That program may still list it in its recent files.`, 'Open it', () => {
       vaultDo('Opening…', () => api.vaultOpen(f.id));
     });
   }
   async function vaultSaveCopy(f) {
-    await vaultDo('Saving a copy…', () => api.vaultExport(f.id, f.name), (path) => toast('Saved a copy (not encrypted): ' + path));
+    await vaultDo('Saving a copy…', () => api.vaultExport(f.id, f.kind === 'doc' ? f.name.replace(/\.hdoc$/, '.html') : f.name), (path) => toast('Saved a copy (not encrypted): ' + path));
   }
 
   async function vaultShow(f) {
@@ -329,16 +347,16 @@
     vaultClear();
     const bytes = new Uint8Array(buf);
     const v = { id: f.id, name: f.name, kind: f.kind, bytes: null, url: null, text: null };
+    if (f.kind === 'text' || f.kind === 'doc') return vaultEdit(f, bytes);
     if (f.kind === 'image') v.url = URL.createObjectURL(new Blob([bytes]));
-    else if (f.kind === 'text') v.text = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, VAULT_TEXT_MAX));
     else v.bytes = bytes; // handed to pdf.js, which takes it over
-    v.cut = f.kind === 'text' && bytes.length > VAULT_TEXT_MAX;
     vaultUI.view = v;
     renderLibrary();
   }
 
   function vaultViewer(box) {
     const v = vaultUI.view;
+    if (v.kind === 'text' || v.kind === 'doc') return vaultEditor(box);
     const head = el('div', 'lib-reader-head');
     const back = el('button', 'btn ghost', '← Vault');
     back.id = 'vault-back';
@@ -358,11 +376,6 @@
       const img = el('img', 'vault-img');
       img.src = v.url; img.alt = v.name;
       body.append(img);
-    } else {
-      const pre = el('pre', 'vault-text');
-      pre.textContent = v.text;
-      body.append(pre);
-      if (v.cut) body.prepend(el('div', 'wx-offline', 'Showing the first 4 MB. Use “Save a copy…” for all of it.'));
     }
     return box;
   }
@@ -381,7 +394,7 @@
       next.id = 'vault-next';
       next.onclick = () => { vaultUI.done = null; if (p.i + 1 < p.names.length) p.i++; else vaultUI.pick = null; renderLibrary(); };
       card.append(...[el('p', 'vault-ok', `${lock ? 'Locked' : 'Unlocked'}: ${d.name}`), el('p', 'set-hint', `In ${d.folder}`),
-        lock ? el('p', 'set-hint', 'The original is still there. Delete it if it shouldn’t stay readable.') : null, show, next].filter(Boolean));
+        lock && !(d.originals || []).length ? el('p', 'set-hint', d.gone ? 'The original is deleted.' : 'The original is still there, and anyone can read it.') : null, show, lock && (d.originals || []).length ? vaultDeleteOne(d) : null, next].filter(Boolean));
       box.append(card);
       return box;
     }
@@ -420,7 +433,7 @@
     }
     const ext = (it.file.match(/\.[A-Za-z0-9]{1,8}$/) || [''])[0];
     const name = it.title.toLowerCase().endsWith(ext.toLowerCase()) ? it.title : it.title + ext;
-    askConfirm(`Move “${it.title}” into the vault? It is encrypted and checked, then removed from the Library (with its Library notes and highlights).`, 'Move to the vault', async () => {
+    askConfirm(`Move “${it.title}” into the vault? It is encrypted and checked, then removed from the Library (with its Library notes and highlights). If you added it from a file on your computer, that file is still where it was, and anyone can read it.`, 'Move to the vault', async () => {
       let r;
       try { r = await api.vaultAddLibrary(it.file, name); } catch (e) { return toast('Could not move it: ' + e); }
       if (!r || !r.added.length) return toast('Could not move it: ' + ((r && r.failed[0] && r.failed[0].error) || 'unknown error'));
@@ -440,5 +453,6 @@
   function wireVault() {
     if (!api || !api.vaultSetIdle) return;
     api.vaultSetIdle(vaultIdle()).catch(() => {});
-    if (api.onVaultLocked) api.onVaultLocked(() => vaultLocked(true));
+    if (api.onVaultLocked) api.onVaultLocked((unsaved) => vaultLocked(true, unsaved));
+    wireVaultEdit();
   }

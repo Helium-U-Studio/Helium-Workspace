@@ -35,7 +35,8 @@ If it says the app is damaged, open Terminal and run `xattr -cr "/Applications/H
 - Helium can update itself: **Settings › Updates**. Your data stays. (Versions before 3.2.0 cannot, and the Linux .deb does not: install the new download over the old one.)
 - `latest.json` and the file ending in `-Mac-update` are for Helium's own updates. You do not need them.
 - Claude can read and edit what you choose, if you turn it on (the **MCP** button, bottom left). It is off until you do, and Helium shows you each change first.
-- Some features are Windows only: Gmail alerts, Windows Hello, and playing YouTube through Helium's own sound.
+- The Vault keeps encrypted files in a folder you choose. If you forget its password and lose the recovery key, nobody can open them.
+- Some features are Windows only: Gmail alerts, Windows Hello, the sound mixer, and playing YouTube through Helium's own sound.
 - On Linux, the Desktop cannot start your other programs yet.
 - To check a download, compare it with `SHA256SUMS.txt` in the same release.
 

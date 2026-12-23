@@ -21,7 +21,7 @@
   const MIN = 60000;
   const TASK_MINUTES = 30; // how tall a timed task is drawn
   const DEFAULT_SETTINGS = {
-    theme: 'dark', accent: '#7c9cff', zoom: 1, h12: false, clockSeconds: true, weekStart: 1,
+    theme: 'dark', accent: '#7c9cff', zoom: 1, h12: false, clockSeconds: true, grabScroll: true, weekStart: 1,
     eventMinutes: 60, eventReminder: 10, taskReminder: 0, notify: true, inApp: true, snooze: 10,
     splash: true, closeToTray: true,
     musicVolume: 0.6, musicLast: 'lofi', musicResume: false, spellcheck: false,

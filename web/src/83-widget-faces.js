@@ -1,0 +1,140 @@
+  // ---------- clocks and small square widgets (3.4) ----------
+  // Two side by side, like on a Mac. The hands of a clock are moved by the style sheet: each turns
+  // round once in its own time and starts part of the way (a negative delay), so a clock needs no
+  // timer and stays right for as long as it is shown.
+  const FACES = [['white', 'White'], ['black', 'Black'], ['numbers', 'Numbers'], ['lines', 'Lines'], ['clear', 'Clear'], ['digital', 'Digital']];
+  const faceNow = () => (FACES.some(([k]) => k === state.settings.clockFace) ? state.settings.clockFace : 'white');
+  const SVG = (tag, at, ...kids) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) n.setAttribute(k, at[k]); n.append(...kids); return n; };
+
+  /** A clock face as a picture, for the time in zone `tz` (this computer's when left out). */
+  function clockFace(face, tz) {
+    const now = new Date();
+    const [h, m, s] = (() => {
+      if (!tz) return [now.getHours(), now.getMinutes(), now.getSeconds()];
+      const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }).formatToParts(now);
+      return ['hour', 'minute', 'second'].map((k) => Number((p.find((x) => x.type === k) || {}).value) || 0);
+    })();
+    const sec = s + now.getMilliseconds() / 1000;
+    const g = SVG('svg', { viewBox: '0 0 200 200', class: `face face-${face}`, role: 'img', 'aria-label': `${R.pad(h)}:${R.pad(m)}` });
+    g.append(SVG('circle', { cx: 100, cy: 100, r: 97, class: 'f-dial' }));
+    const at = (deg, r) => [100 + r * Math.sin(deg * Math.PI / 180), 100 - r * Math.cos(deg * Math.PI / 180)].map((x) => x.toFixed(2));
+    for (let i = 0; i < 60; i++) {
+      const hour = i % 5 === 0;
+      if (face === 'numbers' && hour) continue;
+      const [x1, y1] = at(i * 6, 92), [x2, y2] = at(i * 6, hour ? (face === 'lines' ? 74 : 82) : 87);
+      g.append(SVG('line', { x1, y1, x2, y2, class: hour ? 'f-hour' : 'f-min' }));
+    }
+    if (face !== 'lines' && face !== 'clear') for (let i = 1; i <= 12; i++) { const [x, y] = at(i * 30, face === 'numbers' ? 78 : 67); g.append(SVG('text', { x, y, class: 'f-num', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, String(i))); }
+    const hand = (cls, y1, y2, period, done) => { const l = SVG('g', { class: `f-hand ${cls}` }, SVG('line', { x1: 100, y1, x2: 100, y2 })); l.style.animationDuration = `${period}s`; l.style.animationDelay = `${-done.toFixed(2)}s`; return l; };
+    g.append(hand('f-h', 100, 52, 43200, (h % 12) * 3600 + m * 60 + sec), hand('f-m', 100, 22, 3600, m * 60 + sec), SVG('circle', { cx: 100, cy: 100, r: 6, class: 'f-hub' }), hand('f-s', 118, 14, 60, sec), SVG('circle', { cx: 100, cy: 100, r: 3.4, class: 'f-pin' }));
+    return g;
+  }
+  function digitalFace() {
+    const n = el('div', 'face-dig'), now = new Date();
+    n.append(el('b', null, R.pad(now.getHours() % (state.settings.h12 ? 12 : 24) || (state.settings.h12 ? 12 : 0))), el('b', 'dim', R.pad(now.getMinutes())), el('span', null, now.toLocaleDateString(undefined, { weekday: 'long' })));
+    return n;
+  }
+  // press it for the next face
+  function clockWidget() {
+    const b = el('button', 'wg wg-sq wg-clock'), f = faceNow();
+    b.type = 'button'; b.dataset.wg = 'clock';
+    b.title = `${FACES.find(([k]) => k === f)[1]} · click for another face`; b.setAttribute('aria-label', `Clock, ${b.title}`);
+    b.append(f === 'digital' ? digitalFace() : clockFace(f));
+    b.onclick = () => { state.settings.clockFace = FACES[(FACES.findIndex(([k]) => k === f) + 1) % FACES.length][0]; save(); const again = clockWidget(); b.replaceWith(again); again.focus(); if (state.mode === 'desktop' && !$('#widgets').hidden) renderDesktop(); };
+    return b;
+  }
+  // day of the week, a big number, and what is on
+  function dayWidget() {
+    const b = el('button', 'wg wg-sq wg-day'), now = new Date();
+    b.type = 'button'; b.dataset.wg = 'day'; b.title = 'Open the calendar';
+    const n = R.allOccurrences(vEvents().filter((e) => e.start && !e.board), R.startOfDay(now), R.addDays(R.startOfDay(now), 1)).filter((o) => !isDone(o) && (o.ev.allDay || o.end > now)).sort((x, y) => x.start - y.start);
+    const list = el('span', 'wg-day-list');
+    for (const o of n.slice(0, 2)) { const r = el('span', 'wg-day-ev', evT(o.ev)); r.style.setProperty('--c', colorOf(o.ev)); list.append(r); }
+    if (!n.length) list.append(el('span', 'set-hint', 'Nothing left today'));
+    b.append(el('span', 'wg-day-w', now.toLocaleDateString(undefined, { weekday: 'long' })), el('b', 'wg-day-n', String(now.getDate())), list);
+    b.onclick = () => { closeWidgets(); setMode('calendar'); };
+    return b;
+  }
+  // the month, today marked
+  function monthWidget() {
+    const b = el('button', 'wg wg-sq wg-month'), now = new Date(), y = now.getFullYear(), m = now.getMonth();
+    b.type = 'button'; b.dataset.wg = 'month'; b.title = 'Open the month';
+    b.append(el('span', 'wg-month-n', now.toLocaleDateString(undefined, { month: 'long' })));
+    const grid = el('span', 'wg-month-g'), first = (new Date(y, m, 1).getDay() - state.settings.weekStart + 7) % 7, days = new Date(y, m + 1, 0).getDate();
+    for (let i = 0; i < 7; i++) grid.append(el('i', null, new Date(2024, 0, 7 + ((state.settings.weekStart + i) % 7)).toLocaleDateString(undefined, { weekday: 'narrow' })));
+    for (let i = 0; i < first; i++) grid.append(el('span'));
+    for (let d = 1; d <= days; d++) grid.append(el('span', d === now.getDate() ? 'on' : '', String(d)));
+    b.append(grid);
+    b.onclick = () => { closeWidgets(); setMode('calendar'); state.view = 'month'; render(); };
+    return b;
+  }
+  // how long until the next thing, with a ring that fills over the last hours
+  const NEXT_RING_H = 6;
+  function nextWidget() {
+    const b = el('button', 'wg wg-sq wg-next'), now = new Date();
+    b.type = 'button'; b.dataset.wg = 'next';
+    const o = R.allOccurrences(vEvents().filter((e) => e.start && !e.board && !e.allDay), now, R.addDays(now, 7)).filter((x) => !isDone(x) && x.start > now).sort((x, y) => x.start - y.start)[0];
+    if (!o) { b.append(el('span', 'wg-next-h', 'Next up'), el('b', null, 'Nothing'), el('span', 'set-hint', 'in the next 7 days')); b.onclick = () => { closeWidgets(); openEditor(null, { type: 'event' }); }; b.title = 'Add an event'; return b; }
+    const min = Math.max(1, Math.round((o.start - now) / 60000)), h = Math.floor(min / 60), d = Math.floor(h / 24);
+    const ring = el('span', 'sys-dial'); ring.style.setProperty('--p', String(Math.max(3, Math.round(100 - Math.min(1, min / (NEXT_RING_H * 60)) * 100)))); ring.style.setProperty('--col', colorOf(o.ev));
+    ring.append(el('b', null, d ? `${d} d` : h ? `${h}:${R.pad(min % 60)}` : String(min)), el('small', null, d ? '' : h ? 'hours' : 'min'));
+    b.append(ring, el('span', 'wg-next-t', evT(o.ev)));
+    b.title = `${evT(o.ev)}, ${whenText(o)}`;
+    b.onclick = () => { closeWidgets(); openEditor(o); };
+    return b;
+  }
+  // up to four places at once, light where it is day and dark where it is night
+  function worldFaces() {
+    const cities = savedCities().slice(0, 4);
+    if (!cities.length) return null;
+    const card = el('button', 'wg wg-world'); card.type = 'button'; card.dataset.wg = 'world'; card.title = 'World clock';
+    for (const [name, , tz] of cities) {
+      const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+      const c = el('span', 'wg-city');
+      c.append(clockFace(hour >= 6 && hour < 18 ? 'white' : 'black', tz), el('b', null, name), el('span', 'set-hint', diffText(tz).replace(' as here', '')));
+      card.append(c);
+    }
+    card.onclick = () => { closeWidgets(); openAlarms(true, 'world'); };
+    return card;
+  }
+  const sysCard = (part, title) => { const c = el('section', `wg${part === 'rings' ? ' wg-sq wg-rings' : ''}`); c.dataset.wg = part; if (part !== 'rings') { const h = el('div', 'wg-head'); h.append(el('h3', null, title)); c.append(h); } c.append(sysBox(part)); return c; };
+
+  // ----- which widgets show, and in what order (settings.widgets: [id, …]; those left out are off) -----
+  const WIDGETS = [
+    ['clock', 'Clock', clockWidget], ['day', 'Today’s date', dayWidget], ['controls', 'Controls: Wi-Fi, sound, brightness', () => sysCard('controls', 'Controls')], ['mixer', 'Sound mixer', () => sysCard('mixer', 'Sound mixer')],
+    ['month', 'Month', monthWidget], ['next', 'Next up', nextWidget], ['rings', 'Battery and computer', () => sysCard('rings', '')], ['world', 'World clock', () => worldFaces() || worldCardSmall()],
+    ['search', 'Web search', () => webSearchCard()], ['self', 'Note to self', () => noteToSelfCard()], ['habits', 'Habits', () => habitsCard()], ['weather', 'Weather', () => weatherCard()], ['reminders', 'Reminders', () => remindersCard()], ['calc', 'Calculator', () => calcCard()],
+    ['news', 'News', () => newsCard()], ['gmail', 'Gmail', () => gmailCard()], ['stt', 'Dictation', () => sttCard()], ['fidget', 'Fidget', () => fidgetCard()], ['pet', 'Pet', () => petCard()], ['games', 'Games', () => gamesCard()], ['ambient', 'Ambient sounds', () => ambientCard()],
+    ['tools', 'Tools', () => toolsCard()], ['clocktools', 'Alarms and stopwatch', () => clockToolsCard()], ['today', 'Today & tomorrow', () => todayCard()], ['music', 'Music', () => musicCard()],
+  ];
+  const widgetIds = () => { const s = state.settings.widgets, all = WIDGETS.map(([id]) => id); return Array.isArray(s) ? s.filter((id, i) => all.includes(id) && s.indexOf(id) === i) : all; };
+  let widgetEdit = false;
+  function widgetList() {
+    const ids = widgetIds(), out = [];
+    for (const id of ids) {
+      const [, name, make] = WIDGETS.find((w) => w[0] === id);
+      let c;
+      try { c = make(); } catch (e) { console.error('widget', id, e); c = el('section', 'wg'); c.append(el('p', 'set-hint', `${name} could not be shown.`)); }
+      if (c) { c.dataset.wg = c.dataset.wg || id; out.push(c); }
+    }
+    return out;
+  }
+  function widgetEditor() {
+    const box = el('section', 'wg wg-edit'), on = widgetIds();
+    box.append(el('p', 'set-hint', 'Choose what shows and in which order. The small square ones stand two in a row.'));
+    const set = (list, key) => { state.settings.widgets = list; save(); paintWidgets(); const n = key && $(`#widgets [data-we="${key}"]`); if (n) n.focus(); };
+    for (const [id, name] of [...on.map((x) => WIDGETS.find((w) => w[0] === x)), ...WIDGETS.filter((w) => !on.includes(w[0]))]) {
+      const i = on.indexOf(id), r = el('div', 'wg-row'), move = (d) => { const l = [...on]; [l[i], l[i + d]] = [l[i + d], l[i]]; set(l, `${d < 0 ? 'up' : 'dn'}-${id}`); };
+      const sw = switchCtl(i >= 0, (v) => set(v ? [...on, id] : on.filter((x) => x !== id), `sw-${id}`)); sw.querySelector('input').setAttribute('aria-label', `Show ${name}`); sw.querySelector('input').dataset.we = `sw-${id}`;
+      r.append(sw, el('span', 'wg-ev', name));
+      for (const [d, t, w] of [[-1, '↑', 'up'], [1, '↓', 'down']]) { const b = el('button', 'icon-btn', t); b.type = 'button'; b.dataset.we = `${d < 0 ? 'up' : 'dn'}-${id}`; b.setAttribute('aria-label', `Move ${name} ${w}`); b.disabled = i < 0 || !on[i + d]; b.onclick = () => move(d); r.append(b); }
+      box.append(r);
+    }
+    const all = el('button', 'btn ghost', 'Show them all, in the usual order'); all.type = 'button'; all.onclick = () => { delete state.settings.widgets; save(); paintWidgets(); };
+    box.append(all);
+    return box;
+  }
+  function wireFaces() {
+    const b = $('#widgets-edit');
+    if (b) b.onclick = () => { widgetEdit = !widgetEdit; b.textContent = widgetEdit ? 'Done' : 'Edit'; b.setAttribute('aria-pressed', String(widgetEdit)); paintWidgets(); };
+  }

@@ -338,9 +338,9 @@
       try { wall.setPointerCapture(e.pointerId); } catch { /* synthetic events in tests */ }
       const v = V(), sx = e.clientX, sy = e.clientY, ox = v.x, oy = v.y;
       const additive = e.shiftKey || e.ctrlKey || e.metaKey;
-      // like the Windows desktop: dragging empty space draws the selection box straight away.
-      // Moving around is the middle button, Space + drag, or the wheel.
-      let mode = middle || spaceDown ? 'pan' : 'box';
+      // dragging empty space moves around, as everywhere else since 3.4 (77b-grab.js); with Shift or
+      // Ctrl it draws the selection box. With that setting off it selects, as it did before.
+      let mode = middle || spaceDown || (grabOn() && !additive) ? 'pan' : 'box';
       if (mode === 'pan') wall.classList.add('panning');
       let box = null, base = null;
       const updateBox = (cx, cy) => {
@@ -376,7 +376,7 @@
         wall.removeEventListener('pointercancel', up);
         wall.classList.remove('panning', 'selecting');
         if (box) box.remove();
-        if (mode === 'wait') { noteSel.clear(); paintSel(); } // a plain click on empty space
+        if ((mode === 'wait' || (mode === 'pan' && !middle)) && v.x === ox && v.y === oy) { noteSel.clear(); paintSel(); } // a plain click on empty space
         if (mode === 'pan') saveView();
       };
       wall.addEventListener('pointermove', move);

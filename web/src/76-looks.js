@@ -1,8 +1,8 @@
   // ---------- looks (3.3.2): Current, Glass, Water, and what is drawn behind the page ----------
-  // Settings › Appearance › Look. Glass: bars, menus, dialogs and the Desktop's cards are frosted
-  // panes with the background showing through (styles.css). Water: the same, and the panes that lie
-  // on the background bend it at their edges like a droplet and ripple where they are touched.
-  // The pages you read and write on stay solid in both.
+  // Settings › Appearance › Look. Helium (kept as 'current'): the app's own flat panels. Glass: frosted sheets with the background showing through, and
+  // controls as on a Mac. Water: clear droplets that bend the background at their edges, and
+  // controls as on an iPhone. Since 3.4 both reach every section, and the controls differ too
+  // (web/looks.css); the words of a document, code and PDFs lie on a nearly solid sheet.
   //
   // The background is one element behind the whole page (#wall). For Glass over a still background
   // it is plain CSS. For Water, and for the living wallpapers, it holds a canvas drawn with WebGL:
@@ -11,7 +11,7 @@
   //
   // Ownership: `wall` holds the one canvas, its context, one animation frame and one timer at most.
   // wallStop() lets all of them go; nothing runs while the page is hidden or another app is in front.
-  const LOOKS = [['current', 'Current'], ['glass', 'Glass'], ['water', 'Water']];
+  const LOOKS = [['current', 'Helium'], ['glass', 'Glass'], ['water', 'Water']];
   const LOOK_CLEAR = [['clear', 'Clear'], ['balanced', 'Balanced'], ['frosted', 'Frosted']];
   const WALL_LIVE_MS = 80; // a living wallpaper is redrawn about 12 times a second: it moves slowly
   const WALL_LIVE_W = 720; // …and drawn small, since it has no sharp edges
@@ -20,18 +20,15 @@
   const WALL_SOFT = 6; // the blurred copy is this many times smaller
   const WALL_DAY_MS = 5 * 60 * 1000; // a still picture of a living wallpaper follows the clock this often
   const WALL_PANES = 32; // panes bent at once; more than a full Desktop has
-  const WALL_RIPPLES = 8;
-  const RIPPLE_S = 1.9; // how long one ripple lasts
-  const RIPPLE_STEP_PX = 34, RIPPLE_STEP_MS = 70; // moving over a pane leaves one at most this often
   const WALL_SLOW_MS = 42; // frames slower than this for a while: draw with fewer pixels
-  const WALL_SURFACES = '.titlebar, .sidebar, .hd-card, .hd-find, .hd-act, .hd .web-bar, .hd .pj-strip, .dt-panel';
+  const WALL_SURFACES = '.sidebar, .hd-card, .hd-find, .hd-act, .hd .web-bar, .hd .pj-strip, .dt-panel, body.sheet > #view';
   const seeThroughMQ = window.matchMedia('(prefers-reduced-transparency: reduce)');
   seeThroughMQ.addEventListener('change', () => lookApply());
   // the look in force: high contrast, and a computer that asks for less transparency, keep Current
   const lookSet = () => (LOOKS.some(([k]) => k === state.settings.look) ? state.settings.look : 'current');
   const lookNow = () => (state.settings.contrast === 'high' || seeThroughMQ.matches ? 'current' : lookSet());
   const lookClear = () => (LOOK_CLEAR.some(([k]) => k === state.settings.lookClear) ? state.settings.lookClear : 'balanced');
-  const wall = { box: null, canvas: null, gl: null, raf: 0, timer: 0, day: 0, time: 40, last: 0, fresh: true, ripples: [], at: null, scale: 1, slow: 0, prev: 0, pic: null, draws: 0, broken: false, watch: null, settle: 0, blurred: false };
+  const wall = { box: null, canvas: null, gl: null, raf: 0, timer: 0, day: 0, time: 40, last: 0, fresh: true, scale: 1, slow: 0, prev: 0, pic: null, draws: 0, broken: false, watch: null, settle: 0, blurred: false };
 
   function lookApply() {
     const look = lookNow(), b = document.body.classList;
@@ -47,6 +44,8 @@
   function wallApply() {
     const on = wallWanted(), bg = wallBg(), water = lookNow() === 'water';
     document.body.classList.toggle('wall-on', on);
+    // every section but the Desktop lies on one sheet; a part of a split view lies on its window's
+    document.body.classList.toggle('sheet', lookNow() !== 'current' && state.mode !== 'desktop' && !PANE);
     if (!on) return wallStop();
     if (!wall.box) { wall.box = el('div'); wall.box.id = 'wall'; wall.box.setAttribute('aria-hidden', 'true'); document.body.prepend(wall.box); }
     // where drawing is not possible, or not needed, plain CSS does it
@@ -103,8 +102,8 @@ vec3 stars(){ vec3 c = mix(c0, c1, pow(v.y, 1.6)); vec2 p = vec2(v.x * asp, v.y)
     c += vec3(.92, .95, 1.) * step(.80, z) * smoothstep(.09 - .015 * k, 0., d) * (.55 + .45 * sin(t * (.5 + z * 1.3) + z * 40.)) * night * (1.1 - .22 * k); }
   return c; }
 void main(){ vec3 c;
-  if (kind < .5) { c = bg; c = mix(c, vec3(1., .478, .612), .14 * glow(vec2(.18, .96), vec2(.45), .70)); c = mix(c, vec3(.184, .624, .722), .24 * glow(vec2(.78, 1.), vec2(.60), .72));
-    c = mix(c, vec3(.733, .420, .851), .26 * glow(vec2(.92, .08), vec2(.50), .70)); c = mix(c, c0, .30 * glow(vec2(.12, 0.), vec2(.60, .55), .70)); }
+  if (kind < .5) { c = bg; c = mix(c, vec3(1., .478, .612), .34 * glow(vec2(.18, .96), vec2(.45), .70)); c = mix(c, vec3(.184, .624, .722), .48 * glow(vec2(.78, 1.), vec2(.60), .72));
+    c = mix(c, vec3(.733, .420, .851), .50 * glow(vec2(.92, .08), vec2(.50), .70)); c = mix(c, c0, .56 * glow(vec2(.12, 0.), vec2(.60, .55), .70)); }
   else if (kind < 1.5) { vec2 d = vec2(sin(angle), -cos(angle)); float l = abs(asp * d.x) + abs(d.y); c = mix(c0, c1, clamp(dot((v - .5) * vec2(asp, 1.), d) / l + .5, 0., 1.)); }
   else if (kind < 2.5) c = texture2D(pic, v).rgb;
   else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else c = stars();
@@ -114,26 +113,22 @@ void main(){ vec3 c;
 void main(){ vec2 p = vec2(v.x, 1. - v.y); vec4 c = texture2D(src, p) * .204; c += (texture2D(src, p + step_ * 1.41) + texture2D(src, p - step_ * 1.41)) * .304; c += (texture2D(src, p + step_ * 3.29) + texture2D(src, p - step_ * 3.29)) * .094; gl_FragColor = c; }`;
   // onto the screen: the wallpaper, and on it the panes. p is in the page's own pixels
   const WALL_SCREEN = `precision highp float; varying vec2 v; uniform sampler2D sharp, soft; uniform vec2 res; uniform vec4 box[${WALL_PANES}]; uniform float rad[${WALL_PANES}]; uniform float count;
-uniform vec4 rip[${WALL_RIPPLES}]; uniform vec3 tint; uniform float fill, clear_, lift;
+uniform vec4 page; uniform float loose; uniform vec3 tint; uniform float fill, clear_, lift;
 vec3 far(vec2 p){ vec2 q = p / res; return texture2D(sharp, vec2(q.x, 1. - q.y)).rgb; }
 vec3 near(vec2 p){ vec2 q = p / res; q.y = 1. - q.y; vec3 c = mix(texture2D(soft, q).rgb, texture2D(sharp, q).rgb, clear_); return clamp(mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.42), 0., 1.); }
-vec2 waves(vec2 p, out float shine){ vec2 o = vec2(0.); shine = 0.;
-  for (int i = 0; i < ${WALL_RIPPLES}; i++) { vec4 r = rip[i]; if (r.w <= 0.) continue; vec2 d = p - r.xy; float l = max(length(d), 1.), f = l - r.z * 250.;
-    float w = sin(f * .13) * exp(-abs(f) * .030) * exp(-r.z * 2.1) * r.w * smoothstep(0., 14., l); o += d / l * w; shine += w * dot(d / l, vec2(-.5, -.86)); }
-  return o; }
-void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p + w * 3.) + sh * .035;
-  for (int i = 0; i < ${WALL_PANES}; i++) { if (float(i) >= count) break; vec4 b = box[i]; vec2 m = p - (b.xy + b.zw * .5); vec2 hs = b.zw * .5; float r = rad[i];
+void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y < page.y || p.x > page.z || p.y > page.w; // what lies on the page ends where the page does
+  for (int i = 0; i < ${WALL_PANES}; i++) { if (float(i) >= count) break; if (cut && float(i) >= loose) break; vec4 b = box[i]; vec2 m = p - (b.xy + b.zw * .5); vec2 hs = b.zw * .5; float r = rad[i];
     vec2 far_ = abs(m) - hs; if (far_.x > 26. || far_.y > 30.) continue;
     vec2 q = abs(m) - hs + r; float d = min(max(q.x, q.y), 0.) + length(max(q, 0.)) - r;
     if (r > 0.) { vec2 qs = abs(m - vec2(0., 7.)) - hs + r; float ds = min(max(qs.x, qs.y), 0.) + length(max(qs, 0.)) - r; c *= 1. - .20 * exp(-max(ds, 0.) * .11) * step(0., d); }
     if (d > .6) continue;
     vec2 n_ = (q.x > 0. && q.y > 0.) ? normalize(q) : (q.x > q.y ? vec2(1., 0.) : vec2(0., 1.)); n_ *= vec2(m.x < 0. ? -1. : 1., m.y < 0. ? -1. : 1.);
     float in_ = -d, band = min(30., min(hs.x, hs.y) * .72), k = 1. - clamp(in_ / band, 0., 1.); float bend = k * k * k;
-    vec2 at = p - n_ * bend * band * 1.5 + w * 11.;
+    vec2 at = p - n_ * bend * band * 1.5;
     vec3 g = vec3(near(at - n_ * bend * 5.).r, near(at).g, near(at + n_ * bend * 5.).b);
     g = mix(g, tint, fill * (1. - .45 * bend)); float up = dot(n_, vec2(-.42, -.91));
-    float rim = smoothstep(1.9, .3, in_); g += rim * (.10 + .42 * pow(abs(up), 2.2)) * lift; g += bend * (.10 * max(up, 0.) + .055 * max(-up, 0.)) * lift; g += sh * .17 * lift;
-    c = mix(c, g, clamp(.5 - d, 0., 1.)); }
+    float rim = smoothstep(1.9, .3, in_); g += rim * (.09 + .50 * pow(abs(up), 2.4)) * lift; g += bend * (.10 * max(up, 0.) + .055 * max(-up, 0.)) * lift;
+    c *= 1. - .22 * smoothstep(1.6, .2, abs(d - .6)); c = mix(c, g, clamp(.5 - d, 0., 1.)); }
   gl_FragColor = vec4(c, 1.); }`;
 
   function wallOpen() {
@@ -175,15 +170,16 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     canvas.addEventListener('webglcontextlost', (e) => { if (wall.gl !== gl) return; e.preventDefault(); wall.gl = null; document.body.classList.remove('wall-gl'); });
     canvas.addEventListener('webglcontextrestored', () => { if (wall.canvas !== canvas) return; wallClose(); lookApply(); });
     wall.box.replaceChildren(canvas);
-    wall.watch = new ResizeObserver(() => wallLater(true));
+    wall.watch = new ResizeObserver((all) => wallLater(all.some((x) => x.target === wall.box)));
     wall.watch.observe(wall.box);
+    wall.watch.observe($('#view')); // the sheet a section lies on
     return true;
   }
   function wallClose() {
     cancelAnimationFrame(wall.raf); clearTimeout(wall.timer); clearTimeout(wall.settle); clearInterval(wall.day);
     if (wall.watch) wall.watch.disconnect();
     const gl = wall.gl;
-    Object.assign(wall, { gl: null, raf: 0, timer: 0, settle: 0, day: 0, watch: null, ripples: [], pic: null, tex: null, paper: null, blur: null, screen: null });
+    Object.assign(wall, { gl: null, raf: 0, timer: 0, settle: 0, day: 0, watch: null, pic: null, tex: null, paper: null, blur: null, screen: null });
     if (gl) { const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); } // frees its memory now, not at some later clean-up
     if (wall.canvas) { wall.canvas.remove(); wall.canvas = null; }
   }
@@ -281,18 +277,17 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     pass(wall.tex.sharp, b, 1, 0); pass(b, a, 0, 1); pass(a, b, 1.6, 0); pass(b, a, 0, 1.6);
   }
   // the panes on the screen now, in the page's pixels: [x, y, w, h, corner]
+  // The bars come first: only what lies on the page is cut off at its edges (`loose` in the shader).
   function wallPanes() {
-    if (lookNow() !== 'water') return [];
-    const H = window.innerHeight, out = [];
+    if (lookNow() !== 'water') return { all: [], loose: 0 };
+    const H = window.innerHeight, bars = [], out = [];
     for (const n of document.querySelectorAll(WALL_SURFACES)) {
       const r = n.getBoundingClientRect();
       if (r.width < 8 || r.height < 8 || r.bottom < -20 || r.top > H + 20) continue;
       const corner = Math.min(parseFloat(getComputedStyle(n).borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
-      // the bar at the top runs off the window on three sides, so only its lower edge is a rim
-      out.push(n.classList.contains('titlebar') ? [r.left - 40, r.top - 40, r.width + 80, r.height + 40, 0] : [r.left, r.top, r.width, r.height, corner]);
-      if (out.length === WALL_PANES) break;
+      (n.id === 'view' || n.classList.contains('sidebar') ? bars : out).push([r.left, r.top, r.width, r.height, corner]);
     }
-    return out;
+    return { all: [...bars, ...out].slice(0, WALL_PANES), loose: bars.length };
   }
   function wallDraw(now) {
     wall.raf = 0;
@@ -312,28 +307,24 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, wall.tex.soft.tex); gl.uniform1i(u('soft'), 1);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, wall.tex.sharp.tex); gl.uniform1i(u('sharp'), 0);
     gl.uniform2f(u('res'), w, h);
-    const panes = wallPanes(), box = new Float32Array(WALL_PANES * 4), rad = new Float32Array(WALL_PANES);
+    const { all: panes, loose } = wallPanes(), page = $('#view').getBoundingClientRect(), box = new Float32Array(WALL_PANES * 4), rad = new Float32Array(WALL_PANES);
     panes.forEach((b, i) => { box.set(b.slice(0, 4), i * 4); rad[i] = b[4]; });
-    gl.uniform4fv(u('box[0]'), box); gl.uniform1fv(u('rad[0]'), rad); gl.uniform1f(u('count'), panes.length);
+    gl.uniform4fv(u('box[0]'), box); gl.uniform1fv(u('rad[0]'), rad); gl.uniform1f(u('count'), panes.length); gl.uniform1f(u('loose'), loose);
+    gl.uniform4f(u('page'), page.left, page.top, page.right, page.bottom);
     const light = document.body.classList.contains('light'), c = lookClear();
     gl.uniform3f(u('tint'), ...wallVar('--panel'));
     gl.uniform1f(u('fill'), { clear: 0.30, balanced: 0.46, frosted: 0.64 }[c] + (light ? 0.08 : 0));
     gl.uniform1f(u('clear_'), { clear: 0.55, balanced: 0.12, frosted: 0 }[c]);
     gl.uniform1f(u('lift'), light ? 1.5 : 1);
-    wall.ripples = wall.ripples.filter((r) => (now - r.at) / 1000 < RIPPLE_S);
-    const rip = new Float32Array(WALL_RIPPLES * 4);
-    wall.ripples.forEach((r, i) => rip.set([r.x, r.y, Math.max(0, (now - r.at) / 1000), r.s], i * 4));
-    gl.uniform4fv(u('rip[0]'), rip);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     wall.draws++;
     wall.panes = panes.length;
-    if (wall.ripples.length) wallLater();
   }
   // On a computer without a real graphics card every pixel costs: fewer of them, before it is felt
   function wallPace(now) {
     const gap = now - wall.prev;
     wall.prev = now;
-    if (!wall.ripples.length || gap > 500 || wall.scale <= 0.4) { wall.slow = 0; return; }
+    if (!wall.timer || gap > 500 || wall.scale <= 0.4) { wall.slow = 0; return; }
     wall.slow = gap > WALL_SLOW_MS ? wall.slow + 1 : Math.max(0, wall.slow - 1);
     if (wall.slow > 12) { wall.slow = 0; wall.scale = wall.scale > 0.7 ? 0.7 : 0.4; wall.fresh = true; }
   }
@@ -356,35 +347,7 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     wall.timer = setTimeout(step, WALL_LIVE_MS);
   }
 
-  // ----- ripples -----
-  function rippleAt(x, y, s) {
-    if (!wall.gl || lookNow() !== 'water' || calmMotion()) return false;
-    if (wall.ripples.length >= WALL_RIPPLES) wall.ripples.shift();
-    wall.ripples.push({ x, y, s, at: performance.now() });
-    wallLater();
-    return true;
-  }
-  // On a dialog or a menu, which lie over the page and not over the background, a ring is drawn
-  // instead. One element, used again.
-  let ringEl = null;
-  function rippleRing(x, y) {
-    if (!ringEl) { ringEl = el('span', 'w-ring'); ringEl.setAttribute('aria-hidden', 'true'); document.body.append(ringEl); }
-    ringEl.style.left = `${x}px`; ringEl.style.top = `${y}px`;
-    ringEl.classList.remove('go'); void ringEl.offsetWidth; ringEl.classList.add('go');
-  }
   function wireLooks() {
-    document.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || lookNow() !== 'water' || calmMotion() || !(e.target instanceof Element)) return;
-      if (e.target.closest('.modal, .ctx-menu, .music-pop, #split-pop, #cc-pop, .pal-box, .widgets, .dock-bar, .fan, .ql')) return rippleRing(e.clientX, e.clientY);
-      if (e.target.closest(WALL_SURFACES) || (state.mode === 'desktop' && e.target.closest('#view'))) rippleAt(e.clientX, e.clientY, 1);
-    }, { passive: true, capture: true });
-    document.addEventListener('pointermove', (e) => {
-      if (!wall.gl || e.pointerType === 'touch' || lookNow() !== 'water' || !(e.target instanceof Element) || !e.target.closest(WALL_SURFACES)) return;
-      const now = performance.now(), a = wall.at;
-      if (a && (now - a.t < RIPPLE_STEP_MS || Math.hypot(e.clientX - a.x, e.clientY - a.y) < RIPPLE_STEP_PX)) return;
-      wall.at = { x: e.clientX, y: e.clientY, t: now };
-      rippleAt(e.clientX, e.clientY, 0.38);
-    }, { passive: true });
     // what the panes lie on moves with them
     document.addEventListener('scroll', (e) => { if (wall.gl && state.mode === 'desktop' && e.target instanceof Element && e.target.classList.contains('dt-wrap')) wallLater(); }, { passive: true, capture: true });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { wallLater(true); wallRun(); } });
@@ -417,7 +380,7 @@ void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p +
     }
     return box;
   }
-  window.heliumDiagnostics.wall = () => ({ look: lookNow(), on: !!wall.box, gl: !!wall.gl, broken: wall.broken, draws: wall.draws, panes: wall.panes || 0, ripples: wall.ripples.length, moving: !!wall.timer, time: wall.time, scale: wall.scale, waiting: !!wall.raf, kind: wallBg().kind });
+  window.heliumDiagnostics.wall = () => ({ look: lookNow(), on: !!wall.box, gl: !!wall.gl, broken: wall.broken, draws: wall.draws, panes: wall.panes || 0, moving: !!wall.timer, time: wall.time, scale: wall.scale, waiting: !!wall.raf, kind: wallBg().kind });
   // the colour on the screen at a point, for the in-app test: drawn and read in one go
   window.heliumDiagnostics.wallPixel = (x, y) => { if (!wall.gl) return null; cancelAnimationFrame(wall.raf); wallDraw(performance.now()); const gl = wall.gl, k = wall.canvas.width / window.innerWidth, out = new Uint8Array(4); gl.readPixels(Math.round(x * k), wall.canvas.height - 1 - Math.round(y * k), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out); return [...out]; };
   window.heliumDiagnostics.wallFocus = (on) => { wall.blurred = !on; if (on) wallRun(); };

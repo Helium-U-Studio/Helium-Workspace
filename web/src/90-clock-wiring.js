@@ -80,7 +80,7 @@
     window.heliumDiagnostics.libOpen = (id) => openLibrary(id);
     wireLab();
     wireTemplates();
-    wireFeel();
+    wireFeel(); wireFaces();
     wireLooks();
     wireQuickLook();
     if (PANE) paneReady(); // a part of a split view: everything below is the host's to do

@@ -11,11 +11,15 @@
   // title bar, so there is no OS chrome for full screen to hide. Before this, F11 did reach Rust
   // and the window did go full screen, but all the user got back was the strip of screen the
   // taskbar had been on, with Helium's own title bar still there — which looks exactly like F11
-  // doing nothing. So the page now follows the window's state and drops its own title bar too.
+  // doing nothing. So the page now follows the window's state.
   //
-  // The title bar carries the close and minimise buttons, and with no OS frame there is no other
-  // way out, so full screen always shows a way back: a pill in the corner. Nothing may hide it.
+  // Since 3.4 the bar stays (dropping it took the look of the whole page with it and left an empty
+  // strip), with a button in it to leave. Settings › App › Bar in full screen can hide it: then the
+  // page gets the whole screen and the bar slides down when the pointer touches the top edge.
+  // Either way there is always a button to leave: `fsUI.pill`. Nothing may hide it.
+  const FS_PEEK_PX = 3, FS_AWAY_PX = 90; // from the top: closer brings the hidden bar, further lets it go
   const fsUI = { on: false, pill: null };
+  const fsHidesBar = () => state.settings.fsBar === 'hide';
   const appIsFullscreen = () => fsUI.on;
 
   /**
@@ -47,6 +51,9 @@
   function appFullscreenPaint(on) {
     fsUI.on = !!on;
     document.body.classList.toggle('fullscreen', fsUI.on);
+    document.body.classList.toggle('fs-hide', fsUI.on && fsHidesBar());
+    document.body.classList.remove('fs-peek');
+    if (typeof wallLater === 'function') wallLater(true); // the window has another size
     // If anything has taken the pill out of the page while full screen is still on, the variable
     // would hold a node that is no longer in the document and there would be no way back on
     // screen. Treat a disconnected pill as no pill.
@@ -56,9 +63,11 @@
       pill.type = 'button';
       pill.title = 'Leave full screen';
       pill.onclick = () => appFullscreen(false);
-      document.body.append(pill);
       fsUI.pill = pill;
-    } else if (!fsUI.on && fsUI.pill) {
+    }
+    // in the bar where there is one, else in the corner
+    if (fsUI.on) { const bar = $('.titlebar'), at = $('#win-controls'); if (!fsHidesBar() && bar && at) bar.insertBefore(fsUI.pill, at); else document.body.append(fsUI.pill); }
+    if (!fsUI.on && fsUI.pill) {
       fsUI.pill.remove();
       fsUI.pill = null;
     }
@@ -71,6 +80,15 @@
   async function appFullscreenInit() {
     if (!api || !api.isFullscreen) return;
     try { appFullscreenPaint(!!(await api.isFullscreen())); } catch { /* not available: leave it */ }
+  }
+
+  function wireFsBar() {
+    document.addEventListener('pointermove', (e) => {
+      if (!fsUI.on || !fsHidesBar() || document.body.classList.contains('stage')) return;
+      const c = document.body.classList;
+      if (e.clientY <= FS_PEEK_PX) c.add('fs-peek');
+      else if (e.clientY > FS_AWAY_PX && !document.querySelector('.titlebar :focus-visible')) c.remove('fs-peek');
+    }, { passive: true });
   }
 
   const STAGE_SEEK_S = 5; // ← and → in Stage mode

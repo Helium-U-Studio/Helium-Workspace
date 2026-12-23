@@ -335,10 +335,13 @@
     const panel = $('#widgets');
     if (!panel || panel.hidden) return;
     const body = $('#widgets-body');
-    const keep = document.activeElement && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement.value : null;
+    const keep = document.activeElement && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && !['range', 'checkbox'].includes(document.activeElement.type) ? document.activeElement.value : null;
     if (keep !== null) return; // don't redraw under someone typing a place name
+    if (sys.held) return; // nor while a slider is being moved
     if (fidget.held) return; // nor under a hand that is holding the spinner or the ball
-    body.replaceChildren(...[webSearchCard(), noteToSelfCard(), habitsCard(), weatherCard(), remindersCard(), calcCard(), newsCard(), gmailCard(), sttCard(), fidgetCard(), petCard(), gamesCard(), ambientCard(), toolsCard(), clockToolsCard(), worldCardSmall(), todayCard(), musicCard()].filter(Boolean));
+    const at = body.scrollTop;
+    body.replaceChildren(...(widgetEdit ? [widgetEditor()] : widgetList())); // which and in what order: 83-widget-faces.js
+    body.scrollTop = at;
   }
   function openWidgets() {
     if (PANE) return paneAsk('openWidgets');

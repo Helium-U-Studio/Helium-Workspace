@@ -115,16 +115,18 @@
     return [
       ['Appearance', [
         { key: 'theme', label: 'Theme', options: [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match my computer']] },
-        { key: 'look', label: 'Look', hint: state.settings.contrast === 'high' ? 'High contrast is on, so Helium keeps the current look' : seeThroughMQ.matches ? 'This computer asks for less transparency, so Helium keeps the current look' : 'Glass: see-through bars, menus and cards. Water: the same, bending the background like a droplet and rippling when touched. Pages you read and write on stay solid', type: 'look', options: LOOKS },
+        { key: 'look', label: 'Look', hint: state.settings.contrast === 'high' ? 'High contrast is on, so the Helium look is used' : seeThroughMQ.matches ? 'This computer asks for less transparency, so the Helium look is used' : 'Glass: frosted sheets and controls like a Mac. Water: clear droplets that bend the background, and controls like an iPhone. Both reach every section', type: 'look', options: LOOKS },
         ...(lookSet() !== 'current' ? [{ key: 'lookClear', label: 'How clear', hint: 'Frosted is the easiest to read over a busy picture', options: LOOK_CLEAR }] : []),
+        { label: 'Your name', type: 'text', hint: 'For the greeting on the Desktop: “Good evening, …”. Leave it empty and it only greets. Kept on this computer', placeholder: 'Not set', max: DESK_NAME_MAX, get: () => deskLook().name, set: (v) => setDeskLook({ name: v }) },
         { key: 'accent', label: 'Accent colour', type: 'color', hint: 'Buttons, today’s date and highlights' },
         { key: 'notesBg', label: 'Notes background', hint: 'The colour behind your sticky notes and drawing', type: 'anycolor' },
         { key: 'zoom', label: 'Size', hint: 'Text and layout', options: [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Extra large']] },
         { key: 'h12', label: 'Time format', options: [[false, '24-hour (14:30)'], [true, '12-hour (2:30 pm)']] },
         { key: 'clockSeconds', label: 'Show seconds on the clock', type: 'toggle' },
         { key: 'contrast', label: 'Contrast', hint: 'High contrast: pure black and white, brighter lines and thicker focus rings', options: [['normal', 'Normal'], ['high', 'High contrast']] },
+        { key: 'grabScroll', label: 'Drag the background to scroll', type: 'toggle', hint: 'Hold the left button on an empty part of a page and drag. Where dragging selects things, hold Shift' },
         { key: 'scrollBars', label: 'Scroll bars', hint: 'Fade away: thin bars that show while you scroll, or when the pointer is at the edge', options: [['fade', 'Fade away'], ['always', 'Always show']] },
-        { key: 'motion', label: 'Motion', hint: 'Less motion turns off animations, sliding, bouncing, ripples and moving backgrounds everywhere in Helium (characters stand still, toys stop sooner)', options: [['system', 'Match my computer'], ['reduce', 'Less motion'], ['full', 'Full motion']] },
+        { key: 'motion', label: 'Motion', hint: 'Less motion turns off animations, sliding, bouncing and moving backgrounds everywhere in Helium (characters stand still, toys stop sooner)', options: [['system', 'Match my computer'], ['reduce', 'Less motion'], ['full', 'Full motion']] },
       ]],
       ['Calendar', [
         { key: 'weekStart', label: 'Week starts on', options: [[1, 'Monday'], [0, 'Sunday'], [6, 'Saturday']] },
@@ -167,7 +169,8 @@
       ['App', [
         { key: 'splash', label: 'Show the splash screen at start-up', type: 'toggle' },
         { key: 'startOn', label: 'Open the app on', options: [['desktop', 'The Desktop'], ['last', 'The section I used last']] },
-        { label: 'Full screen', hint: 'F11 turns it on and off' + (mac ? ' (or Cmd + Ctrl + F)' : '') + '. In full screen the title bar is hidden; a button in the corner brings it back.', button: 'Full screen', action: () => appFullscreen(!appIsFullscreen()) },
+        { label: 'Full screen', hint: 'F11 turns it on and off' + (mac ? ' (or Cmd + Ctrl + F)' : '') + '. The bar at the top stays, with a button to leave', button: 'Full screen', action: () => appFullscreen(!appIsFullscreen()) },
+        { key: 'fsBar', label: 'Bar in full screen', hint: 'Hidden: the page gets the whole screen, and the bar slides down when the pointer touches the top edge', options: [['keep', 'Always shown'], ['hide', 'Hidden until needed']], set: (v) => { setPref('fsBar', v); appFullscreenPaint(fsUI.on); }, get: () => (fsHidesBar() ? 'hide' : 'keep') },
         { key: 'quickCapture', label: 'Quick capture hotkey', hint: quickHotkeyNote || 'Ctrl + Alt + H from any program opens a box to jot a task or a reminder, then gets out of the way. Works while the app is running', type: 'toggle' },
         { key: 'spellcheck', label: 'Spell check', hint: 'Uses your computer’s own dictionary, so it stays offline', type: 'toggle' },
         { key: 'closeToTray', label: 'Close button (✕)', hint: 'Reminders and alarms only go off while the app is running. Quitting stops them until you open it again',
@@ -248,6 +251,11 @@
           ctl.onclick = r.action;
         } else if (r.type === 'toggle') {
           ctl = switchCtl(state.settings[r.key], (v) => setPref(r.key, v));
+        } else if (r.type === 'text') {
+          ctl = el('input', 'plain-input');
+          ctl.type = 'text'; ctl.maxLength = r.max; ctl.placeholder = r.placeholder; ctl.value = r.get();
+          ctl.setAttribute('aria-label', r.label);
+          ctl.onchange = () => r.set(ctl.value);
         } else if (r.type === 'login') {
           ctl = switchCtl(false, async (v, inp) => { if (api) inp.checked = await api.setLogin(v); });
           const inp = ctl.querySelector('input');

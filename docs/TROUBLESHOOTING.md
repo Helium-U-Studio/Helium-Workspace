@@ -102,6 +102,17 @@ keeps them safe. A forgotten `.hwlock` password cannot be recovered at all.
 A backup or a copied data folder came from a newer app. Install that version or newer; the
 vault is left exactly as it is until then.
 
+## The vault says its folder is not there (3.4)
+It is on a drive that is not connected, or it was moved or renamed. Connect the drive, or press **Choose where it is…** and pick
+the *Helium Vault* folder. Your files have not been changed.
+
+## Double-clicking a `.hwvault` file does not open Helium (3.4)
+The setup tells Windows that these files are Helium's; running Helium from an unpacked folder does not. Right-click the file ›
+Open with › Choose another app › Helium Workspace, and tick Always. Or open it from Library › Vault.
+
+## A vault file "belongs to another vault"
+It was made with a different vault, so with another key. On the computer it came from, use **Save a copy…** and add that here.
+
 ## A file opened from the vault is still on disk
 Copies opened in other programs are deleted when the vault locks and when the app closes. If
 the program still had the file open, Windows refuses the delete; the copy then goes at the next
@@ -209,7 +220,19 @@ The message says why: the core file is not Live2D Cubism Core for Web, the model
 
 ## Glass and Water (3.3.2)
 
-- **The Look setting changes nothing:** high contrast is on, or the computer asks for less transparency (Windows: Settings › Personalisation › Colours › Transparency effects). Helium keeps the current look then, and the setting says so.
-- **Water looks the same as Glass:** the graphics driver does not offer WebGL to Helium, or it was reset. Update the driver and start Helium again.
+- **The Look setting changes nothing:** high contrast is on, or the computer asks for less transparency (Windows: Settings › Personalisation › Colours › Transparency effects). Helium keeps its usual look then, and the setting says so.
+- **Water does not bend the background:** the graphics driver does not offer WebGL to Helium, or it was reset. Update the driver and start Helium again.
 - **Text is hard to read over a picture:** set How clear to Frosted, or raise Soften in Desktop › Background.
 - **A program's icon is still blurry:** the program has no large icon of its own. Right-click it › Change icon… to choose one.
+
+## Wi-Fi, Bluetooth, sound and brightness in Helium (3.4)
+
+- **No brightness slider for a monitor:** turn on DDC/CI in the monitor's own menu (its buttons), then open the Control Centre again. Some monitors, docks and TVs do not have it.
+- **No Wi-Fi or Bluetooth switch:** the computer has no such radio, or Windows does not let apps use it: Settings › Privacy & security › Radios.
+- **Nothing connects after airplane mode:** if Helium was closed while it was on, turn Wi-Fi and Bluetooth on again in Windows' own settings.
+- **A program is missing from the mixer:** it shows up once it plays a sound.
+- **On a Mac** there is no Bluetooth, brightness or mixer: macOS gives apps no public way to change them.
+
+## Dragging scrolls instead of selecting (3.4)
+
+Hold Shift while you drag, or turn off Settings › Drag the background to scroll.

@@ -99,5 +99,5 @@
     const a = list.indexOf(from), b = list.indexOf(to);
     document.body.style.setProperty('--in-x', a < 0 || b < 0 || a === b ? '0px' : a < b ? '26px' : '-26px');
   }
-  function wireFeel() { wireBars(); wireBounce(); wireGrow(); }
+  function wireFeel() { wireBars(); wireBounce(); wireGrow(); wireGrab(); wireSlide(); wireFsBar(); }
   window.heliumDiagnostics.feel = () => ({ bouncing: !!feel.bounce, at: feel.bounce ? feel.bounce.at : 0, bars: document.querySelectorAll('.sb-on').length });

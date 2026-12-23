@@ -2,6 +2,36 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.4.0 — 2026-12-23
+### Added
+- **The Vault is a folder you can see.** It is called *Helium Vault* and is wherever you choose (Documents to start with). Each file in it is encrypted and looks like `Notes.txt.hwvault`. Double-click one and Helium asks for the vault password, then shows it.
+- **Write inside the Vault**: New text file and New document. They are encrypted each time they save, by themselves. Nothing readable is written to the disk.
+- **Delete the original after adding a file.** Helium encrypts it, reads the encrypted copy back to check it, and then asks. The original does not go to the Recycle Bin.
+- **Hide the names in the Vault’s folder**, or move the Vault to another folder or drive.
+- **Switches for the computer** in the Control Centre and Widgets: Wi-Fi, Bluetooth, airplane mode, sound, the microphone, brightness, keep awake, Windows dark mode, lock and screen off. The **sound mixer** has a slider for each program.
+- **New widgets**: a Mac-style clock with six faces, the date, the month, Next up, battery and computer rings, and world clocks. **Edit** at the top of Widgets chooses which show and in what order. The clock, the switches and the mixer can also be cards on the Desktop.
+- **Your name in the greeting** (Settings › Appearance › Your name), and under it **a line from history** that changes each day. Click it for another. Each says where it is from, or “attributed” when nobody can show who said it.
+- **Drag an empty part of a page to scroll it**, with a glide when you let go. On the Notes space and other places where dragging used to select, hold Shift to select.
+### Changed
+- **Glass and Water now change the whole app**: every section, menu, window, button, switch, tick box, list and text box, down to the smallest pop-up. Glass has soft frost and rounded corners. Water has clear capsules with bright rims, and its switches turn into a lens while you hold them.
+- The look called Current is now called **Helium**.
+- The highlight in the bars slides to what you press, and menus and windows close softly.
+- **F11 keeps the bar at the top**, with a button in it to leave. Settings › App › Bar in full screen can hide it until the pointer touches the top edge.
+- “Move to the Vault” in the Library now tells you that the file on your PC it was added from is still there.
+### Fixed
+- **Full screen took the look with it**: the bar was gone and an empty strip was left.
+- In Water, the edges of cards showed through the bar at the top while scrolling.
+- Lab › API could show the word “null”.
+- A locked file (`.hwlock`) is read back and checked before it counts as made.
+### Removed
+- The ripples in Water.
+### Good to know
+- **Your old Vault moves into the new folder** the first time you unlock it. Every file is checked. The old copies are kept until you delete them in the Vault.
+- The Vault in this version cannot be opened by 3.3.2 or older.
+- The switches, the mixer and double-clicking a Vault file have not been tried on a Windows computer or a Mac yet.
+- Some monitors change brightness only after DDC/CI is turned on in their own menu.
+- On a Mac there is no Bluetooth, brightness or mixer, because macOS gives apps no public way to change them.
+
 ## 3.3.2 — 2026-12-23
 ### Added
 - **Three looks: Current, Glass and Water** (Settings › Appearance › Look). Glass makes the bars, menus, windows and Desktop cards see-through. Water does the same, bends the background at the edges like a droplet, and ripples where you point and press. Pages you read and write on stay solid. **How clear** sets how much shows through. You stay on Current until you pick another.

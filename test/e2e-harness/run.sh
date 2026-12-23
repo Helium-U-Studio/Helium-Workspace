@@ -65,6 +65,12 @@ export CAL_TEST_STARTER=$ROOT/starter-library
 export CAL_TEST_WATCH_LOCAL=http://127.0.0.1:$PORT/watch/
 export CAL_TEST_NO_OPEN=1
 export CAL_TEST_VAULT_FAST=1
+# the vault's folder, and the one it is moved to
+rm -rf /tmp/e2e-vault /tmp/e2e-vault2; mkdir -p /tmp/e2e-vault2
+export CAL_TEST_VAULT_DIR="/tmp/e2e-vault/Helium Vault"
+export CAL_TEST_PICK_VAULTDIR=/tmp/e2e-vault2
+# a stand-in for Wi-Fi, sound and the rest: a test never touches the computer it runs on
+export CAL_TEST_SYSTEM=1
 rm -rf "$CAL_DATA_DIR" && mkdir -p "$CAL_DATA_DIR"
 
 cd "$ROOT"

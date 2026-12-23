@@ -14,7 +14,7 @@
   const DESK_LOOK_VERSION = 2; // 2: the frosted look and the Dock (3.3.1)
   const pick = (v, list, d) => (list.some(([k]) => k === v) ? v : d);
   function deskLookDefault() {
-    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'frost', density: 'cozy', clock: 'big', greet: true, name: '', acts: true, web: true, dock: true, dockSections: true, dockGrow: true, dockSet: false, dockAll: true, dockHide: false, dockBadges: true, dockSecs: [...DOCK_SECTIONS], dockOrder: [], free: false, place: {}, v: DESK_LOOK_VERSION };
+    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'frost', density: 'cozy', clock: 'big', greet: true, name: '', quote: true, acts: true, web: true, dock: true, dockSections: true, dockGrow: true, dockSet: false, dockAll: true, dockHide: false, dockBadges: true, dockSecs: [...DOCK_SECTIONS], dockOrder: [], free: false, place: {}, v: DESK_LOOK_VERSION };
   }
   function cleanDeskLook(l) {
     const o = l && typeof l === 'object' ? l : {};
@@ -29,7 +29,7 @@
     // choices and stay
     const style = (o.v || 0) < DESK_LOOK_VERSION && o.style === 'solid' ? 'frost' : pick(o.style, DESK_STYLES, 'frost');
     return { order, size, style, density: o.density === 'compact' ? 'compact' : 'cozy', clock: pick(o.clock, DESK_CLOCKS, 'big'),
-      greet: o.greet !== false, name: typeof o.name === 'string' ? [...o.name].filter((c) => c >= ' ').join('').trim().slice(0, DESK_NAME_MAX) : '', acts: o.acts !== false, web: o.web !== false,
+      greet: o.greet !== false, quote: o.quote !== false, name: typeof o.name === 'string' ? [...o.name].filter((c) => c >= ' ').join('').trim().slice(0, DESK_NAME_MAX) : '', acts: o.acts !== false, web: o.web !== false,
       dock: o.dock !== false, dockSections: o.dockSections !== false, dockGrow: o.dockGrow !== false, dockSet: o.dockSet === true,
       // 3.3.2: the Dock in every section, hiding, badges, its order; and cards placed by hand (78-free-cards.js)
       dockAll: o.dockAll !== false, dockHide: o.dockHide === true, dockBadges: o.dockBadges !== false,
@@ -159,7 +159,7 @@
   function deskApplyPreset(id) {
     const p = DESK_PRESETS[id];
     if (!p) return;
-    state.desktop.cards = { ...(state.desktop.cards || {}), hidden: [...p.hidden] };
+    state.desktop.cards = { ...(state.desktop.cards || {}), hidden: [...new Set([...p.hidden, ...HD_LATER])] };
     setDeskLook({ ...p.look, free: false, place: {} }); // a preset is a layout of its own
   }
   // "Surprise me": a random style, density, clock and gradient (the user's own picture is kept)
@@ -242,6 +242,7 @@
       name.onchange = () => setDeskLook({ name: name.value });
       const g = el('div', 'dcu-greet'); g.append(greet, name);
       body.append(line('Greeting', g, 'Good morning, and your name if you like. Kept on this computer only'),
+        line('Quote', switchCtl(look.quote, (v) => setDeskLook({ quote: v })), 'A line from history under the greeting. Click it for another'),
         line('Quick actions', switchCtl(look.acts, (v) => setDeskLook({ acts: v })), '+ Event, + Task and the rest'),
         line('Web search box', switchCtl(look.web, (v) => setDeskLook({ web: v })), 'Needs internet when you use it'));
       body.append(el('h3', 'dcu-h', 'Dock'),
@@ -255,7 +256,7 @@
       const foot = el('div', 'dcu-foot');
       const bg = el('button', 'btn', 'Background…'); bg.type = 'button'; bg.onclick = () => { close(); openDeskBg(); };
       const reset = el('button', 'btn ghost', 'Reset to the usual look'); reset.type = 'button'; reset.dataset.dcu = 'reset';
-      reset.onclick = () => { state.desktop.cards = { ...(state.desktop.cards || {}), hidden: [] }; state.desktop.look = deskLookDefault(); save(); renderDesktop(); paint(); };
+      reset.onclick = () => { state.desktop.cards = { ...(state.desktop.cards || {}), hidden: [...HD_LATER] }; state.desktop.look = deskLookDefault(); save(); renderDesktop(); paint(); };
       foot.append(bg, reset);
       body.append(foot);
       const back = focusKey && body.querySelector(`[data-dcu="${focusKey}"]`);

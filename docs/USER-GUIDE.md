@@ -53,12 +53,20 @@ On macOS use Cmd in place of Ctrl.
 - **Leaving:** press any section at the top and it takes the whole window. The split button › **Back to the last split** (or Ctrl + \) brings the parts back.
 - **Saved layouts:** split button › **Save this layout…**, give it a name, and open it again from the same place. Up to 12.
 
-## Looks: Current, Glass and Water (3.3.2)
+## Looks: Helium, Glass and Water (3.4)
 - **Settings › Appearance › Look**, the Control Centre, or Ctrl + K › "Look: …".
-- **Current** is how Helium has looked. **Glass** makes the bar at the top, the side panel, the Desktop's cards, menus and windows see-through. **Water** does the same, bends the background at the edges of a card, and ripples where you point and press. It stands still when you do not touch it.
-- The calendar, projects, notes and documents stay solid in all three, so they are easy to read.
+- **Helium** is how the app has always looked (it was called Current). **Glass** is like a Mac: soft frost, rounded corners. **Water** is like an iPhone's Liquid Glass: clear capsules with bright rims, and what lies on the background bends it at the edges. Both change every section, menu, window and button.
 - **How clear**: Clear, Balanced or Frosted. Frosted is the easiest to read over a busy picture. *Soften* in Desktop › Background helps too.
-- High contrast, and a computer that asks for less transparency, keep the Current look. Water needs a graphics card driver that supports WebGL; without it, it looks like Glass.
+- High contrast, and a computer that asks for less transparency, keep the Helium look. Water needs a graphics card driver that supports WebGL; without it, its background does not bend.
+
+## Your name and the line of the day (3.4)
+- **Settings › Appearance › Your name** puts your name in the greeting. Empty, it only greets.
+- Under it is a line from history, a new one each day. Click it for another. It says where the words are from; *attributed* means people have long said they are theirs, but nobody can show it. Turn it off in Desktop › Customise › Quote.
+
+## Dragging the page (3.4)
+- Hold the left button on an empty part of a page and drag: the page follows and glides on when you let go. It does not start on text, buttons or cards.
+- Where dragging used to draw a selection box, hold **Shift** and drag.
+- Settings › Drag the background to scroll turns it off.
 
 ## Living wallpapers (3.3.2)
 - Desktop › **Background** › Living: Aurora, Tide, Drift, Night sky. They are drawn by Helium, so they work offline.
@@ -71,9 +79,17 @@ On macOS use Cmd in place of Ctrl.
 - **Customise › Lay the cards out by themselves** goes back to the usual layout. On a narrow window the cards line up by themselves.
 
 ## Control Centre, Mission Control and Quick Look (3.3.2)
-- **Control Centre** (Q, or the button beside Music): Private, notifications, full screen, living wallpaper, the focus timer, music and its volume, theme, look, and shortcuts to the tools.
+- **Control Centre** (Q, or the button beside Music): Private, notifications, full screen, living wallpaper, the focus timer, music and its volume, theme, look, shortcuts to the tools and, since 3.4, the computer's own switches.
 - **Mission Control** (F3, the button at the top on a wide window, or the Control Centre): the pictures show each section as you left it. Click one, or press its number. The pictures are only in memory and are dropped when you switch Private on or off or lock Helium.
 - **Quick Look** (Space): point at a file on the Desktop, an item in the Library, a Life Note, a sticky note, a card or event, or a paper in Library › Online, and press Space. PDFs show page by page. Nothing is changed or marked as read. On the notes space, tap Space; holding it still moves you around.
+
+## Widgets and the computer's switches (3.4)
+- **Widgets › Edit** chooses which widgets show and in what order. New ones: a clock (click it for another face), the date, the month, Next up, battery and computer, world clocks, and the controls.
+- **Controls** and the **Control Centre** switch Wi-Fi, Bluetooth, airplane mode, sound, the microphone, brightness, keep awake and Windows dark mode, lock the computer and turn the screen off. What your computer does not let apps change is not shown.
+- **Airplane mode** turns Wi-Fi and Bluetooth off, and brings back the ones that were on. It is Helium's own: Windows' airplane button does not light up. A Bluetooth mouse or keyboard stops working while it is on.
+- **Sound mixer**: one slider for each program that plays sound. Windows only.
+- On a Mac there is no Bluetooth, brightness or mixer.
+- Clock, Controls and Mixer can also be cards on the Desktop: Customise › turn them on.
 
 ## Notes beside a PDF (3.3.1)
 - Open a PDF in the Library and press **Notes beside**. Pick a Life Note or press **Start a note for this PDF**. The PDF remembers its note.
@@ -338,15 +354,20 @@ Speak and the words are typed in. It works offline; nothing you say leaves the c
 ## Vault (Library → Vault)
 The vault keeps files encrypted on this computer. Without the password nobody can read them, not even with this app. It works offline; nothing is sent anywhere.
 - **Make the vault**: choose a password (at least 8 characters; a few unusual words make a strong one). You then get a **recovery key**, shown only once: write it down or keep it in a password manager. **If you forget the password and lose the recovery key, the files cannot be recovered by anyone.**
-- **Add files…** encrypts copies of files into the vault. The originals stay where they were: delete them yourself if they shouldn't stay readable.
-- **Move a Library item in**: right-click it in the Library › **Move to the vault…**. It is encrypted and checked, then removed from the Library (its Library notes and highlights go with it).
-- Click a **PDF, picture or text file** to see it in the app; nothing decrypted is saved anywhere while you look. Other files: **⋯ › Open in its usual program…** puts a decrypted copy in a private temporary folder, deleted when the vault locks or the app closes (the other program may keep its own copy or list it in its recent files).
+- **The vault folder.** Your files are in a folder called *Helium Vault*, in Documents unless you chose another place. Each looks like `Notes.txt.hwvault`. **Double-click one**: Helium opens, asks for the vault password and shows it. You can rename, move or copy these files like any others. Keep the file called *Helium vault key - keep this* with them: with it and your password, the folder opens on another computer.
+- **New text file** and **New document** make files inside the vault. They save themselves, encrypted, as you type. Nothing you write there is on the disk in readable form.
+- **Add files…** encrypts files into the vault, opens each copy again to check it, and then asks whether to **delete the originals**. That skips the Recycle Bin. Recovery tools can sometimes still find a deleted file; BitLocker or FileVault protects against that. Helium will not delete files that belong to Windows or to an installed program.
+- **Move a Library item in**: right-click it in the Library › **Move to the vault…**. It is encrypted and checked, then removed from the Library (its Library notes and highlights go with it). The file on your computer that you once added it from is not touched: delete it yourself if it should not stay readable.
+- **File names in the folder** (in the vault's side panel): off, the files are called by letters and digits.
+- **Move the folder…** moves the vault to another folder or drive.
+- Click a **PDF, picture or text file** to see it in the app; nothing decrypted is saved anywhere while you look. Other files: **⋯ › Open in its usual program…** puts a decrypted copy in a private temporary folder. What you save there goes back into the vault, and the copy is deleted when the vault locks or the app closes (the other program may keep its own copy or list it in its recent files).
 - **⋯** also has **Save a copy (not encrypted)…**, **Rename…** and **Delete from the vault…** (that can't be undone).
 - **Lock now**, or it locks itself after the time under **Lock by itself after** (10 minutes to start with), and whenever the app closes.
 - **Forgot the password?** On the locked vault, **Use the recovery key**, then choose a new password. The recovery key keeps working.
 - **Change the password…** needs the current one; the files are not re-encrypted, so it is quick.
-- **Lock a file…** turns any file into `<name>.hwlock` beside it, with its own password (no recovery key). You can keep it anywhere, even in the cloud. **Unlock a file…** puts the file back beside it under its own name. Only Helium Workspace opens `.hwlock` files.
-- Backups and **Export everything** include the vault as it is on disk: encrypted. You need the password to open it on another computer.
+- **Lock a file…** turns any file into `<name>.hwlock` beside it, with its own password (no recovery key), checks it, and offers to delete the original. Double-clicking it opens Helium. You can keep it anywhere, even in the cloud. **Unlock a file…** puts the file back beside it under its own name. Only Helium Workspace opens `.hwlock` files.
+- **Export everything** includes the vault folder, encrypted. The daily backups do not: they hold your events, tasks and notes. Copy the *Helium Vault* folder yourself from time to time.
+- **From an older Helium:** the first time you unlock your vault in 3.4 its files move to the new folder, each one checked. The old copies are kept until you press **Delete the old copies…**. Version 3.3.2 and older cannot open the vault after that.
 
 ## Dropping files anywhere (3.0.1 test 4)
 - Drop any file, of any type and size, anywhere in Helium: it is kept in the Library. In the Library it goes on the shelf shown; elsewhere e-books go on **Books** and everything else on **Documents**. A note says where, with **Show**.
@@ -378,7 +399,7 @@ The vault keeps files encrypted on this computer. Without the password nobody ca
 - They are stereo, so headphones or speakers either side of you sound best. Each sound is built from layers of different lengths, so it does not noticeably repeat.
 
 ## Full screen and Stage (3.0.1 test 5)
-- **F11** puts Helium full screen (on a Mac, Cmd + Ctrl + F). Helium draws its own title bar, so full screen hides that too — and because the title bar holds the close and minimise buttons, a **Leave full screen (F11)** button appears in the top-right corner. It fades until you point at it. The side bar stays, so you can still move around.
+- **F11** puts Helium full screen (on a Mac, Cmd + Ctrl + F). The bar at the top stays, with a **Leave full screen (F11)** button in it. Settings › App › **Bar in full screen** can hide it: then it slides down when the pointer touches the top edge, and the button is in the corner.
 - **Stage** is the cinema view for one thing: a website in Internet, Lab › Online or Library › Browser, one of your own videos, or the YouTube player. The whole of Helium gets out of the way and the window goes full screen, so there is no border at all.
   - **Turn it on**: the **Stage (T)** button under the site, the **T** key, right-click a tab → Stage, or double-click your own video.
   - **Turn it off**: **Esc**, **T** again, or the **Leave Stage (Esc)** button.

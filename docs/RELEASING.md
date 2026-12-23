@@ -45,6 +45,11 @@ Pushing a tag such as `v3.1.0` does step 3 as well; the tag must match the versi
 **A trial:** the same with the box not ticked. The files are at the bottom of the run's page for 7 days. To
 repeat one system that failed, pick only that system, or use Re-run failed jobs on the same run.
 
+**"The job was not acquired by Runner":** GitHub had no free computer for it, so nothing of Helium's ran. Since
+November 2026 this is common for Apple-chip Macs (`macos-latest`), so the Mac version is built on an Intel one
+(`macos-26-intel`). It is still one app for both kinds of Mac. If that has none free either, pick the other one under
+*Which of GitHub's Macs*. On the Intel one, the check that the app starts covers its Intel half only.
+
 ## Before every push
 
 Everything here is public, for good: the files, the history, the names and emails on commits, and the build

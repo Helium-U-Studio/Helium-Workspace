@@ -118,6 +118,22 @@ Added in 3.3.1 (all optional; schema stays 9):
 
 An older version opens a file with these and ignores them; what it does not know in `desktop` and `settings` is left out when it saves.
 
+Added in 3.3.2 (all optional; schema stays 9):
+
+| Where | Field | Notes |
+|---|---|---|
+| `settings.prefs.look` | `"current"`, `"glass"` or `"water"` | anything else counts as `current` |
+| `settings.prefs.lookClear` | `"clear"`, `"balanced"` or `"frosted"` | how much shows through Glass and Water |
+| `settings.prefs.scrollBars` | `"fade"` or `"always"` | |
+| `settings.prefs.deskBg` | `kind` may be `"live"`; `live`: `aurora`, `tide`, `drift` or `stars`; `day`: boolean | `day`: the colours follow the clock (true unless it is false) |
+| `settings.prefs.deskBgWas` | a `deskBg.kind` | the background the Control Centre goes back to when the living one is turned off |
+| `desktop.iconsV` | 2 | which way the programs' pictures were read; a lower number or none means they are read again at the next start |
+| `desktop.items[].fan` | `"grid"` | a folder that opens as a grid from the Dock |
+| `desktop.look` | `free` (boolean), `place` (`{ card id: { x, y, w, h } }`) | cards placed by hand, on 12 columns; `w` 2 to 12, `h` 2 to 16. Overlaps in a file are pulled apart when it is read |
+| `desktop.look` | `dockAll`, `dockHide`, `dockBadges` (booleans), `dockSecs` (section names, in order), `dockOrder` (item ids, in order) | a section not in `dockSecs` is off the Dock |
+
+3.3.1 opens a file with these: a living wallpaper shows as the default background, and the cards lie as they did before.
+
 ### Project pages (version 9)
 
 `{ id, ws, parent, pos, column, order, title, summary, banner, html, cards, sensitive?, created, updated }`

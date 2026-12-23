@@ -1,6 +1,6 @@
 {
   "name": "calendar",
-  "version": "3.3.1",
+  "version": "3.3.2",
   "license": "MIT",
   "description": "Helium Workspace by Helium U Studios (Tauri + Rust)",
   "scripts": {
@@ -9,7 +9,7 @@
     "build:web": "node scripts/build-web.mjs && node scripts/build-dist.mjs",
     "lint": "node scripts/build-web.mjs --check && eslint .",
     "test": "npm run test:js && npm run test:rust",
-    "test:js": "node --test test/recurrence.test.js test/ics.test.js test/remind.test.js test/export.test.js test/calc.test.js test/srs.test.js test/refs.test.js test/zones.test.js test/fidget.test.js test/play.test.js test/games.test.js test/games2.test.js test/games3.test.js test/lab.test.js test/habits.test.js test/sheet.test.js test/seqid.test.js test/plfind.test.js test/nlevent.test.js test/meeting.test.js test/review.test.js test/speak.test.js test/importers.test.js test/graph.test.js test/ambient.test.js test/privacy-secrets.test.js test/lsp.test.js test/chess.test.js test/seqformats.test.js test/traits.test.js test/genetools.test.js test/pages.test.js test/assist.test.js test/cover.test.js test/splits.test.js",
+    "test:js": "node --test test/recurrence.test.js test/ics.test.js test/remind.test.js test/export.test.js test/calc.test.js test/srs.test.js test/refs.test.js test/zones.test.js test/fidget.test.js test/play.test.js test/games.test.js test/games2.test.js test/games3.test.js test/lab.test.js test/habits.test.js test/sheet.test.js test/seqid.test.js test/plfind.test.js test/nlevent.test.js test/meeting.test.js test/review.test.js test/speak.test.js test/importers.test.js test/graph.test.js test/ambient.test.js test/privacy-secrets.test.js test/lsp.test.js test/chess.test.js test/seqformats.test.js test/traits.test.js test/genetools.test.js test/pages.test.js test/assist.test.js test/cover.test.js test/splits.test.js test/cardgrid.test.js test/wall.test.js",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml",
     "clippy": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings"

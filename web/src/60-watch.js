@@ -280,7 +280,7 @@
   // something of the page's own is open over Watch, so the tab has to make way
   function watchCovered() {
     if (PANE && !HOST.offset(PANE)) return true; // the host shows something over the parts, or is moving them
-    return !!document.querySelector('.overlay:not([hidden]), #palette:not([hidden]), #widgets:not([hidden]), .music-pop:not([hidden]), #split-pop:not([hidden]), #split-layer:not([hidden]), .ctx-menu:not([hidden]), dialog[open], #lock-screen:not([hidden])');
+    return !!document.querySelector('.overlay:not([hidden]), #palette:not([hidden]), #widgets:not([hidden]), .music-pop:not([hidden]), #split-pop:not([hidden]), #cc-pop:not([hidden]), .ql, #split-layer:not([hidden]), .ctx-menu:not([hidden]), dialog[open], #lock-screen:not([hidden])');
   }
   function watchHidden(id) {
     // a tab leaving the screen: hidden, its media paused, the clock started for pause and sleep

@@ -142,10 +142,13 @@
   }
 
   // ----- the Dock -----
-  // What is in it: what you put there, or until you choose, the first few of your programs
+  // What is in it: what you put there, or until you choose, the first few of your programs; in the
+  // order you dragged them into (look.dockOrder), new ones last
   function deskDockItems() {
-    const all = vDeskItems();
-    return (deskLook().dockSet ? all.filter((x) => x.dock) : all.filter((x) => x.kind !== 'folder').slice(0, DOCK_FIRST)).slice(0, DOCK_MAX);
+    const all = vDeskItems(), look = deskLook();
+    const at = new Map(look.dockOrder.map((id, i) => [id, i]));
+    return (look.dockSet ? all.filter((x) => x.dock) : all.filter((x) => x.kind !== 'folder' && !x.parent).slice(0, DOCK_FIRST))
+      .map((x, i) => [x, at.has(x.id) ? at.get(x.id) : 1000 + i]).sort((x, y) => x[1] - y[1]).map((x) => x[0]).slice(0, DOCK_MAX);
   }
   function deskDockKeep(it, on) {
     const now = new Set(deskDockItems().map((x) => x.id));
@@ -154,6 +157,41 @@
     // the first choice settles what was only a suggestion until then
     for (const x of deskItems()) { if (now.has(x.id)) x.dock = true; else delete x.dock; }
     setDeskLook({ dockSet: true });
+  }
+  // the number on a section: tasks due today or late (Calendar), the same for cards (Projects),
+  // and flashcards to study (Library). Nothing hidden from a stream is counted.
+  function dockBadge(m) {
+    if (!deskLook().dockBadges) return 0;
+    if (m === 'library') return dueCards('all').length;
+    if (m !== 'calendar' && m !== 'boards') return 0;
+    const end = R.addDays(R.startOfDay(new Date()), 1);
+    return vEvents().filter((e) => isTask(e) && !!e.board === (m === 'boards') && e.start && !isRepeating(e) && !(e.done || []).length && R.parse(e.start) < end).length;
+  }
+  // a dot: the section on show, and one that is keeping something open for you
+  const dockOpen = (m) => state.mode === m || (m === 'watch' && watchUI.open.length > 0) || (m === 'library' && !!libUI.open);
+  // right-click on a section: what you had in it lately
+  function dockRecent(m) {
+    const cut = (t) => { const s = String(t || ''); return s.length > 44 ? `${s.slice(0, 43)}…` : s; };
+    const by = (f) => (a, b) => String(f(b) || '').localeCompare(String(f(a) || ''));
+    if (m === 'calendar') {
+      const now = new Date();
+      return [{ label: '+ New event', fn: () => openEditor(null, { type: 'event' }) }, { label: '+ New task', fn: () => openEditor(null, { type: 'task' }) },
+        ...R.allOccurrences(vEvents().filter((e) => e.start && !e.board), now, R.addDays(now, 7)).filter((o) => !isDone(o)).sort((a, b) => a.start - b.start).slice(0, 5).map((o) => ({ label: cut(evT(o.ev, '(untitled)')), key: whenText(o).split(' – ')[0], fn: () => openEditor(o) }))];
+    }
+    if (m === 'boards') return state.workspaces.flatMap((w) => w.boards.filter((b) => !pvGoneBoard(b, w))).slice(0, 7).map((b) => ({ label: cut(boardName(b)), fn: () => prOpenBoard(b.id) }));
+    if (m === 'notes') return [{ label: '+ New note', fn: () => newNote() }, ...vNotes().filter((n) => !n.kind && (n.title || textOf(n.html))).sort(by((n) => n.updated)).slice(0, 5).map((n) => ({ label: cut(pvItem(n, n.title || textOf(n.html))), fn: () => { setMode('notes'); noteSel.clear(); noteSel.add(n.id); paintSel(); const at = document.querySelector(`.note[data-id="${n.id}"]`); if (at) at.scrollIntoView({ block: 'center', inline: 'center' }); } }))];
+    if (m === 'library') return [...vLibItems()].sort((a, b) => ((b.pos && b.pos.at) || 0) - ((a.pos && a.pos.at) || 0)).slice(0, 6).map((x) => ({ label: cut(pvItem(x, x.title)), fn: () => goLibrary('shelves', () => openLibrary(x.id)) }));
+    if (m === 'lab') return LAB_SECTIONS.map(([id, name]) => ({ label: name, fn: () => { if (state.mode !== 'lab') setMode('lab'); goLabSection(id); } }));
+    if (m === 'watch') return watchUI.open.map((id) => watchSite(id)).filter((x) => x && !watchGoneSite(x)).slice(0, 7).map((x) => ({ label: cut(watchName(x)), fn: () => { setMode('watch'); watchPick(x.id); } }));
+    if (m === 'settings') return LOOKS.map(([id, label]) => ({ label: `${lookSet() === id ? '✓' : '  '} Look: ${label}`, fn: () => setPref('look', id) }));
+    return [];
+  }
+  function dockSectionMenu(m, x, y) {
+    const recent = dockRecent(m);
+    showMenu(x, y, [{ label: `Open ${APP_ICONS[m][0]}`, fn: () => setMode(m) }, recent.length ? null : false, ...recent, null,
+      !PANE && state.mode !== m && { label: 'Open beside this section', fn: () => splitPut(1, m, 'halves') },
+      { label: 'Take off the Dock', fn: () => { setDeskLook({ dockSecs: deskLook().dockSecs.filter((k) => k !== m) }); dockEdgeHide(); toast(`${APP_ICONS[m][0]} is off the Dock. Customise puts it back.`, null, { safe: true }); } },
+      { label: 'Dock settings…', fn: () => openDeskCustomise() }]);
   }
   function deskDock() {
     const look = deskLook();
@@ -166,21 +204,30 @@
       b.type = 'button';
       b.setAttribute('aria-label', label);
       b.append(face, el('span', 'dock-tip', label));
-      b.onclick = () => { if (!calmMotion()) { b.classList.add('hop'); setTimeout(() => b.classList.remove('hop'), 600); } fn(); };
+      b.onclick = () => { if (!calmMotion()) { b.classList.add('hop'); setTimeout(() => b.classList.remove('hop'), 600); } fn(b); };
       if (more) more(b);
       bar.append(b);
     };
     if (look.dockSections) {
-      for (const m of ['calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings']) {
-        put(appIcon(m), APP_ICONS[m][0], () => setMode(m), (b) => { b.dataset.goto = m; splitDragSource(b, m); });
+      for (const m of look.dockSecs) {
+        put(appIcon(m), APP_ICONS[m][0], () => { dockEdgeHide(); setMode(m); }, (b) => {
+          b.dataset.goto = m;
+          const n = dockBadge(m);
+          if (n) { b.append(el('span', 'dock-badge', n > 99 ? '99+' : String(n))); b.setAttribute('aria-label', `${APP_ICONS[m][0]}, ${n} ${m === 'library' ? 'to study' : 'due'}`); }
+          b.classList.toggle('open', dockOpen(m));
+          b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); dockSectionMenu(m, e.clientX, e.clientY); };
+          dockDrag(b, bar, m, null);
+        });
       }
     }
     const mine = deskDockItems();
-    if (mine.length && look.dockSections) bar.append(el('span', 'dock-line'));
+    if (mine.length && look.dockSections && look.dockSecs.length) bar.append(el('span', 'dock-line'));
     for (const it of mine) {
-      put(deskFace(it), it.name, () => deskOpen(it), (b) => {
+      put(deskFace(it), it.name, (b) => { if (it.kind === 'folder') return dockFan(it, b); dockEdgeHide(); return deskOpen(it); }, (b) => {
         b.dataset.dock = it.id;
+        if (it.kind === 'folder') b.setAttribute('aria-haspopup', 'menu');
         b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); deskMenu(it, e.clientX, e.clientY); };
+        dockDrag(b, bar, null, it);
       });
     }
     if (!bar.childElementCount) return null;
@@ -189,16 +236,200 @@
     dock.ondragover = (e) => { if (deskUI.drag) { e.preventDefault(); dock.classList.add('over'); } };
     dock.ondragleave = (e) => { if (!dock.contains(e.relatedTarget)) dock.classList.remove('over'); };
     dock.ondrop = (e) => { const id = deskUI.drag; if (!id) return; e.preventDefault(); e.stopPropagation(); deskUI.drag = null; dock.classList.remove('over'); const it = deskItems().find((x) => x.id === id); if (it) deskDockKeep(it, true); };
-    // arrow keys walk along it
+    // arrow keys walk along it; with Shift they move the icon itself
     dock.onkeydown = (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      const list = [...bar.querySelectorAll('.dock-it')], i = list.indexOf(document.activeElement);
+      const list = [...bar.querySelectorAll('.dock-it')], i = list.indexOf(document.activeElement), d = e.key === 'ArrowRight' ? 1 : -1;
       if (i < 0) return;
       e.preventDefault();
-      list[(i + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length].focus();
+      if (!e.shiftKey) return list[(i + d + list.length) % list.length].focus();
+      const a = list[i], b = list[i + d];
+      if (!b || !!a.dataset.goto !== !!b.dataset.goto) return undefined;
+      if (d > 0) b.after(a); else b.before(a);
+      a.focus();
+      return dockKeepOrder(bar);
     };
     if (look.dockGrow && !calmMotion()) dockGrow(bar);
     return dock;
+  }
+  // the order in the bar is the order kept
+  function dockKeepOrder(bar) {
+    const secs = [...bar.querySelectorAll('[data-goto]')].map((b) => b.dataset.goto), mine = [...bar.querySelectorAll('[data-dock]')].map((b) => b.dataset.dock);
+    state.desktop.look = cleanDeskLook({ ...deskLook(), dockOrder: mine, ...(secs.length ? { dockSecs: secs } : {}) });
+    save();
+  }
+  // Dragging an icon: along the bar it changes places; pulled out of the bar, a section goes beside
+  // the one on show (split view) and one of your own things comes off the Dock.
+  function dockDrag(b, bar, mode, it) {
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || PANE) return;
+      const from = { x: e.clientX, y: e.clientY };
+      let kind = '', left = 0;
+      const swallow = (c) => { c.preventDefault(); c.stopImmediatePropagation(); };
+      const away = (ev) => { const r = bar.getBoundingClientRect(); return ev.clientY < r.top - 34; };
+      const place = (ev) => {
+        b.style.transform = '';
+        b.style.transform = `translate(${ev.clientX - left - b.getBoundingClientRect().left}px, ${Math.min(0, ev.clientY - from.y)}px)`;
+      };
+      const move = (ev) => {
+        if (!kind) {
+          if (Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < SPLIT_DRAG_PX) return;
+          kind = 'order';
+          closeMenu(); fanClose();
+          b.addEventListener('click', swallow, true);
+          left = from.x - b.getBoundingClientRect().left;
+          bar.classList.add('sorting'); b.classList.add('held');
+        }
+        if (kind === 'split') return void splitDragMove(ev.clientX, ev.clientY);
+        if (away(ev) && mode) { // out of the bar: this is a section on its way to a side of the window
+          kind = 'split';
+          b.style.transform = ''; b.classList.remove('held'); bar.classList.remove('sorting');
+          splitDragStart(mode, null);
+          return void splitDragMove(ev.clientX, ev.clientY);
+        }
+        b.classList.toggle('leaving', away(ev) && !!it);
+        for (const n of bar.querySelectorAll(mode ? '[data-goto]' : '[data-dock]')) {
+          if (n === b) continue;
+          const r = n.getBoundingClientRect(), mid = r.left + r.width / 2, after = !!(b.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
+          if (after && ev.clientX > mid) n.after(b); else if (!after && ev.clientX < mid) n.before(b); else continue;
+          if (!calmMotion()) { const q = n.getBoundingClientRect(); n.animate([{ transform: `translateX(${r.left - q.left}px)` }, { transform: 'none' }], { duration: 170, easing: 'ease-out' }); }
+        }
+        place(ev);
+      };
+      const done = (ev) => {
+        for (const [n, f] of [['pointermove', move], ['pointerup', done], ['pointercancel', done]]) document.removeEventListener(n, f, true);
+        document.removeEventListener('keydown', esc, true);
+        setTimeout(() => b.removeEventListener('click', swallow, true), 60);
+        if (!kind) return;
+        if (kind === 'split') { if (splitUI.drag) splitDragEnd(ev.type === 'pointerup'); return; }
+        const off = ev.type === 'pointerup' && it && away(ev);
+        b.style.transform = ''; b.classList.remove('held', 'leaving'); bar.classList.remove('sorting');
+        if (off) { deskDockKeep(it, false); toast(`“${it.name}” is off the Dock. It is still on the Desktop.`); dockEdgeHide(); } else if (ev.type === 'pointerup') dockKeepOrder(bar); else if (state.mode === 'desktop') renderDesktop(); else dockEdgeHide();
+      };
+      const esc = (ev) => { if (ev.key === 'Escape' && kind) { ev.preventDefault(); ev.stopImmediatePropagation(); if (splitUI.drag) splitUI.drag.drop = null; done({ type: 'cancel' }); } };
+      document.addEventListener('pointermove', move, true);
+      document.addEventListener('pointerup', done, true);
+      document.addEventListener('pointercancel', done, true);
+      document.addEventListener('keydown', esc, true);
+    });
+  }
+
+  // ----- a folder in the Dock opens as a fan, or as a grid when there is more in it -----
+  const FAN_MAX = 8;
+  let fanBox = null;
+  function fanClose(back) {
+    if (!fanBox) return;
+    const f = fanBox;
+    fanBox = null;
+    document.removeEventListener('pointerdown', f.out, true);
+    document.removeEventListener('keydown', f.key, true);
+    window.removeEventListener('blur', f.gone);
+    f.btn.classList.remove('fanned'); f.btn.removeAttribute('aria-expanded');
+    f.el.remove();
+    if (back && f.btn.isConnected) f.btn.focus();
+  }
+  function dockFan(it, btn) {
+    if (fanBox && fanBox.id === it.id) return fanClose(true);
+    fanClose();
+    const items = deskIn(it.id), kind = it.fan === 'grid' || items.length > FAN_MAX ? 'grid' : 'fan';
+    const r = btn.getBoundingClientRect(), box = el('div', `fan fan-${kind}`);
+    box.setAttribute('role', 'menu'); box.setAttribute('aria-label', it.name);
+    const tile = (face, label, fn) => { const b = el('button', 'fan-it'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.append(face, el('span', 'fan-name', label)); b.onclick = () => { fanClose(); fn(); }; return b; };
+    const go = el('span', 'dt-icon fan-go', '↗');
+    const open = tile(go, items.length ? 'Open the folder' : 'Empty. Open the folder', () => { dockEdgeHide(); deskUI.folder = it.id; deskUI.sel = null; if (state.mode === 'desktop') renderDesktop(); else setMode('desktop'); });
+    const list = [...items.map((x) => { const t = tile(deskFace(x), x.name, () => { dockEdgeHide(); deskOpen(x); }); t.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); fanClose(); deskMenu(x, e.clientX, e.clientY); }; return t; }), open];
+    const lean = r.left > window.innerWidth * 0.62 ? -1 : 1; // towards the middle of the window
+    const calm = calmMotion();
+    if (kind === 'fan') {
+      box.style.left = `${r.left + r.width / 2}px`; box.style.bottom = `${window.innerHeight - r.top + 8}px`;
+      box.classList.toggle('to-left', lean < 0);
+      list.forEach((t, i) => {
+        const x = lean * (i ** 1.65) * 2.1, y = -i * 58, turn = lean * i * 1.5;
+        t.style.transform = `translate(${x}px, ${y}px) rotate(${turn}deg)`;
+        if (!calm) t.animate([{ transform: 'translate(0, 46px) scale(.3)', opacity: 0 }, { transform: t.style.transform, opacity: 1 }], { duration: 260, delay: i * 18, easing: 'cubic-bezier(.2, .9, .3, 1.18)', fill: 'backwards' });
+      });
+      box.append(...list);
+    } else {
+      const grid = el('div', 'fan-grid'); grid.append(...list);
+      box.append(el('div', 'fan-h', it.name), grid);
+      box.style.bottom = `${window.innerHeight - r.top + 14}px`;
+      if (!calm) box.animate([{ transform: 'translateY(40px) scale(.4)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2, .9, .3, 1.1)' });
+    }
+    document.body.append(box);
+    if (kind === 'grid') { const w = box.offsetWidth; box.style.left = `${Math.max(10, Math.min(window.innerWidth - w - 10, r.left + r.width / 2 - w / 2))}px`; }
+    btn.classList.add('fanned'); btn.setAttribute('aria-expanded', 'true');
+    const out = (e) => { if (!box.contains(e.target) && !btn.contains(e.target)) fanClose(); };
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return fanClose(true); }
+      const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+      if (!d) return undefined;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const i = list.indexOf(document.activeElement), step = kind === 'fan' ? d : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+      return list[(i + step + list.length) % list.length].focus();
+    };
+    const gone = () => fanClose();
+    fanBox = { id: it.id, el: box, btn, out, key, gone };
+    document.addEventListener('pointerdown', out, true);
+    document.addEventListener('keydown', key, true);
+    window.addEventListener('blur', gone);
+    list[0].focus({ preventScroll: true });
+    return undefined;
+  }
+
+  // ----- the Dock in the other sections: it comes up when the pointer rests at the bottom edge -----
+  // Made when it is wanted and removed when it goes, so nothing has to keep it up to date.
+  const DOCK_EDGE_PX = 3, DOCK_WAIT_MS = 170, DOCK_LEAVE_MS = 380;
+  const dockEdge = { el: null, timer: 0, leave: 0 };
+  const dockEdgeAllowed = () => { const l = deskLook(); return l.dock && (state.mode === 'desktop' ? l.dockHide : l.dockAll) && state.mode !== 'split' && !watchIsShown() && !stageOn() && !document.querySelector('.overlay:not([hidden]), .agenda-full, .lock-screen, .split-dragging, .hd-dragging'); };
+  function dockEdgeShow() {
+    if (dockEdge.el || !dockEdgeAllowed()) return;
+    const d = deskDock();
+    if (!d) return;
+    d.classList.add('edge');
+    dockEdge.el = d;
+    document.body.append(d);
+  }
+  function dockEdgeHide() {
+    clearTimeout(dockEdge.timer); clearTimeout(dockEdge.leave);
+    dockEdge.timer = 0; dockEdge.leave = 0;
+    fanClose();
+    const d = dockEdge.el;
+    if (!d) return;
+    dockEdge.el = null;
+    if (calmMotion()) return d.remove();
+    d.classList.add('going');
+    setTimeout(() => d.remove(), 200);
+    return undefined;
+  }
+  function wireDockEdge() {
+    document.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      if (!dockEdge.el) {
+        const at = e.clientY >= window.innerHeight - DOCK_EDGE_PX && Math.abs(e.clientX - window.innerWidth / 2) < window.innerWidth * 0.36 && !e.buttons;
+        if (!at) { clearTimeout(dockEdge.timer); dockEdge.timer = 0; } else if (!dockEdge.timer) dockEdge.timer = setTimeout(() => { dockEdge.timer = 0; dockEdgeShow(); }, DOCK_WAIT_MS);
+        return;
+      }
+      const r = dockEdge.el.firstChild.getBoundingClientRect();
+      const inside = e.clientY > r.top - 40 && e.clientX > r.left - 60 && e.clientX < r.right + 60;
+      if (inside || e.buttons || fanBox || !$('#ctx-menu').hidden) { clearTimeout(dockEdge.leave); dockEdge.leave = 0; } else if (!dockEdge.leave) dockEdge.leave = setTimeout(dockEdgeHide, DOCK_LEAVE_MS);
+    }, { passive: true });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dockEdge.el && !fanBox) dockEdgeHide(); });
+    window.addEventListener('blur', () => { if (dockEdge.el) dockEdgeHide(); });
+  }
+
+  // ----- the programs' own icons, read again once (3.3.2) -----
+  // Until 3.3.2 Helium kept the 32-pixel picture with Windows' shortcut arrow drawn on it.
+  const DESK_ICONS_VERSION = 2;
+  async function deskIconsFresh() {
+    if ((state.desktop.iconsV || 0) >= DESK_ICONS_VERSION || !api || !api.launcherIcons || readOnly) return;
+    const apps = deskItems().filter((x) => x.kind === 'app');
+    try {
+      const got = apps.length ? await api.launcherIcons(apps.map((x) => x.path)) : {};
+      for (const x of deskItems()) if (x.kind === 'app' && validIcon(got[x.path])) x.icon = got[x.path];
+      state.desktop.iconsV = DESK_ICONS_VERSION;
+      save({ quiet: true });
+      if (state.mode === 'desktop') renderDesktop();
+    } catch (e) { console.warn('desktop icons', e); } // tried again at the next start
   }
   // The icons near the pointer grow, most under it. Widths are worked out from where the icons rest,
   // so the bar does not chase itself as it widens.
@@ -209,8 +440,8 @@
       if (!bar.isConnected || !rest) return;
       rest.forEach(({ n, mid }) => { const d = Math.abs(x - mid); n.style.setProperty('--grow', d < DOCK_REACH ? (1 + DOCK_GROW * Math.cos((d / DOCK_REACH) * (Math.PI / 2)) ** 2).toFixed(3) : '1'); });
     };
-    bar.onpointerenter = () => { rest = [...bar.querySelectorAll('.dock-it')].map((n) => { const r = n.getBoundingClientRect(); return { n, mid: r.left + r.width / 2 }; }); bar.classList.add('live'); };
-    bar.onpointermove = (e) => { if (e.pointerType === 'touch') return; x = e.clientX; if (!frame) frame = requestAnimationFrame(apply); };
+    bar.onpointerenter = () => { if (bar.classList.contains('sorting')) return; rest = [...bar.querySelectorAll('.dock-it')].map((n) => { const r = n.getBoundingClientRect(); return { n, mid: r.left + r.width / 2 }; }); bar.classList.add('live'); };
+    bar.onpointermove = (e) => { if (e.pointerType === 'touch' || !rest) return; if (bar.classList.contains('sorting')) return void bar.onpointerleave(); x = e.clientX; if (!frame) frame = requestAnimationFrame(apply); };
     bar.onpointerleave = () => { if (frame) cancelAnimationFrame(frame); frame = 0; rest = null; bar.classList.remove('live'); bar.querySelectorAll('.dock-it').forEach((n) => n.style.removeProperty('--grow')); };
   }
-  window.heliumDiagnostics.dock = () => ({ mine: deskDockItems().map((x) => x.name), shown: document.querySelectorAll('.dock .dock-it').length });
+  window.heliumDiagnostics.dock = () => ({ secs: deskLook().dockSecs, edge: !!dockEdge.el, fan: fanBox ? fanBox.el.querySelectorAll('.fan-it').length : 0, mine: deskDockItems().map((x) => x.name), shown: document.querySelectorAll('.dock .dock-it').length });

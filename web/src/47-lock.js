@@ -25,6 +25,7 @@
   }
   function lockScreen(reminders) {
     document.body.classList.add('is-locked');
+    missionForget(); ccOpen(false); dockEdgeHide(); qlClose();
     const box = el('div', 'lock-screen');
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'lock-title');
     const card = el('form', 'lock-card');

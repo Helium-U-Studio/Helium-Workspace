@@ -7,10 +7,12 @@
     const root = document.documentElement.style;
     root.setProperty('--accent', s.accent);
     root.setProperty('--accent-ink', inkFor(s.accent));
+    document.body.classList.toggle('bars-stay', s.scrollBars === 'always'); // 77-feel.js
     document.body.spellcheck = !!s.spellcheck;
     // 2.7: high contrast, and less motion everywhere (or as the computer asks)
     document.body.classList.toggle('hc', s.contrast === 'high');
     document.body.classList.toggle('calm', calmMotion());
+    lookApply(); // Glass and Water, and the wall behind them (76-looks.js)
     // notes background: only a plain #rrggbb is ever put into the page's styles
     const bg = /^#[0-9a-f]{6}$/i.test(s.notesBg || '') ? s.notesBg : '';
     if (bg) root.setProperty('--notes-bg', bg); else root.removeProperty('--notes-bg');
@@ -113,13 +115,16 @@
     return [
       ['Appearance', [
         { key: 'theme', label: 'Theme', options: [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match my computer']] },
+        { key: 'look', label: 'Look', hint: state.settings.contrast === 'high' ? 'High contrast is on, so Helium keeps the current look' : seeThroughMQ.matches ? 'This computer asks for less transparency, so Helium keeps the current look' : 'Glass: see-through bars, menus and cards. Water: the same, bending the background like a droplet and rippling when touched. Pages you read and write on stay solid', type: 'look', options: LOOKS },
+        ...(lookSet() !== 'current' ? [{ key: 'lookClear', label: 'How clear', hint: 'Frosted is the easiest to read over a busy picture', options: LOOK_CLEAR }] : []),
         { key: 'accent', label: 'Accent colour', type: 'color', hint: 'Buttons, today’s date and highlights' },
         { key: 'notesBg', label: 'Notes background', hint: 'The colour behind your sticky notes and drawing', type: 'anycolor' },
         { key: 'zoom', label: 'Size', hint: 'Text and layout', options: [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Extra large']] },
         { key: 'h12', label: 'Time format', options: [[false, '24-hour (14:30)'], [true, '12-hour (2:30 pm)']] },
         { key: 'clockSeconds', label: 'Show seconds on the clock', type: 'toggle' },
         { key: 'contrast', label: 'Contrast', hint: 'High contrast: pure black and white, brighter lines and thicker focus rings', options: [['normal', 'Normal'], ['high', 'High contrast']] },
-        { key: 'motion', label: 'Motion', hint: 'Less motion turns off animations, sliding and bouncing everywhere in Helium (characters stand still, toys stop sooner)', options: [['system', 'Match my computer'], ['reduce', 'Less motion'], ['full', 'Full motion']] },
+        { key: 'scrollBars', label: 'Scroll bars', hint: 'Fade away: thin bars that show while you scroll, or when the pointer is at the edge', options: [['fade', 'Fade away'], ['always', 'Always show']] },
+        { key: 'motion', label: 'Motion', hint: 'Less motion turns off animations, sliding, bouncing, ripples and moving backgrounds everywhere in Helium (characters stand still, toys stop sooner)', options: [['system', 'Match my computer'], ['reduce', 'Less motion'], ['full', 'Full motion']] },
       ]],
       ['Calendar', [
         { key: 'weekStart', label: 'Week starts on', options: [[1, 'Monday'], [0, 'Sunday'], [6, 'Saturday']] },
@@ -260,6 +265,9 @@
           reset.disabled = !state.settings[r.key];
           reset.onclick = () => setPref(r.key, '');
           ctl.append(pick, reset);
+        } else if (r.type === 'look') {
+          ctl = lookPicker(); // three small pictures (76-looks.js)
+          row.classList.add('set-look');
         } else if (r.type === 'color') {
           ctl = el('div', 'swatches');
           paintSwatches(ctl, state.settings[r.key], (c) => setPref(r.key, c));
@@ -299,6 +307,13 @@
   }
 
 
+  // the computer's own list of what is running, by the name it has there
+  const taskManagerName = () => (api && api.platform === 'darwin' ? 'Activity Monitor' : api && api.platform === 'linux' ? 'System monitor' : 'Task Manager');
+  async function openTaskManager() {
+    if (PANE) return paneAsk('openTaskManager');
+    if (!api || !api.openTaskManager) return toast('This needs the desktop app.');
+    try { await api.openTaskManager(); } catch (e) { toast(String(e && e.message || e)); }
+  }
   async function openTerminal(admin) {
     if (!api || !api.openTerminal) return toast('This needs the desktop app.');
     try { await api.openTerminal(admin); } catch (e) { toast(String(e && e.message || e)); }

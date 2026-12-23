@@ -257,6 +257,7 @@
       r.onclick = fn;
       card.append(r);
     };
+    row(taskManagerName(), api && api.platform === 'win32' ? 'Ctrl+Shift+Esc' : '›', openTaskManager, 'wg-taskmgr');
     row('Quick capture', 'Ctrl+Alt+H', () => { closeWidgets(); openQuick(''); }, 'wg-quick');
     row(mac ? 'Open Terminal' : 'Open PowerShell', '›', () => openTerminal(false), 'wg-shell');
     if (!mac) row('PowerShell as administrator', '›', () => openTerminal(true), 'wg-shell-admin');

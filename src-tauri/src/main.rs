@@ -246,6 +246,19 @@ async fn launcher_pick(app: AppHandle, state: State<'_, AppState>) -> Result<Val
     launcher::add_picked(&state.data_dir, &path)
 }
 
+/// The icons of programs already on the Desktop, read again: `{ path: icon }`.
+#[tauri::command]
+async fn launcher_icons(state: State<'_, AppState>, paths: Vec<String>) -> Result<Value, String> {
+    let dir = state.data_dir.clone();
+    off_the_pool(move || Ok(launcher::icons(&dir, &paths))).await
+}
+
+/// Opens Task Manager (Activity Monitor on a Mac).
+#[tauri::command]
+async fn open_task_manager() -> Result<(), String> {
+    off_the_pool(launcher::open_task_manager).await
+}
+
 /// Starts a program that is on the desktop (only ones the launcher found or the user picked).
 #[tauri::command]
 async fn launcher_open(state: State<'_, AppState>, path: String) -> Result<(), String> {
@@ -3824,6 +3837,8 @@ fn main() {
                     launcher_scan,
                     launcher_pick,
                     launcher_open,
+                    launcher_icons,
+                    open_task_manager,
                     projects_list,
                     projects_add,
                     projects_remove,

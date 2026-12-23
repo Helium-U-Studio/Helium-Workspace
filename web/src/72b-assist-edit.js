@@ -5,11 +5,11 @@
   // until the person has seen what would change and allowed it.
   // Settings an assistant may see and change. Not here: anything that goes online, plays, listens,
   // locks, hides, or decides what assistants themselves may do.
-  const ASST_SETTINGS = ['theme', 'accent', 'notesBg', 'zoom', 'h12', 'clockSeconds', 'contrast', 'motion', 'weekStart', 'eventMinutes', 'eventReminder', 'taskReminder', 'notify', 'inApp', 'snooze', 'splash', 'startOn', 'spellcheck', 'closeToTray'];
+  const ASST_SETTINGS = ['theme', 'look', 'lookClear', 'accent', 'notesBg', 'zoom', 'h12', 'clockSeconds', 'scrollBars', 'contrast', 'motion', 'weekStart', 'eventMinutes', 'eventReminder', 'taskReminder', 'notify', 'inApp', 'snooze', 'splash', 'startOn', 'spellcheck', 'closeToTray'];
   const ASST_NO_UNDO = new Set(['settings', 'online']); // not in the undo steps (01-history.js)
   function asstSettingsList() {
     const rows = new Map(settingsSchema().flatMap(([, list]) => list).filter((r) => r && ASST_SETTINGS.includes(r.key)).map((r) => [r.key, r]));
-    const out = ASST_SETTINGS.filter((k) => rows.has(k)).map((key) => { const r = rows.get(key); return { key, label: r.label, type: r.type || 'choice', options: r.options, none: r.type === 'anycolor' }; });
+    const out = ASST_SETTINGS.filter((k) => rows.has(k)).map((key) => { const r = rows.get(key); return { key, label: r.label, type: !r.type || r.type === 'look' ? 'choice' : r.type, options: r.options, none: r.type === 'anycolor' }; });
     const mins = (list) => list.map((m) => [m, `${m} minutes`]);
     out.push({ key: 'focusWork', label: 'Focus timer, work', type: 'choice', options: mins(FOCUS_WORK) }, { key: 'focusBreak', label: 'Focus timer, break', type: 'choice', options: mins(FOCUS_BREAK) },
       { key: 'worldClocks', label: 'World clocks', type: 'cities', cities: CITIES.map((c) => ({ id: `${c[0]}|${c[2]}`, name: c[0] })) });

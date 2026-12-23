@@ -1,0 +1,31 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const W = require('../web/wall.js');
+
+test('every wallpaper has four colours at every minute, and midnight joins up', () => {
+  for (const [id] of W.LIVE) {
+    for (let m = 0; m < 1440; m += 7) for (const c of W.colours(id, m / 60)) { assert.strictEqual(c.length, 3); for (const v of c) assert.ok(Number.isInteger(v) && v >= 0 && v <= 255); }
+    const near = (a, b) => a.every((c, i) => c.every((v, j) => Math.abs(v - b[i][j]) <= 2));
+    assert.ok(near(W.colours(id, 23.99), W.colours(id, 0)), `${id} jumps at midnight`);
+    for (const h of [6, 10, 15, 19, 22]) assert.ok(near(W.colours(id, h - 0.01), W.colours(id, h)), `${id} jumps at ${h}`);
+  }
+});
+test('morning is lighter than the night', () => {
+  const light = (h) => W.colours('tide', h)[1].reduce((a, b) => a + b, 0);
+  assert.ok(light(10) > light(0) * 2);
+});
+test('a name or an hour that means nothing still gives a picture', () => {
+  assert.strictEqual(W.known('evil'), 'aurora');
+  assert.deepStrictEqual(W.colours('evil', NaN), W.colours('aurora', 22));
+  assert.deepStrictEqual(W.colours('tide', 25), W.colours('tide', 1));
+  assert.match(W.css('stars', 3), /^radial-gradient\(.*linear-gradient\(180deg, rgb\(\d+, \d+, \d+\), rgb\(\d+, \d+, \d+\)\)$/);
+});
+test('following the day is a choice, and stars come out at night', () => {
+  const d = new Date(2026, 5, 1, 9, 30);
+  assert.strictEqual(W.hourOf(d, true), 9.5);
+  assert.strictEqual(W.hourOf(d, false), 22);
+  assert.strictEqual(W.night(12), 0);
+  assert.strictEqual(W.night(1), 1);
+  assert.strictEqual(W.night(23), 1);
+  assert.ok(W.night(19) > 0 && W.night(19) < 1);
+});

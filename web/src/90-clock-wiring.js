@@ -14,6 +14,10 @@
   // plays, updates or listens to the rest of the computer, and the bar at the top.
   function wireWindow() {
     wireSplit();
+    wireControlCentre();
+    wireMission();
+    wireDockEdge();
+    deskIconsFresh();
     wireMusic();
     wireAlarms();
     wireWidgets();
@@ -76,6 +80,9 @@
     window.heliumDiagnostics.libOpen = (id) => openLibrary(id);
     wireLab();
     wireTemplates();
+    wireFeel();
+    wireLooks();
+    wireQuickLook();
     if (PANE) paneReady(); // a part of a split view: everything below is the host's to do
     else wireWindow();
     // the tests rewrite the stand-in server's organism, to reach genera the trait table does not hold
@@ -250,6 +257,8 @@
       // Ctrl/Cmd + \ : side by side; again, or a second press, goes back to the whole window
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === '\\') { e.preventDefault(); return void (PANE ? paneAsk('splitMenu') : splitOn() || !Splits.clean(state.settings.splitLast, SPLIT_MODES) ? splitMenu() : splitBack()); }
       if (!$('#palette').hidden) return; // the palette handles its own keys
+      // F3, or Ctrl + ↑ away from text: every section at once
+      if (!e.defaultPrevented && !e.altKey && !e.shiftKey && ((e.key === 'F3' && !e.target.closest?.('.monaco-editor, .pdf-wrap')) || (e.key === 'ArrowUp' && (e.ctrlKey || e.metaKey) && !isTyping(e.target) && !document.querySelector('.overlay:not([hidden])')))) { e.preventDefault(); return void openMission(); }
       if (!$('#confirm-overlay').hidden) {
         if (e.key === 'Escape') $('#confirm-no').click();
         return;
@@ -299,6 +308,7 @@
       if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === 'p') return musicToggle();
+      if (k === 'q') { e.preventDefault(); return ccOpen(); }
       if (k === 'a') return openAlarms();
       if (k === 'r') { e.preventDefault(); return openReminders(); }
       if (k === 'c') { e.preventDefault(); return openCalc(); }

@@ -36,7 +36,11 @@
     { title: 'Play or pause music', hint: 'P', fn: () => musicToggle() },
     { title: 'Alarms', hint: 'A', fn: () => openAlarms(true, 'alarms') },
     { title: 'Search papers and books online', fn: () => { libUI.tab = 'online'; if (state.mode !== 'library') setMode('library'); else render(); } },
+    { title: `Open ${taskManagerName()}`, fn: () => openTaskManager() },
     { title: api && api.platform === 'darwin' ? 'Open Terminal' : 'Open PowerShell', fn: () => openTerminal(false) },
+    { title: 'Control Centre', hint: 'Q', fn: () => ccOpen(true) },
+    { title: 'Mission Control: all sections at once', hint: 'F3', fn: () => openMission() },
+    ...LOOKS.map(([id, label]) => ({ title: `Look: ${label}`, fn: () => setPref('look', id) })),
     { title: 'Focus timer', fn: () => openAlarms(true, 'focus') },
     { title: 'Year in review', fn: () => yrOpen() },
     { title: 'Import a Trello board', fn: () => importTrello() },
@@ -307,12 +311,17 @@
   }
   const webRows = (text) => searchScopes().map((sc) => ({ kind: 'action', title: `${sc.label} for “${text.slice(0, 60)}”`, hint: webInApp() ? 'opens here' : 'opens browser', fn: () => webSearch(sc, text) }));
   // A search box for the web: words, which site, and Search. Used by the Widgets card and the Desktop.
+  // the one magnifying glass, for every search box
+  function magnifier() {
+    const ic = el('span', 'web-ic');
+    ic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
+    return ic;
+  }
   function webSearchBox(cls) {
     const form = el('form', 'web-box' + (cls ? ' ' + cls : ''));
     form.setAttribute('role', 'search');
     const bar = el('div', 'web-bar');
-    const ic = el('span', 'web-ic');
-    ic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
+    const ic = magnifier();
     const input = el('input', 'web-input');
     input.type = 'search'; input.placeholder = 'Search the web…'; input.maxLength = 500; input.autocomplete = 'off';
     input.setAttribute('aria-label', 'Search the web');

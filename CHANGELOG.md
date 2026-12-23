@@ -2,6 +2,30 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.3.2 — 2026-12-23
+### Added
+- **Three looks: Current, Glass and Water** (Settings › Appearance › Look). Glass makes the bars, menus, windows and Desktop cards see-through. Water does the same, bends the background at the edges like a droplet, and ripples where you point and press. Pages you read and write on stay solid. **How clear** sets how much shows through. You stay on Current until you pick another.
+- **Living wallpapers**: Aurora, Tide, Drift and Night sky (Desktop › Background). They move slowly and can follow the time of day. They stand still when Helium is not in front.
+- **Put the Desktop’s cards anywhere.** Drag a card by its top line, or pull its corner to resize it. The others make room. Right-click a card for the same with the keyboard.
+- **A smarter Dock**: numbers for what is due and what there is to study, a dot under what is open, recent items on right-click, and icons you can drag into another order or pull off. In the other sections it comes up from the bottom edge of the window.
+- **Folders fan out** from the Dock, or open as a grid.
+- **Control Centre** (Q, or the button at the top right): Private, notifications, full screen, wallpaper, focus timer, music and volume, theme and look, and shortcuts to the tools.
+- **Mission Control** (F3): every section as a small picture. Click one, or press its number.
+- **Quick Look**: point at a file, paper, note or card and press Space to see what is in it without opening it.
+- **Task Manager** in Widgets › Tools, the Control Centre and Ctrl + K (Activity Monitor on a Mac).
+### Changed
+- **Programs’ icons are sharp**, and no longer carry the shortcut arrow. The ones you have are read again the first time this version starts.
+- A soft bounce at the end of a scroll, scroll bars that fade away (Settings can keep them), windows that grow out of what you pressed, and sections that slide in from their side. “Less motion” turns all of it off.
+- Both search boxes on the Desktop have the same magnifying glass.
+- A message at the bottom stands above the Dock instead of on it.
+### Fixed
+- **The buttons of the event, task and card window ran over its edge** when all six were showing.
+- The Dock’s first suggestions could include programs that were inside a folder.
+### Good to know
+- The new look, the icons and Task Manager have not been tried on a Windows computer or a Mac yet.
+- In Water, pop-up windows, menus and the Dock have the shine and a ring where you press, but do not bend what is behind them.
+- The Dock does not come up over a web page or in split view.
+
 ## 3.3.1 — 2026-12-23
 ### Added
 - **Split view: up to four sections side by side in the one window.** Drag Desktop, Calendar, Projects and the others from the bar at the top: to a side for a half, to a corner for a quarter, or onto one of the boxes that appear for another layout. Or press the split button at the top (Ctrl + \). Drag the line between two parts to resize them. What you change in one part shows in the others.

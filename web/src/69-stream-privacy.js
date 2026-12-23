@@ -23,6 +23,7 @@
     closeMenu();
     if (!$('#palette').hidden) openPalette(false);
     $('#toast').hidden = true;
+    if (!PANE) missionForget(); // its pictures were drawn before the switch
     pvAlertsRedraw();
     paintPvButton();
     memo.clear(); // cached lists of what the calendar draws depend on Private (00-core.js)

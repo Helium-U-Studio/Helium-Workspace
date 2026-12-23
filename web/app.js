@@ -35,6 +35,9 @@
     litPreset: '', searchScopes: ['google', 'scholar'], searchSites: [], // Ctrl+K web searches (opens the browser)
     onlineEmail: '', // sent only to Unpaywall, which asks for one with each request
     gmailOn: false, gmailEmail: '', gmailLast: 0, // Gmail alerts: on, the address, the newest message already told about
+    look: 'current', // 'current' | 'glass' | 'water' (3.3.2, 76-looks.js)
+    lookClear: 'balanced', // 'clear' | 'balanced' | 'frosted': how much shows through Glass and Water
+    scrollBars: 'fade', // 'fade' | 'always' (77-feel.js)
     contrast: 'normal', // 'normal' | 'high' (2.7)
     motion: 'system', // 'system' | 'reduce' | 'full' (2.7)
     lockIdle: 0, // the workspace lock: minutes of no input before it locks (0: never)
@@ -802,10 +805,12 @@
   function setMode(m) {
     if (m !== state.mode) raStop(); // reading aloud belongs to the section it started in
     if (state.mode === m) return;
+    missionKeep(); // how this section looks now, for Mission Control (80-mission.js)
     if (PANE && !HOST.mode(PANE, m)) return toast('Internet is already open in another part. It can be in one at a time.', null, { safe: true });
     if (state.mode === 'split') splitLeave(); // the parts close; the split button brings them back
     if (state.mode === 'boards') pgLeave(); // Projects › Documentation lets its editor's timer go
     if (state.mode === 'library' && typeof codeLeave === 'function') codeLeave(); // Library › Code lets its editor go
+    viewSide(state.mode, m);
     state.mode = m;
     if (m === 'boards' && !state.workspaces.length) {
       // first visit: start with one project and board so there's something to use
@@ -4367,10 +4372,12 @@
     const root = document.documentElement.style;
     root.setProperty('--accent', s.accent);
     root.setProperty('--accent-ink', inkFor(s.accent));
+    document.body.classList.toggle('bars-stay', s.scrollBars === 'always'); // 77-feel.js
     document.body.spellcheck = !!s.spellcheck;
     // 2.7: high contrast, and less motion everywhere (or as the computer asks)
     document.body.classList.toggle('hc', s.contrast === 'high');
     document.body.classList.toggle('calm', calmMotion());
+    lookApply(); // Glass and Water, and the wall behind them (76-looks.js)
     // notes background: only a plain #rrggbb is ever put into the page's styles
     const bg = /^#[0-9a-f]{6}$/i.test(s.notesBg || '') ? s.notesBg : '';
     if (bg) root.setProperty('--notes-bg', bg); else root.removeProperty('--notes-bg');
@@ -4473,13 +4480,16 @@
     return [
       ['Appearance', [
         { key: 'theme', label: 'Theme', options: [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match my computer']] },
+        { key: 'look', label: 'Look', hint: state.settings.contrast === 'high' ? 'High contrast is on, so Helium keeps the current look' : seeThroughMQ.matches ? 'This computer asks for less transparency, so Helium keeps the current look' : 'Glass: see-through bars, menus and cards. Water: the same, bending the background like a droplet and rippling when touched. Pages you read and write on stay solid', type: 'look', options: LOOKS },
+        ...(lookSet() !== 'current' ? [{ key: 'lookClear', label: 'How clear', hint: 'Frosted is the easiest to read over a busy picture', options: LOOK_CLEAR }] : []),
         { key: 'accent', label: 'Accent colour', type: 'color', hint: 'Buttons, today’s date and highlights' },
         { key: 'notesBg', label: 'Notes background', hint: 'The colour behind your sticky notes and drawing', type: 'anycolor' },
         { key: 'zoom', label: 'Size', hint: 'Text and layout', options: [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Extra large']] },
         { key: 'h12', label: 'Time format', options: [[false, '24-hour (14:30)'], [true, '12-hour (2:30 pm)']] },
         { key: 'clockSeconds', label: 'Show seconds on the clock', type: 'toggle' },
         { key: 'contrast', label: 'Contrast', hint: 'High contrast: pure black and white, brighter lines and thicker focus rings', options: [['normal', 'Normal'], ['high', 'High contrast']] },
-        { key: 'motion', label: 'Motion', hint: 'Less motion turns off animations, sliding and bouncing everywhere in Helium (characters stand still, toys stop sooner)', options: [['system', 'Match my computer'], ['reduce', 'Less motion'], ['full', 'Full motion']] },
+        { key: 'scrollBars', label: 'Scroll bars', hint: 'Fade away: thin bars that show while you scroll, or when the pointer is at the edge', options: [['fade', 'Fade away'], ['always', 'Always show']] },
+        { key: 'motion', label: 'Motion', hint: 'Less motion turns off animations, sliding, bouncing, ripples and moving backgrounds everywhere in Helium (characters stand still, toys stop sooner)', options: [['system', 'Match my computer'], ['reduce', 'Less motion'], ['full', 'Full motion']] },
       ]],
       ['Calendar', [
         { key: 'weekStart', label: 'Week starts on', options: [[1, 'Monday'], [0, 'Sunday'], [6, 'Saturday']] },
@@ -4620,6 +4630,9 @@
           reset.disabled = !state.settings[r.key];
           reset.onclick = () => setPref(r.key, '');
           ctl.append(pick, reset);
+        } else if (r.type === 'look') {
+          ctl = lookPicker(); // three small pictures (76-looks.js)
+          row.classList.add('set-look');
         } else if (r.type === 'color') {
           ctl = el('div', 'swatches');
           paintSwatches(ctl, state.settings[r.key], (c) => setPref(r.key, c));
@@ -4659,6 +4672,13 @@
   }
 
 
+  // the computer's own list of what is running, by the name it has there
+  const taskManagerName = () => (api && api.platform === 'darwin' ? 'Activity Monitor' : api && api.platform === 'linux' ? 'System monitor' : 'Task Manager');
+  async function openTaskManager() {
+    if (PANE) return paneAsk('openTaskManager');
+    if (!api || !api.openTaskManager) return toast('This needs the desktop app.');
+    try { await api.openTaskManager(); } catch (e) { toast(String(e && e.message || e)); }
+  }
   async function openTerminal(admin) {
     if (!api || !api.openTerminal) return toast('This needs the desktop app.');
     try { await api.openTerminal(admin); } catch (e) { toast(String(e && e.message || e)); }
@@ -6301,6 +6321,7 @@
       r.onclick = fn;
       card.append(r);
     };
+    row(taskManagerName(), api && api.platform === 'win32' ? 'Ctrl+Shift+Esc' : '›', openTaskManager, 'wg-taskmgr');
     row('Quick capture', 'Ctrl+Alt+H', () => { closeWidgets(); openQuick(''); }, 'wg-quick');
     row(mac ? 'Open Terminal' : 'Open PowerShell', '›', () => openTerminal(false), 'wg-shell');
     if (!mac) row('PowerShell as administrator', '›', () => openTerminal(true), 'wg-shell-admin');
@@ -7433,7 +7454,7 @@
     if (post) {
       const p = LIFE().posts.find((x) => x.id === post.dataset.post);
       if (!p) return null;
-      return [{ label: 'Open', fn: () => { lifeUI.post = p.id; renderLibrary(); } }, { label: p.pinned ? 'Unpin' : 'Pin', fn: () => { p.pinned = !p.pinned; save(); renderLibrary(); } }, null,
+      return [{ label: 'Open', fn: () => { lifeUI.post = p.id; renderLibrary(); } }, { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'life', id: p.id }) }, { label: p.pinned ? 'Unpin' : 'Pin', fn: () => { p.pinned = !p.pinned; save(); renderLibrary(); } }, null,
         ...vTopics().filter((tp) => tp.id !== p.topic).map((tp) => ({ label: `Move to: ${tp.name}`, fn: () => { p.topic = tp.id; save(); renderLibrary(); } })), null,
         pvSensitiveRow([p], renderLibrary), pvHideRow(p.id, renderLibrary, 'this note'),
         { label: 'Delete', key: 'Del', danger: true, fn: () => deleteLifePost(p.id) }];
@@ -7479,7 +7500,7 @@
       const ids = libSel.size > 1 ? [...libSel] : [node.dataset.lib];
       const it = libItem(node.dataset.lib);
       const one = ids.length === 1;
-      return [one && { label: 'Open', fn: () => openLibrary(it.id) },
+      return [one && { label: 'Open', fn: () => openLibrary(it.id) }, one && { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'lib', id: it.id }) },
         one && { label: 'Open in its usual program', fn: () => api && api.libraryOpen(it.file).catch((e) => toast('Could not open it: ' + e)) },
         pvSensitiveRow(ids.map(libItem), renderLibrary), one && pvHideRow(it.id, () => { if (PV.on && libUI.open === it.id) libUI.open = null; renderLibrary(); }, 'this item'),
         one && !pvItemHidden(it) && { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: it.title, maxLength: 160, onSave: (n) => { it.title = n; save(); renderLibrary(); } }) },
@@ -8435,7 +8456,11 @@
     { title: 'Play or pause music', hint: 'P', fn: () => musicToggle() },
     { title: 'Alarms', hint: 'A', fn: () => openAlarms(true, 'alarms') },
     { title: 'Search papers and books online', fn: () => { libUI.tab = 'online'; if (state.mode !== 'library') setMode('library'); else render(); } },
+    { title: `Open ${taskManagerName()}`, fn: () => openTaskManager() },
     { title: api && api.platform === 'darwin' ? 'Open Terminal' : 'Open PowerShell', fn: () => openTerminal(false) },
+    { title: 'Control Centre', hint: 'Q', fn: () => ccOpen(true) },
+    { title: 'Mission Control: all sections at once', hint: 'F3', fn: () => openMission() },
+    ...LOOKS.map(([id, label]) => ({ title: `Look: ${label}`, fn: () => setPref('look', id) })),
     { title: 'Focus timer', fn: () => openAlarms(true, 'focus') },
     { title: 'Year in review', fn: () => yrOpen() },
     { title: 'Import a Trello board', fn: () => importTrello() },
@@ -8706,12 +8731,17 @@
   }
   const webRows = (text) => searchScopes().map((sc) => ({ kind: 'action', title: `${sc.label} for “${text.slice(0, 60)}”`, hint: webInApp() ? 'opens here' : 'opens browser', fn: () => webSearch(sc, text) }));
   // A search box for the web: words, which site, and Search. Used by the Widgets card and the Desktop.
+  // the one magnifying glass, for every search box
+  function magnifier() {
+    const ic = el('span', 'web-ic');
+    ic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
+    return ic;
+  }
   function webSearchBox(cls) {
     const form = el('form', 'web-box' + (cls ? ' ' + cls : ''));
     form.setAttribute('role', 'search');
     const bar = el('div', 'web-bar');
-    const ic = el('span', 'web-ic');
-    ic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
+    const ic = magnifier();
     const input = el('input', 'web-input');
     input.type = 'search'; input.placeholder = 'Search the web…'; input.maxLength = 500; input.autocomplete = 'off';
     input.setAttribute('aria-label', 'Search the web');
@@ -12921,7 +12951,9 @@
         ...(x.kind === 'web' ? { url: webAppUrl(x.url) } : {}),
         ...(x.kind === 'file' ? { libFile: x.libFile, ext: String(x.ext || '').slice(0, 12) } : {}), parent: typeof x.parent === 'string' ? x.parent : null,
         // 3.3.1: an icon you chose, and whether it is kept in the Dock
-        ...(cleanDeskFace(x.face) ? { face: cleanDeskFace(x.face) } : {}), ...(x.dock === true ? { dock: true } : {}) });
+        ...(cleanDeskFace(x.face) ? { face: cleanDeskFace(x.face) } : {}), ...(x.dock === true ? { dock: true } : {}),
+        // 3.3.2: a folder in the Dock that always opens as a grid
+        ...(x.kind === 'folder' && x.fan === 'grid' ? { fan: 'grid' } : {}) });
     }
     // an item whose folder has gone (or a folder inside a folder) goes back on the Desktop
     const folders = new Set(items.filter((x) => x.kind === 'folder').map((x) => x.id));
@@ -12936,7 +12968,9 @@
     const offered = d && Array.isArray(d.offered)
       ? [...new Set(d.offered.filter((x) => typeof x === 'string' && labels.includes(x)))].slice(0, DESKTOP_OFFERED_MAX)
       : seeded ? labels.slice(0, DESKTOP_DEFAULTS_BEFORE_28) : [];
-    return { items, seeded, offered, cards: { hidden }, look: cleanDeskLook(d && d.look), pins: cleanDeskPins(d && d.pins) };
+    // 3.3.2: which way the programs' pictures were read (44b-desk-dock.js); older ones are read again
+    const iconsV = d && Number.isInteger(d.iconsV) ? d.iconsV : 0;
+    return { items, seeded, offered, ...(iconsV ? { iconsV } : {}), cards: { hidden }, look: cleanDeskLook(d && d.look), pins: cleanDeskPins(d && d.pins) };
   }
   const deskItems = () => state.desktop.items;
   const deskIn = (folder) => vDeskItems().filter((x) => x.parent === folder); // what is drawn: not what the streaming hide-list hides
@@ -13090,6 +13124,8 @@
       it.kind === 'web' ? { label: 'Edit name and address…', fn: () => deskWebForm(it) } : false,
       { label: 'Change icon…', fn: () => deskFaceForm(it) },
       deskLook().dock && (deskDockItems().some((d) => d.id === it.id) ? { label: 'Take off the Dock', fn: () => deskDockKeep(it, false) } : { label: 'Keep in the Dock', fn: () => deskDockKeep(it, true) }),
+      it.kind === 'folder' && deskIn(it.id).length <= FAN_MAX && { label: it.fan === 'grid' ? 'Fan out from the Dock' : 'Open as a grid from the Dock', fn: () => { if (it.fan === 'grid') delete it.fan; else it.fan = 'grid'; save(); } },
+      (it.kind === 'file' || it.kind === 'folder') && { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'desk', id: it.id }) },
       { label: 'Rename', fn: () => askName({ heading: 'Rename', name: it.name, maxLength: 80, onSave: (n) => { it.name = n.trim() || it.name; save(); renderDesktop(); } }) },
       it.kind !== 'folder' && it.parent ? { label: 'Move to the Desktop', fn: () => deskMove(it.id, null) } : false,
       ...(it.kind !== 'folder' ? folders.filter((f) => f.id !== it.parent).map((f) => ({ label: `Move to “${f.name}”`, fn: () => deskMove(it.id, f.id) })) : []),
@@ -13229,7 +13265,9 @@
     };
     grid.onclick = (e) => { if (e.target === grid) { deskUI.sel = null; grid.querySelectorAll('.dt-tile.sel').forEach((t) => t.classList.remove('sel')); } };
     wrap.append(grid);
-    const dock = deskDock();
+    fanClose();
+    const dock = deskLook().dockHide ? null : deskDock();
+    if (dock || dockEdge.el) dockEdgeHide();
     wrap.classList.toggle('with-dock', !!dock);
     view.replaceChildren(...[wrap, dock].filter(Boolean));
     renderDesktopGrid();
@@ -13301,13 +13339,15 @@
   // what settings.deskBg may hold; anything else falls back to the default look
   function cleanDeskBg(b) {
     const o = b && typeof b === 'object' ? b : {};
-    const kind = ['default', 'gradient', 'image'].includes(o.kind) ? o.kind : 'default';
+    const kind = ['default', 'gradient', 'image', 'live'].includes(o.kind) ? o.kind : 'default';
     const file = typeof o.file === 'string' && /^[\w .()-]{1,240}$/.test(o.file) && !o.file.includes('..') ? o.file : '';
-    return { kind: kind === 'image' && !file ? 'default' : kind, a: bgHex(o.a, '#5b7cfa'), b: bgHex(o.b, '#bb6bd9'), angle: bgNum(o.angle, 0, 360, 135), file, dim: bgNum(o.dim, 0, 80, 25) };
+    return { kind: kind === 'image' && !file ? 'default' : kind, a: bgHex(o.a, '#5b7cfa'), b: bgHex(o.b, '#bb6bd9'), angle: bgNum(o.angle, 0, 360, 135), file, dim: bgNum(o.dim, 0, 80, 25), live: Wall.known(o.live), day: o.day !== false };
   }
-  // the CSS background for it, or '' for the default look
+  // the CSS background for it, or '' for the default look. A living wallpaper is drawn behind the
+  // page (76-looks.js), so the view itself has none
   function deskBgCss(bg) {
     const veil = (p) => `linear-gradient(color-mix(in srgb, var(--bg) ${p}%, transparent), color-mix(in srgb, var(--bg) ${p}%, transparent))`;
+    if (bg.kind === 'live') return 'none';
     if (bg.kind === 'gradient') return `${veil(bg.dim)}, linear-gradient(${bg.angle}deg, ${bg.a}, ${bg.b})`;
     if (bg.kind === 'image' && api && api.mediaUrl) {
       const url = api.mediaUrl(bg.file);
@@ -13319,6 +13359,7 @@
   function applyDeskBg() {
     const v = $('#view');
     if (!v) return;
+    wallApply();
     const bg = cleanDeskBg(state.settings.deskBg);
     const css = document.body.dataset.mode === 'desktop' ? deskBgCss(bg) : '';
     if (!css) { delete v.dataset.bg; v.style.removeProperty('--dt-bg'); return; }
@@ -13362,6 +13403,14 @@
       };
       sw('Default', 'var(--panel-2)', bg.kind === 'default', () => setDeskBg({ kind: 'default' }));
       for (const [name, a, b, angle] of DESK_BG_PRESETS) sw(name, `linear-gradient(${angle}deg, ${a}, ${b})`, bg.kind === 'gradient' && bg.a === a && bg.b === b && bg.angle === angle, () => setDeskBg({ kind: 'gradient', a, b, angle }));
+      // living wallpapers: drawn by Helium, so they need no internet (76-looks.js)
+      const living = el('div', 'dbg-swatches');
+      const still = swatches.children.length;
+      for (const [id, name] of Wall.LIVE) sw(name, Wall.css(id, Wall.hourOf(new Date(), bg.day)), bg.kind === 'live' && bg.live === id, () => setDeskBg({ kind: 'live', live: id }));
+      living.append(...[...swatches.children].slice(still));
+      const liveHead = el('h3', 'dcu-h', 'Living');
+      const dayRow = el('div', 'dbg-own');
+      dayRow.append(el('span', 'set-label', 'Follow the time of day'), switchCtl(bg.day, (v) => { setDeskBg({ day: v }); paint(); }), el('span', 'set-hint', calmMotion() ? 'Standing still, because less motion is on.' : 'Light in the morning, dark at night. They stand still when Helium is not in front.'));
       // your own two colours and angle
       const own = el('div', 'dbg-own');
       const colour = (key, label) => { const i = el('input'); i.type = 'color'; i.value = bg[key]; i.setAttribute('aria-label', label); i.oninput = () => setDeskBg({ kind: 'gradient', [key]: i.value }); i.onchange = paint; return i; };
@@ -13397,7 +13446,7 @@
       dim.oninput = () => setDeskBg({ dim: Number(dim.value) });
       dim.disabled = bg.kind === 'default';
       dimRow.append(el('span', 'set-label', 'Soften'), dim);
-      body.append(swatches, own, pic, dimRow);
+      body.append(el('h3', 'dcu-h', 'Still'), swatches, liveHead, living, ...(bg.kind === 'live' ? [dayRow] : []), own, pic, dimRow);
     };
     paint();
     const foot = el('div', 'modal-foot');
@@ -17048,7 +17097,7 @@
     }
     const right = el('div', 'hd-hero-right');
     const app = el('button', 'hd-find');
-    app.append(el('span', null, '⌕'), el('span', null, 'Search everything in the app'), el('kbd', null, 'Ctrl K'));
+    app.append(magnifier(), el('span', null, 'Search everything in the app'), el('kbd', null, 'Ctrl K'));
     app.onclick = () => openPalette(true);
     const acts = el('div', 'hd-acts');
     const act = (label, fn, tip, icon) => { const b = el('button', 'hd-act'); b.type = 'button'; if (icon) b.append(appIcon(icon, 'hd-act-ic')); b.append(el('span', null, label)); b.title = tip || label; b.onclick = fn; acts.append(b); };
@@ -17234,17 +17283,21 @@
   }
   function deskDash() {
     const look = deskLook();
-    const dash = el('div', `hd hd-style-${look.style} hd-${look.density}`);
+    const dash = el('div', `hd hd-style-${lookNow() === 'current' ? look.style : 'frost'} hd-${look.density}`);
     const hidden = hdHidden();
     const makers = { today: hdToday, tasks: hdTasks, focus: hdFocus, boards: hdBoards, reading: hdReading, flash: hdFlash, notes: hdNotes, life: hdLife, habits: hdHabits, news: hdNews, status: hdStatus };
     const grid = el('div', 'hd-grid');
-    for (const id of look.order) {
-      if (hidden.has(id) || !makers[id]) continue;
+    // placed by hand: the cards are in the page in the order they are read (78-free-cards.js)
+    const shown = look.order.filter((id) => !hidden.has(id) && makers[id]);
+    const places = look.free ? freePlaces(shown) : null;
+    for (const id of places ? CardGrid.order(places) : shown) {
       let c;
       try { c = makers[id](); } catch (e) { console.error(e); c = hdCard(id, HD_CARDS.find((x) => x[0] === id)[1], '!', null, hdEmpty('This card could not be shown.')); }
-      if (look.size[id]) c.dataset.size = look.size[id];
+      if (look.size[id] && !places) c.dataset.size = look.size[id];
+      freeWire(c);
       grid.append(c);
     }
+    if (places) freePut(grid, places);
     dash.append(hdHero(), grid, projectsStrip(), el('h2', 'hd-apps-h', 'Your programs'));
     return dash;
   }
@@ -17393,10 +17446,13 @@
   }
 
   // ----- the Dock -----
-  // What is in it: what you put there, or until you choose, the first few of your programs
+  // What is in it: what you put there, or until you choose, the first few of your programs; in the
+  // order you dragged them into (look.dockOrder), new ones last
   function deskDockItems() {
-    const all = vDeskItems();
-    return (deskLook().dockSet ? all.filter((x) => x.dock) : all.filter((x) => x.kind !== 'folder').slice(0, DOCK_FIRST)).slice(0, DOCK_MAX);
+    const all = vDeskItems(), look = deskLook();
+    const at = new Map(look.dockOrder.map((id, i) => [id, i]));
+    return (look.dockSet ? all.filter((x) => x.dock) : all.filter((x) => x.kind !== 'folder' && !x.parent).slice(0, DOCK_FIRST))
+      .map((x, i) => [x, at.has(x.id) ? at.get(x.id) : 1000 + i]).sort((x, y) => x[1] - y[1]).map((x) => x[0]).slice(0, DOCK_MAX);
   }
   function deskDockKeep(it, on) {
     const now = new Set(deskDockItems().map((x) => x.id));
@@ -17405,6 +17461,41 @@
     // the first choice settles what was only a suggestion until then
     for (const x of deskItems()) { if (now.has(x.id)) x.dock = true; else delete x.dock; }
     setDeskLook({ dockSet: true });
+  }
+  // the number on a section: tasks due today or late (Calendar), the same for cards (Projects),
+  // and flashcards to study (Library). Nothing hidden from a stream is counted.
+  function dockBadge(m) {
+    if (!deskLook().dockBadges) return 0;
+    if (m === 'library') return dueCards('all').length;
+    if (m !== 'calendar' && m !== 'boards') return 0;
+    const end = R.addDays(R.startOfDay(new Date()), 1);
+    return vEvents().filter((e) => isTask(e) && !!e.board === (m === 'boards') && e.start && !isRepeating(e) && !(e.done || []).length && R.parse(e.start) < end).length;
+  }
+  // a dot: the section on show, and one that is keeping something open for you
+  const dockOpen = (m) => state.mode === m || (m === 'watch' && watchUI.open.length > 0) || (m === 'library' && !!libUI.open);
+  // right-click on a section: what you had in it lately
+  function dockRecent(m) {
+    const cut = (t) => { const s = String(t || ''); return s.length > 44 ? `${s.slice(0, 43)}…` : s; };
+    const by = (f) => (a, b) => String(f(b) || '').localeCompare(String(f(a) || ''));
+    if (m === 'calendar') {
+      const now = new Date();
+      return [{ label: '+ New event', fn: () => openEditor(null, { type: 'event' }) }, { label: '+ New task', fn: () => openEditor(null, { type: 'task' }) },
+        ...R.allOccurrences(vEvents().filter((e) => e.start && !e.board), now, R.addDays(now, 7)).filter((o) => !isDone(o)).sort((a, b) => a.start - b.start).slice(0, 5).map((o) => ({ label: cut(evT(o.ev, '(untitled)')), key: whenText(o).split(' – ')[0], fn: () => openEditor(o) }))];
+    }
+    if (m === 'boards') return state.workspaces.flatMap((w) => w.boards.filter((b) => !pvGoneBoard(b, w))).slice(0, 7).map((b) => ({ label: cut(boardName(b)), fn: () => prOpenBoard(b.id) }));
+    if (m === 'notes') return [{ label: '+ New note', fn: () => newNote() }, ...vNotes().filter((n) => !n.kind && (n.title || textOf(n.html))).sort(by((n) => n.updated)).slice(0, 5).map((n) => ({ label: cut(pvItem(n, n.title || textOf(n.html))), fn: () => { setMode('notes'); noteSel.clear(); noteSel.add(n.id); paintSel(); const at = document.querySelector(`.note[data-id="${n.id}"]`); if (at) at.scrollIntoView({ block: 'center', inline: 'center' }); } }))];
+    if (m === 'library') return [...vLibItems()].sort((a, b) => ((b.pos && b.pos.at) || 0) - ((a.pos && a.pos.at) || 0)).slice(0, 6).map((x) => ({ label: cut(pvItem(x, x.title)), fn: () => goLibrary('shelves', () => openLibrary(x.id)) }));
+    if (m === 'lab') return LAB_SECTIONS.map(([id, name]) => ({ label: name, fn: () => { if (state.mode !== 'lab') setMode('lab'); goLabSection(id); } }));
+    if (m === 'watch') return watchUI.open.map((id) => watchSite(id)).filter((x) => x && !watchGoneSite(x)).slice(0, 7).map((x) => ({ label: cut(watchName(x)), fn: () => { setMode('watch'); watchPick(x.id); } }));
+    if (m === 'settings') return LOOKS.map(([id, label]) => ({ label: `${lookSet() === id ? '✓' : '  '} Look: ${label}`, fn: () => setPref('look', id) }));
+    return [];
+  }
+  function dockSectionMenu(m, x, y) {
+    const recent = dockRecent(m);
+    showMenu(x, y, [{ label: `Open ${APP_ICONS[m][0]}`, fn: () => setMode(m) }, recent.length ? null : false, ...recent, null,
+      !PANE && state.mode !== m && { label: 'Open beside this section', fn: () => splitPut(1, m, 'halves') },
+      { label: 'Take off the Dock', fn: () => { setDeskLook({ dockSecs: deskLook().dockSecs.filter((k) => k !== m) }); dockEdgeHide(); toast(`${APP_ICONS[m][0]} is off the Dock. Customise puts it back.`, null, { safe: true }); } },
+      { label: 'Dock settings…', fn: () => openDeskCustomise() }]);
   }
   function deskDock() {
     const look = deskLook();
@@ -17417,21 +17508,30 @@
       b.type = 'button';
       b.setAttribute('aria-label', label);
       b.append(face, el('span', 'dock-tip', label));
-      b.onclick = () => { if (!calmMotion()) { b.classList.add('hop'); setTimeout(() => b.classList.remove('hop'), 600); } fn(); };
+      b.onclick = () => { if (!calmMotion()) { b.classList.add('hop'); setTimeout(() => b.classList.remove('hop'), 600); } fn(b); };
       if (more) more(b);
       bar.append(b);
     };
     if (look.dockSections) {
-      for (const m of ['calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings']) {
-        put(appIcon(m), APP_ICONS[m][0], () => setMode(m), (b) => { b.dataset.goto = m; splitDragSource(b, m); });
+      for (const m of look.dockSecs) {
+        put(appIcon(m), APP_ICONS[m][0], () => { dockEdgeHide(); setMode(m); }, (b) => {
+          b.dataset.goto = m;
+          const n = dockBadge(m);
+          if (n) { b.append(el('span', 'dock-badge', n > 99 ? '99+' : String(n))); b.setAttribute('aria-label', `${APP_ICONS[m][0]}, ${n} ${m === 'library' ? 'to study' : 'due'}`); }
+          b.classList.toggle('open', dockOpen(m));
+          b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); dockSectionMenu(m, e.clientX, e.clientY); };
+          dockDrag(b, bar, m, null);
+        });
       }
     }
     const mine = deskDockItems();
-    if (mine.length && look.dockSections) bar.append(el('span', 'dock-line'));
+    if (mine.length && look.dockSections && look.dockSecs.length) bar.append(el('span', 'dock-line'));
     for (const it of mine) {
-      put(deskFace(it), it.name, () => deskOpen(it), (b) => {
+      put(deskFace(it), it.name, (b) => { if (it.kind === 'folder') return dockFan(it, b); dockEdgeHide(); return deskOpen(it); }, (b) => {
         b.dataset.dock = it.id;
+        if (it.kind === 'folder') b.setAttribute('aria-haspopup', 'menu');
         b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); deskMenu(it, e.clientX, e.clientY); };
+        dockDrag(b, bar, null, it);
       });
     }
     if (!bar.childElementCount) return null;
@@ -17440,16 +17540,200 @@
     dock.ondragover = (e) => { if (deskUI.drag) { e.preventDefault(); dock.classList.add('over'); } };
     dock.ondragleave = (e) => { if (!dock.contains(e.relatedTarget)) dock.classList.remove('over'); };
     dock.ondrop = (e) => { const id = deskUI.drag; if (!id) return; e.preventDefault(); e.stopPropagation(); deskUI.drag = null; dock.classList.remove('over'); const it = deskItems().find((x) => x.id === id); if (it) deskDockKeep(it, true); };
-    // arrow keys walk along it
+    // arrow keys walk along it; with Shift they move the icon itself
     dock.onkeydown = (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      const list = [...bar.querySelectorAll('.dock-it')], i = list.indexOf(document.activeElement);
+      const list = [...bar.querySelectorAll('.dock-it')], i = list.indexOf(document.activeElement), d = e.key === 'ArrowRight' ? 1 : -1;
       if (i < 0) return;
       e.preventDefault();
-      list[(i + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length].focus();
+      if (!e.shiftKey) return list[(i + d + list.length) % list.length].focus();
+      const a = list[i], b = list[i + d];
+      if (!b || !!a.dataset.goto !== !!b.dataset.goto) return undefined;
+      if (d > 0) b.after(a); else b.before(a);
+      a.focus();
+      return dockKeepOrder(bar);
     };
     if (look.dockGrow && !calmMotion()) dockGrow(bar);
     return dock;
+  }
+  // the order in the bar is the order kept
+  function dockKeepOrder(bar) {
+    const secs = [...bar.querySelectorAll('[data-goto]')].map((b) => b.dataset.goto), mine = [...bar.querySelectorAll('[data-dock]')].map((b) => b.dataset.dock);
+    state.desktop.look = cleanDeskLook({ ...deskLook(), dockOrder: mine, ...(secs.length ? { dockSecs: secs } : {}) });
+    save();
+  }
+  // Dragging an icon: along the bar it changes places; pulled out of the bar, a section goes beside
+  // the one on show (split view) and one of your own things comes off the Dock.
+  function dockDrag(b, bar, mode, it) {
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || PANE) return;
+      const from = { x: e.clientX, y: e.clientY };
+      let kind = '', left = 0;
+      const swallow = (c) => { c.preventDefault(); c.stopImmediatePropagation(); };
+      const away = (ev) => { const r = bar.getBoundingClientRect(); return ev.clientY < r.top - 34; };
+      const place = (ev) => {
+        b.style.transform = '';
+        b.style.transform = `translate(${ev.clientX - left - b.getBoundingClientRect().left}px, ${Math.min(0, ev.clientY - from.y)}px)`;
+      };
+      const move = (ev) => {
+        if (!kind) {
+          if (Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < SPLIT_DRAG_PX) return;
+          kind = 'order';
+          closeMenu(); fanClose();
+          b.addEventListener('click', swallow, true);
+          left = from.x - b.getBoundingClientRect().left;
+          bar.classList.add('sorting'); b.classList.add('held');
+        }
+        if (kind === 'split') return void splitDragMove(ev.clientX, ev.clientY);
+        if (away(ev) && mode) { // out of the bar: this is a section on its way to a side of the window
+          kind = 'split';
+          b.style.transform = ''; b.classList.remove('held'); bar.classList.remove('sorting');
+          splitDragStart(mode, null);
+          return void splitDragMove(ev.clientX, ev.clientY);
+        }
+        b.classList.toggle('leaving', away(ev) && !!it);
+        for (const n of bar.querySelectorAll(mode ? '[data-goto]' : '[data-dock]')) {
+          if (n === b) continue;
+          const r = n.getBoundingClientRect(), mid = r.left + r.width / 2, after = !!(b.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
+          if (after && ev.clientX > mid) n.after(b); else if (!after && ev.clientX < mid) n.before(b); else continue;
+          if (!calmMotion()) { const q = n.getBoundingClientRect(); n.animate([{ transform: `translateX(${r.left - q.left}px)` }, { transform: 'none' }], { duration: 170, easing: 'ease-out' }); }
+        }
+        place(ev);
+      };
+      const done = (ev) => {
+        for (const [n, f] of [['pointermove', move], ['pointerup', done], ['pointercancel', done]]) document.removeEventListener(n, f, true);
+        document.removeEventListener('keydown', esc, true);
+        setTimeout(() => b.removeEventListener('click', swallow, true), 60);
+        if (!kind) return;
+        if (kind === 'split') { if (splitUI.drag) splitDragEnd(ev.type === 'pointerup'); return; }
+        const off = ev.type === 'pointerup' && it && away(ev);
+        b.style.transform = ''; b.classList.remove('held', 'leaving'); bar.classList.remove('sorting');
+        if (off) { deskDockKeep(it, false); toast(`“${it.name}” is off the Dock. It is still on the Desktop.`); dockEdgeHide(); } else if (ev.type === 'pointerup') dockKeepOrder(bar); else if (state.mode === 'desktop') renderDesktop(); else dockEdgeHide();
+      };
+      const esc = (ev) => { if (ev.key === 'Escape' && kind) { ev.preventDefault(); ev.stopImmediatePropagation(); if (splitUI.drag) splitUI.drag.drop = null; done({ type: 'cancel' }); } };
+      document.addEventListener('pointermove', move, true);
+      document.addEventListener('pointerup', done, true);
+      document.addEventListener('pointercancel', done, true);
+      document.addEventListener('keydown', esc, true);
+    });
+  }
+
+  // ----- a folder in the Dock opens as a fan, or as a grid when there is more in it -----
+  const FAN_MAX = 8;
+  let fanBox = null;
+  function fanClose(back) {
+    if (!fanBox) return;
+    const f = fanBox;
+    fanBox = null;
+    document.removeEventListener('pointerdown', f.out, true);
+    document.removeEventListener('keydown', f.key, true);
+    window.removeEventListener('blur', f.gone);
+    f.btn.classList.remove('fanned'); f.btn.removeAttribute('aria-expanded');
+    f.el.remove();
+    if (back && f.btn.isConnected) f.btn.focus();
+  }
+  function dockFan(it, btn) {
+    if (fanBox && fanBox.id === it.id) return fanClose(true);
+    fanClose();
+    const items = deskIn(it.id), kind = it.fan === 'grid' || items.length > FAN_MAX ? 'grid' : 'fan';
+    const r = btn.getBoundingClientRect(), box = el('div', `fan fan-${kind}`);
+    box.setAttribute('role', 'menu'); box.setAttribute('aria-label', it.name);
+    const tile = (face, label, fn) => { const b = el('button', 'fan-it'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.append(face, el('span', 'fan-name', label)); b.onclick = () => { fanClose(); fn(); }; return b; };
+    const go = el('span', 'dt-icon fan-go', '↗');
+    const open = tile(go, items.length ? 'Open the folder' : 'Empty. Open the folder', () => { dockEdgeHide(); deskUI.folder = it.id; deskUI.sel = null; if (state.mode === 'desktop') renderDesktop(); else setMode('desktop'); });
+    const list = [...items.map((x) => { const t = tile(deskFace(x), x.name, () => { dockEdgeHide(); deskOpen(x); }); t.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); fanClose(); deskMenu(x, e.clientX, e.clientY); }; return t; }), open];
+    const lean = r.left > window.innerWidth * 0.62 ? -1 : 1; // towards the middle of the window
+    const calm = calmMotion();
+    if (kind === 'fan') {
+      box.style.left = `${r.left + r.width / 2}px`; box.style.bottom = `${window.innerHeight - r.top + 8}px`;
+      box.classList.toggle('to-left', lean < 0);
+      list.forEach((t, i) => {
+        const x = lean * (i ** 1.65) * 2.1, y = -i * 58, turn = lean * i * 1.5;
+        t.style.transform = `translate(${x}px, ${y}px) rotate(${turn}deg)`;
+        if (!calm) t.animate([{ transform: 'translate(0, 46px) scale(.3)', opacity: 0 }, { transform: t.style.transform, opacity: 1 }], { duration: 260, delay: i * 18, easing: 'cubic-bezier(.2, .9, .3, 1.18)', fill: 'backwards' });
+      });
+      box.append(...list);
+    } else {
+      const grid = el('div', 'fan-grid'); grid.append(...list);
+      box.append(el('div', 'fan-h', it.name), grid);
+      box.style.bottom = `${window.innerHeight - r.top + 14}px`;
+      if (!calm) box.animate([{ transform: 'translateY(40px) scale(.4)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2, .9, .3, 1.1)' });
+    }
+    document.body.append(box);
+    if (kind === 'grid') { const w = box.offsetWidth; box.style.left = `${Math.max(10, Math.min(window.innerWidth - w - 10, r.left + r.width / 2 - w / 2))}px`; }
+    btn.classList.add('fanned'); btn.setAttribute('aria-expanded', 'true');
+    const out = (e) => { if (!box.contains(e.target) && !btn.contains(e.target)) fanClose(); };
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return fanClose(true); }
+      const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+      if (!d) return undefined;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const i = list.indexOf(document.activeElement), step = kind === 'fan' ? d : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+      return list[(i + step + list.length) % list.length].focus();
+    };
+    const gone = () => fanClose();
+    fanBox = { id: it.id, el: box, btn, out, key, gone };
+    document.addEventListener('pointerdown', out, true);
+    document.addEventListener('keydown', key, true);
+    window.addEventListener('blur', gone);
+    list[0].focus({ preventScroll: true });
+    return undefined;
+  }
+
+  // ----- the Dock in the other sections: it comes up when the pointer rests at the bottom edge -----
+  // Made when it is wanted and removed when it goes, so nothing has to keep it up to date.
+  const DOCK_EDGE_PX = 3, DOCK_WAIT_MS = 170, DOCK_LEAVE_MS = 380;
+  const dockEdge = { el: null, timer: 0, leave: 0 };
+  const dockEdgeAllowed = () => { const l = deskLook(); return l.dock && (state.mode === 'desktop' ? l.dockHide : l.dockAll) && state.mode !== 'split' && !watchIsShown() && !stageOn() && !document.querySelector('.overlay:not([hidden]), .agenda-full, .lock-screen, .split-dragging, .hd-dragging'); };
+  function dockEdgeShow() {
+    if (dockEdge.el || !dockEdgeAllowed()) return;
+    const d = deskDock();
+    if (!d) return;
+    d.classList.add('edge');
+    dockEdge.el = d;
+    document.body.append(d);
+  }
+  function dockEdgeHide() {
+    clearTimeout(dockEdge.timer); clearTimeout(dockEdge.leave);
+    dockEdge.timer = 0; dockEdge.leave = 0;
+    fanClose();
+    const d = dockEdge.el;
+    if (!d) return;
+    dockEdge.el = null;
+    if (calmMotion()) return d.remove();
+    d.classList.add('going');
+    setTimeout(() => d.remove(), 200);
+    return undefined;
+  }
+  function wireDockEdge() {
+    document.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      if (!dockEdge.el) {
+        const at = e.clientY >= window.innerHeight - DOCK_EDGE_PX && Math.abs(e.clientX - window.innerWidth / 2) < window.innerWidth * 0.36 && !e.buttons;
+        if (!at) { clearTimeout(dockEdge.timer); dockEdge.timer = 0; } else if (!dockEdge.timer) dockEdge.timer = setTimeout(() => { dockEdge.timer = 0; dockEdgeShow(); }, DOCK_WAIT_MS);
+        return;
+      }
+      const r = dockEdge.el.firstChild.getBoundingClientRect();
+      const inside = e.clientY > r.top - 40 && e.clientX > r.left - 60 && e.clientX < r.right + 60;
+      if (inside || e.buttons || fanBox || !$('#ctx-menu').hidden) { clearTimeout(dockEdge.leave); dockEdge.leave = 0; } else if (!dockEdge.leave) dockEdge.leave = setTimeout(dockEdgeHide, DOCK_LEAVE_MS);
+    }, { passive: true });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dockEdge.el && !fanBox) dockEdgeHide(); });
+    window.addEventListener('blur', () => { if (dockEdge.el) dockEdgeHide(); });
+  }
+
+  // ----- the programs' own icons, read again once (3.3.2) -----
+  // Until 3.3.2 Helium kept the 32-pixel picture with Windows' shortcut arrow drawn on it.
+  const DESK_ICONS_VERSION = 2;
+  async function deskIconsFresh() {
+    if ((state.desktop.iconsV || 0) >= DESK_ICONS_VERSION || !api || !api.launcherIcons || readOnly) return;
+    const apps = deskItems().filter((x) => x.kind === 'app');
+    try {
+      const got = apps.length ? await api.launcherIcons(apps.map((x) => x.path)) : {};
+      for (const x of deskItems()) if (x.kind === 'app' && validIcon(got[x.path])) x.icon = got[x.path];
+      state.desktop.iconsV = DESK_ICONS_VERSION;
+      save({ quiet: true });
+      if (state.mode === 'desktop') renderDesktop();
+    } catch (e) { console.warn('desktop icons', e); } // tried again at the next start
   }
   // The icons near the pointer grow, most under it. Widths are worked out from where the icons rest,
   // so the bar does not chase itself as it widens.
@@ -17460,11 +17744,11 @@
       if (!bar.isConnected || !rest) return;
       rest.forEach(({ n, mid }) => { const d = Math.abs(x - mid); n.style.setProperty('--grow', d < DOCK_REACH ? (1 + DOCK_GROW * Math.cos((d / DOCK_REACH) * (Math.PI / 2)) ** 2).toFixed(3) : '1'); });
     };
-    bar.onpointerenter = () => { rest = [...bar.querySelectorAll('.dock-it')].map((n) => { const r = n.getBoundingClientRect(); return { n, mid: r.left + r.width / 2 }; }); bar.classList.add('live'); };
-    bar.onpointermove = (e) => { if (e.pointerType === 'touch') return; x = e.clientX; if (!frame) frame = requestAnimationFrame(apply); };
+    bar.onpointerenter = () => { if (bar.classList.contains('sorting')) return; rest = [...bar.querySelectorAll('.dock-it')].map((n) => { const r = n.getBoundingClientRect(); return { n, mid: r.left + r.width / 2 }; }); bar.classList.add('live'); };
+    bar.onpointermove = (e) => { if (e.pointerType === 'touch' || !rest) return; if (bar.classList.contains('sorting')) return void bar.onpointerleave(); x = e.clientX; if (!frame) frame = requestAnimationFrame(apply); };
     bar.onpointerleave = () => { if (frame) cancelAnimationFrame(frame); frame = 0; rest = null; bar.classList.remove('live'); bar.querySelectorAll('.dock-it').forEach((n) => n.style.removeProperty('--grow')); };
   }
-  window.heliumDiagnostics.dock = () => ({ mine: deskDockItems().map((x) => x.name), shown: document.querySelectorAll('.dock .dock-it').length });
+  window.heliumDiagnostics.dock = () => ({ secs: deskLook().dockSecs, edge: !!dockEdge.el, fan: fanBox ? fanBox.el.querySelectorAll('.fan-it').length : 0, mine: deskDockItems().map((x) => x.name), shown: document.querySelectorAll('.dock .dock-it').length });
   // ---------- the third set of games (2.7): X and O, Dice, Solitaire, Snap, Hearts ----------
   // Rules are in games3.js. Each is a pane of the Games card, built once with it. Results are kept
   // in settings.games (xo, pig, sol, snap, hearts). The computer's moves and Snap's turning wait on
@@ -19921,6 +20205,7 @@
   }
   function lockScreen(reminders) {
     document.body.classList.add('is-locked');
+    missionForget(); ccOpen(false); dockEdgeHide(); qlClose();
     const box = el('div', 'lock-screen');
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'lock-title');
     const card = el('form', 'lock-card');
@@ -21475,10 +21760,11 @@
   const DESK_PIN_MAX = 12;
   const DESK_PIN_KINDS = ['page', 'board', 'deck', 'life', 'lib'];
   const DESK_NAME_MAX = 40;
+  const DOCK_SECTIONS = ['calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings'];
   const DESK_LOOK_VERSION = 2; // 2: the frosted look and the Dock (3.3.1)
   const pick = (v, list, d) => (list.some(([k]) => k === v) ? v : d);
   function deskLookDefault() {
-    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'frost', density: 'cozy', clock: 'big', greet: true, name: '', acts: true, web: true, dock: true, dockSections: true, dockGrow: true, dockSet: false, v: DESK_LOOK_VERSION };
+    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'frost', density: 'cozy', clock: 'big', greet: true, name: '', acts: true, web: true, dock: true, dockSections: true, dockGrow: true, dockSet: false, dockAll: true, dockHide: false, dockBadges: true, dockSecs: [...DOCK_SECTIONS], dockOrder: [], free: false, place: {}, v: DESK_LOOK_VERSION };
   }
   function cleanDeskLook(l) {
     const o = l && typeof l === 'object' ? l : {};
@@ -21494,7 +21780,12 @@
     const style = (o.v || 0) < DESK_LOOK_VERSION && o.style === 'solid' ? 'frost' : pick(o.style, DESK_STYLES, 'frost');
     return { order, size, style, density: o.density === 'compact' ? 'compact' : 'cozy', clock: pick(o.clock, DESK_CLOCKS, 'big'),
       greet: o.greet !== false, name: typeof o.name === 'string' ? [...o.name].filter((c) => c >= ' ').join('').trim().slice(0, DESK_NAME_MAX) : '', acts: o.acts !== false, web: o.web !== false,
-      dock: o.dock !== false, dockSections: o.dockSections !== false, dockGrow: o.dockGrow !== false, dockSet: o.dockSet === true, v: DESK_LOOK_VERSION };
+      dock: o.dock !== false, dockSections: o.dockSections !== false, dockGrow: o.dockGrow !== false, dockSet: o.dockSet === true,
+      // 3.3.2: the Dock in every section, hiding, badges, its order; and cards placed by hand (78-free-cards.js)
+      dockAll: o.dockAll !== false, dockHide: o.dockHide === true, dockBadges: o.dockBadges !== false,
+      dockSecs: Array.isArray(o.dockSecs) ? [...new Set(o.dockSecs.filter((x) => DOCK_SECTIONS.includes(x)))] : [...DOCK_SECTIONS],
+      dockOrder: [...new Set((Array.isArray(o.dockOrder) ? o.dockOrder : []).filter((x) => typeof x === 'string' && x.length <= 64))].slice(0, 60),
+      free: o.free === true, place: CardGrid.clean(o.place, [...known]), v: DESK_LOOK_VERSION };
   }
   function cleanDeskPins(p) {
     const out = [], seen = new Set();
@@ -21619,7 +21910,7 @@
     const p = DESK_PRESETS[id];
     if (!p) return;
     state.desktop.cards = { ...(state.desktop.cards || {}), hidden: [...p.hidden] };
-    setDeskLook(p.look);
+    setDeskLook({ ...p.look, free: false, place: {} }); // a preset is a layout of its own
   }
   // "Surprise me": a random style, density, clock and gradient (the user's own picture is kept)
   function deskSurprise(rand = Math.random) {
@@ -21631,7 +21922,7 @@
     }
     const order = [...deskLook().order];
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-    setDeskLook({ style: one(['glass', 'glass', 'solid', 'outline']), density: one(['cozy', 'compact']), clock: one(['big', 'big', 'small']), order });
+    setDeskLook({ style: one(['glass', 'glass', 'solid', 'outline']), density: one(['cozy', 'compact']), clock: one(['big', 'big', 'small']), order, free: false, place: {} });
   }
   function openDeskCustomise() {
     if (deskCustomBox) { deskCustomBox.querySelector('button').focus(); return; }
@@ -21668,7 +21959,8 @@
       pre.append(sur);
       body.append(el('h3', 'dcu-h', 'Start from'), pre);
       // cards
-      body.append(el('h3', 'dcu-h', 'Cards'));
+      body.append(el('h3', 'dcu-h', 'Cards'), el('p', 'set-hint', look.free ? 'The cards lie where you put them. Order and size here are for laying them out by themselves.' : 'On the Desktop, drag a card by its top line to put it anywhere, or pull its corner to resize it.'));
+      if (look.free) { const auto = el('button', 'btn ghost dcu-auto', 'Lay the cards out by themselves'); auto.type = 'button'; auto.dataset.dcu = 'auto'; auto.onclick = () => { freeOff(); paint(); }; body.append(auto); }
       const cards = el('div', 'dcu-cards');
       look.order.forEach((id, i) => {
         const label = (HD_CARDS.find((c) => c[0] === id) || [id, id])[1];
@@ -21690,7 +21982,8 @@
       // the look
       body.append(el('h3', 'dcu-h', 'Look'));
       body.append(
-        line('Card style', select('Card style', DESK_STYLES, look.style, (v) => { setDeskLook({ style: v }); paint(); }), 'Glass suits a background picture'),
+        lookNow() === 'current' ? line('Card style', select('Card style', DESK_STYLES, look.style, (v) => { setDeskLook({ style: v }); paint(); }), 'Glass suits a background picture')
+          : line('Card style', el('span', 'set-hint', lookNow() === 'water' ? 'Water' : 'Glass'), 'Settings › Appearance › Look decides this'),
         line('Spacing', select('Spacing', [['cozy', 'Comfortable'], ['compact', 'Compact']], look.density, (v) => { setDeskLook({ density: v }); paint(); })),
         line('Clock', select('Clock', DESK_CLOCKS, look.clock, (v) => { setDeskLook({ clock: v }); paint(); })),
       );
@@ -21704,6 +21997,10 @@
       body.append(el('h3', 'dcu-h', 'Dock'),
         line('Show the Dock', switchCtl(look.dock, (v) => { setDeskLook({ dock: v }); paint(); }), 'The bar of icons at the bottom. Right-click an icon to keep it there, or drag it in'),
         ...(look.dock ? [line('Sections in the Dock', switchCtl(look.dockSections, (v) => setDeskLook({ dockSections: v })), 'Calendar, Projects, Notes and the rest'),
+          ...(look.dockSections && look.dockSecs.length < DOCK_SECTIONS.length ? [(() => { const all = el('button', 'btn ghost', 'Put them all back'); all.type = 'button'; all.dataset.dcu = 'dock-all'; all.onclick = () => { setDeskLook({ dockSecs: [...DOCK_SECTIONS] }); paint(); }; return line('Sections you took off', all); })()] : []),
+          line('In every section', switchCtl(look.dockAll, (v) => setDeskLook({ dockAll: v })), 'Rest the pointer at the bottom edge of the window. Not over a web page, or side by side'),
+          line('Hide it on the Desktop too', switchCtl(look.dockHide, (v) => setDeskLook({ dockHide: v })), 'It comes up from the bottom edge'),
+          line('Number badges', switchCtl(look.dockBadges, (v) => setDeskLook({ dockBadges: v })), 'Tasks due today or late, and flashcards to study'),
           line('Icons grow under the pointer', switchCtl(look.dockGrow, (v) => setDeskLook({ dockGrow: v })), 'Never while Settings asks for less motion')] : []));
       const foot = el('div', 'dcu-foot');
       const bg = el('button', 'btn', 'Background…'); bg.type = 'button'; bg.onclick = () => { close(); openDeskBg(); };
@@ -22135,7 +22432,7 @@
   // something of the page's own is open over Watch, so the tab has to make way
   function watchCovered() {
     if (PANE && !HOST.offset(PANE)) return true; // the host shows something over the parts, or is moving them
-    return !!document.querySelector('.overlay:not([hidden]), #palette:not([hidden]), #widgets:not([hidden]), .music-pop:not([hidden]), #split-pop:not([hidden]), #split-layer:not([hidden]), .ctx-menu:not([hidden]), dialog[open], #lock-screen:not([hidden])');
+    return !!document.querySelector('.overlay:not([hidden]), #palette:not([hidden]), #widgets:not([hidden]), .music-pop:not([hidden]), #split-pop:not([hidden]), #cc-pop:not([hidden]), .ql, #split-layer:not([hidden]), .ctx-menu:not([hidden]), dialog[open], #lock-screen:not([hidden])');
   }
   function watchHidden(id) {
     // a tab leaving the screen: hidden, its media paused, the clock started for pause and sleep
@@ -24850,6 +25147,7 @@
     closeMenu();
     if (!$('#palette').hidden) openPalette(false);
     $('#toast').hidden = true;
+    if (!PANE) missionForget(); // its pictures were drawn before the switch
     pvAlertsRedraw();
     paintPvButton();
     memo.clear(); // cached lists of what the calendar draws depend on Private (00-core.js)
@@ -25866,11 +26164,11 @@
   // until the person has seen what would change and allowed it.
   // Settings an assistant may see and change. Not here: anything that goes online, plays, listens,
   // locks, hides, or decides what assistants themselves may do.
-  const ASST_SETTINGS = ['theme', 'accent', 'notesBg', 'zoom', 'h12', 'clockSeconds', 'contrast', 'motion', 'weekStart', 'eventMinutes', 'eventReminder', 'taskReminder', 'notify', 'inApp', 'snooze', 'splash', 'startOn', 'spellcheck', 'closeToTray'];
+  const ASST_SETTINGS = ['theme', 'look', 'lookClear', 'accent', 'notesBg', 'zoom', 'h12', 'clockSeconds', 'scrollBars', 'contrast', 'motion', 'weekStart', 'eventMinutes', 'eventReminder', 'taskReminder', 'notify', 'inApp', 'snooze', 'splash', 'startOn', 'spellcheck', 'closeToTray'];
   const ASST_NO_UNDO = new Set(['settings', 'online']); // not in the undo steps (01-history.js)
   function asstSettingsList() {
     const rows = new Map(settingsSchema().flatMap(([, list]) => list).filter((r) => r && ASST_SETTINGS.includes(r.key)).map((r) => [r.key, r]));
-    const out = ASST_SETTINGS.filter((k) => rows.has(k)).map((key) => { const r = rows.get(key); return { key, label: r.label, type: r.type || 'choice', options: r.options, none: r.type === 'anycolor' }; });
+    const out = ASST_SETTINGS.filter((k) => rows.has(k)).map((key) => { const r = rows.get(key); return { key, label: r.label, type: !r.type || r.type === 'look' ? 'choice' : r.type, options: r.options, none: r.type === 'anycolor' }; });
     const mins = (list) => list.map((m) => [m, `${m} minutes`]);
     out.push({ key: 'focusWork', label: 'Focus timer, work', type: 'choice', options: mins(FOCUS_WORK) }, { key: 'focusBreak', label: 'Focus timer, break', type: 'choice', options: mins(FOCUS_BREAK) },
       { key: 'worldClocks', label: 'World clocks', type: 'cities', cities: CITIES.map((c) => ({ id: `${c[0]}|${c[2]}`, name: c[0] })) });
@@ -26644,7 +26942,7 @@
   // things that belong to the whole window, or that only one page may do, are done here whichever
   // part asks for them
   const SPLIT_RUN = {
-    openWidgets, closeWidgets, openAlarms, openMusic, musicToggle, openReminders, openCalc, openPalette, agendaOpen, openQuick, yrOpen, undo, redo, flushSave, lockNowAction, petReact, petApply,
+    openWidgets, closeWidgets, openTaskManager, openMission, ccOpen, openAlarms, openMusic, musicToggle, openReminders, openCalc, openPalette, agendaOpen, openQuick, yrOpen, undo, redo, flushSave, lockNowAction, petReact, petApply,
     labSchedule, labTimersStart, seqSchedule, gmailSchedule, applySettings, pvSet, pvToggle, appFullscreen, checkReminders, splitBack, splitMenu,
     seen: () => { lockUI.last = Date.now(); },
     // a press inside a part is a press outside whatever this page has open: the clock, music, Widgets
@@ -26795,6 +27093,1205 @@
     if (!watchUI.sel) { watchUI.sel = t.sel; watchUI.group = t.group; }
     watchIdleTimer();
   }
+  // ---------- looks (3.3.2): Current, Glass, Water, and what is drawn behind the page ----------
+  // Settings › Appearance › Look. Glass: bars, menus, dialogs and the Desktop's cards are frosted
+  // panes with the background showing through (styles.css). Water: the same, and the panes that lie
+  // on the background bend it at their edges like a droplet and ripple where they are touched.
+  // The pages you read and write on stay solid in both.
+  //
+  // The background is one element behind the whole page (#wall). For Glass over a still background
+  // it is plain CSS. For Water, and for the living wallpapers, it holds a canvas drawn with WebGL:
+  // the wallpaper into a texture, a blurred copy of it, then both onto the screen with the panes'
+  // shapes (docs/ARCHITECTURE.md, "Looks and the wall"). Without WebGL, Water looks like Glass.
+  //
+  // Ownership: `wall` holds the one canvas, its context, one animation frame and one timer at most.
+  // wallStop() lets all of them go; nothing runs while the page is hidden or another app is in front.
+  const LOOKS = [['current', 'Current'], ['glass', 'Glass'], ['water', 'Water']];
+  const LOOK_CLEAR = [['clear', 'Clear'], ['balanced', 'Balanced'], ['frosted', 'Frosted']];
+  const WALL_LIVE_MS = 80; // a living wallpaper is redrawn about 12 times a second: it moves slowly
+  const WALL_LIVE_W = 720; // …and drawn small, since it has no sharp edges
+  const WALL_STARS_W = 1600; // stars do have
+  const WALL_PIC_W = 2048; // your own picture, at most this wide on the graphics card
+  const WALL_SOFT = 6; // the blurred copy is this many times smaller
+  const WALL_DAY_MS = 5 * 60 * 1000; // a still picture of a living wallpaper follows the clock this often
+  const WALL_PANES = 32; // panes bent at once; more than a full Desktop has
+  const WALL_RIPPLES = 8;
+  const RIPPLE_S = 1.9; // how long one ripple lasts
+  const RIPPLE_STEP_PX = 34, RIPPLE_STEP_MS = 70; // moving over a pane leaves one at most this often
+  const WALL_SLOW_MS = 42; // frames slower than this for a while: draw with fewer pixels
+  const WALL_SURFACES = '.titlebar, .sidebar, .hd-card, .hd-find, .hd-act, .hd .web-bar, .hd .pj-strip, .dt-panel';
+  const seeThroughMQ = window.matchMedia('(prefers-reduced-transparency: reduce)');
+  seeThroughMQ.addEventListener('change', () => lookApply());
+  // the look in force: high contrast, and a computer that asks for less transparency, keep Current
+  const lookSet = () => (LOOKS.some(([k]) => k === state.settings.look) ? state.settings.look : 'current');
+  const lookNow = () => (state.settings.contrast === 'high' || seeThroughMQ.matches ? 'current' : lookSet());
+  const lookClear = () => (LOOK_CLEAR.some(([k]) => k === state.settings.lookClear) ? state.settings.lookClear : 'balanced');
+  const wall = { box: null, canvas: null, gl: null, raf: 0, timer: 0, day: 0, time: 40, last: 0, fresh: true, ripples: [], at: null, scale: 1, slow: 0, prev: 0, pic: null, draws: 0, broken: false, watch: null, settle: 0, blurred: false };
+
+  function lookApply() {
+    const look = lookNow(), b = document.body.classList;
+    b.toggle('look-g', look !== 'current');
+    b.toggle('look-glass', look === 'glass');
+    b.toggle('look-water', look === 'water');
+    for (const [k] of LOOK_CLEAR) b.toggle(`look-${k}`, look !== 'current' && lookClear() === k);
+    wallApply();
+  }
+  const wallBg = () => cleanDeskBg(state.settings.deskBg);
+  // a part of a split view has a background only while it shows the Desktop
+  const wallWanted = () => { const desk = state.mode === 'desktop', live = wallBg().kind === 'live'; return lookNow() !== 'current' ? desk || !PANE : desk && live; };
+  function wallApply() {
+    const on = wallWanted(), bg = wallBg(), water = lookNow() === 'water';
+    document.body.classList.toggle('wall-on', on);
+    if (!on) return wallStop();
+    if (!wall.box) { wall.box = el('div'); wall.box.id = 'wall'; wall.box.setAttribute('aria-hidden', 'true'); document.body.prepend(wall.box); }
+    // where drawing is not possible, or not needed, plain CSS does it
+    wall.box.style.background = bg.kind === 'live' ? Wall.css(bg.live, Wall.hourOf(new Date(), bg.day)) : deskBgCss(bg);
+    if ((water || bg.kind === 'live') && wallOpen()) {
+      wall.fresh = true;
+      wallLater();
+      // sections slide in and cards settle: the panes are measured again when they have
+      clearTimeout(wall.settle);
+      wall.settle = setTimeout(wallLater, 320);
+      wallRun();
+    } else wallClose();
+    document.body.classList.toggle('wall-gl', !!wall.gl && water);
+  }
+  function wallStop() {
+    wallClose();
+    if (wall.box) { wall.box.remove(); wall.box = null; }
+    document.body.classList.remove('wall-gl');
+  }
+
+  // ----- the canvas -----
+  const WALL_VERT = 'attribute vec2 a; varying vec2 v; void main(){ v = vec2(a.x * .5 + .5, .5 - a.y * .5); gl_Position = vec4(a, 0., 1.); }';
+  // the wallpaper itself. v runs from the top left (0, 0) to the bottom right (1, 1)
+  const WALL_PAPER = `precision highp float; varying vec2 v;
+uniform float kind, t, asp, angle, dim, night; uniform vec3 c0, c1, c2, c3, bg; uniform sampler2D pic;
+float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 4; i++) { s += a * n(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
+float glow(vec2 at, vec2 r, float end){ return clamp(1. - length((v - at) / r) / end, 0., 1.); }
+vec3 aurora(){ vec3 c = mix(c0, c1, smoothstep(0., 1., v.y)); float x = v.x * asp;
+  for (int i = 0; i < 3; i++) { float k = float(i);
+    float y = .42 + .13 * k + .07 * sin(x * 1.5 + t * .10 + k * 1.9) + .30 * (fbm(vec2(x * .9 + k * 5.3, t * .035 + k)) - .5);
+    float d = y - v.y; float band = smoothstep(-.05, .03, d) * exp(-max(d, 0.) * (3.6 + k));
+    float rays = .45 + .75 * n(vec2(x * 11. + k * 7. + fbm(vec2(x * 2., t * .06)) * 3., t * .09));
+    c += mix(c2, c3, clamp(fbm(vec2(x * .8 - t * .03, k * 3.)) * 1.5 - .15, 0., 1.)) * band * rays * (.62 - .12 * k); }
+  return c; }
+vec3 tide(){ vec3 c = mix(c0, c1, smoothstep(0., .62, v.y)); float x = v.x * asp;
+  c += c3 * .35 * glow(vec2(.72, .30), vec2(.34 / asp * 1.6, .34), 1.);
+  for (int i = 0; i < 6; i++) { float k = float(i);
+    float y = .50 + .085 * k + (.012 + .006 * k) * sin(x * (5.2 - .5 * k) + t * (.22 + .05 * k) + k * 2.1) + .014 * sin(x * 2.1 - t * .13 + k);
+    float in_ = smoothstep(-.002, .004, v.y - y);
+    vec3 w = mix(mix(c2, c1, .45 - .07 * k), c2 * (.95 - .09 * k), clamp((v.y - y) * 6., 0., 1.));
+    w += c3 * .32 * exp(-(v.y - y) * 70.) * step(0., v.y - y);
+    c = mix(c, w, in_ * .86); }
+  return c; }
+vec3 drift(){ vec2 p = vec2(v.x * asp, v.y) * 1.25; vec2 q = vec2(fbm(p + t * .020), fbm(p + vec2(5.2, 1.3) - t * .017));
+  vec2 r = vec2(fbm(p + 2.2 * q + vec2(1.7, 9.2) + t * .013), fbm(p + 2.2 * q + vec2(8.3, 2.8) - t * .011)); float f = fbm(p + 2.4 * r);
+  vec3 c = mix(c0, c1, smoothstep(.15, .85, v.y * .55 + f * .7)); c = mix(c, c2, smoothstep(.38, .78, q.x) * .72); return mix(c, c3, smoothstep(.40, .80, r.y) * .62); }
+vec3 stars(){ vec3 c = mix(c0, c1, pow(v.y, 1.6)); vec2 p = vec2(v.x * asp, v.y); float turn = t * .0016;
+  vec2 m = mat2(.82, -.57, .57, .82) * (p - vec2(.5 * asp, .4)); float milk = exp(-m.y * m.y * 9.) * fbm(m * 3.2 + vec2(turn * 6., 2.));
+  c += mix(c2, c3, fbm(m * 2. + 4.)) * milk * (.35 + .55 * night);
+  for (int i = 0; i < 3; i++) { float k = float(i), g = 26. + 22. * k; vec2 s = (p + vec2(turn * (1. + k), 0.)) * g; vec2 id = floor(s); float z = h(id + k * 31.);
+    vec2 at = vec2(h(id + 3.1), h(id + 7.7)) * .7 + .15; float d = length(fract(s) - at);
+    c += vec3(.92, .95, 1.) * step(.80, z) * smoothstep(.09 - .015 * k, 0., d) * (.55 + .45 * sin(t * (.5 + z * 1.3) + z * 40.)) * night * (1.1 - .22 * k); }
+  return c; }
+void main(){ vec3 c;
+  if (kind < .5) { c = bg; c = mix(c, vec3(1., .478, .612), .14 * glow(vec2(.18, .96), vec2(.45), .70)); c = mix(c, vec3(.184, .624, .722), .24 * glow(vec2(.78, 1.), vec2(.60), .72));
+    c = mix(c, vec3(.733, .420, .851), .26 * glow(vec2(.92, .08), vec2(.50), .70)); c = mix(c, c0, .30 * glow(vec2(.12, 0.), vec2(.60, .55), .70)); }
+  else if (kind < 1.5) { vec2 d = vec2(sin(angle), -cos(angle)); float l = abs(asp * d.x) + abs(d.y); c = mix(c0, c1, clamp(dot((v - .5) * vec2(asp, 1.), d) / l + .5, 0., 1.)); }
+  else if (kind < 2.5) c = texture2D(pic, v).rgb;
+  else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else c = stars();
+  c += (h(v * 911. + .5) - .5) / 160.; // no stripes in the long gradients
+  gl_FragColor = vec4(mix(c, bg, dim), 1.); }`;
+  const WALL_BLUR = `precision highp float; varying vec2 v; uniform sampler2D src; uniform vec2 step_;
+void main(){ vec2 p = vec2(v.x, 1. - v.y); vec4 c = texture2D(src, p) * .204; c += (texture2D(src, p + step_ * 1.41) + texture2D(src, p - step_ * 1.41)) * .304; c += (texture2D(src, p + step_ * 3.29) + texture2D(src, p - step_ * 3.29)) * .094; gl_FragColor = c; }`;
+  // onto the screen: the wallpaper, and on it the panes. p is in the page's own pixels
+  const WALL_SCREEN = `precision highp float; varying vec2 v; uniform sampler2D sharp, soft; uniform vec2 res; uniform vec4 box[${WALL_PANES}]; uniform float rad[${WALL_PANES}]; uniform float count;
+uniform vec4 rip[${WALL_RIPPLES}]; uniform vec3 tint; uniform float fill, clear_, lift;
+vec3 far(vec2 p){ vec2 q = p / res; return texture2D(sharp, vec2(q.x, 1. - q.y)).rgb; }
+vec3 near(vec2 p){ vec2 q = p / res; q.y = 1. - q.y; vec3 c = mix(texture2D(soft, q).rgb, texture2D(sharp, q).rgb, clear_); return clamp(mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.42), 0., 1.); }
+vec2 waves(vec2 p, out float shine){ vec2 o = vec2(0.); shine = 0.;
+  for (int i = 0; i < ${WALL_RIPPLES}; i++) { vec4 r = rip[i]; if (r.w <= 0.) continue; vec2 d = p - r.xy; float l = max(length(d), 1.), f = l - r.z * 250.;
+    float w = sin(f * .13) * exp(-abs(f) * .030) * exp(-r.z * 2.1) * r.w * smoothstep(0., 14., l); o += d / l * w; shine += w * dot(d / l, vec2(-.5, -.86)); }
+  return o; }
+void main(){ vec2 p = v * res; float sh; vec2 w = waves(p, sh); vec3 c = far(p + w * 3.) + sh * .035;
+  for (int i = 0; i < ${WALL_PANES}; i++) { if (float(i) >= count) break; vec4 b = box[i]; vec2 m = p - (b.xy + b.zw * .5); vec2 hs = b.zw * .5; float r = rad[i];
+    vec2 far_ = abs(m) - hs; if (far_.x > 26. || far_.y > 30.) continue;
+    vec2 q = abs(m) - hs + r; float d = min(max(q.x, q.y), 0.) + length(max(q, 0.)) - r;
+    if (r > 0.) { vec2 qs = abs(m - vec2(0., 7.)) - hs + r; float ds = min(max(qs.x, qs.y), 0.) + length(max(qs, 0.)) - r; c *= 1. - .20 * exp(-max(ds, 0.) * .11) * step(0., d); }
+    if (d > .6) continue;
+    vec2 n_ = (q.x > 0. && q.y > 0.) ? normalize(q) : (q.x > q.y ? vec2(1., 0.) : vec2(0., 1.)); n_ *= vec2(m.x < 0. ? -1. : 1., m.y < 0. ? -1. : 1.);
+    float in_ = -d, band = min(30., min(hs.x, hs.y) * .72), k = 1. - clamp(in_ / band, 0., 1.); float bend = k * k * k;
+    vec2 at = p - n_ * bend * band * 1.5 + w * 11.;
+    vec3 g = vec3(near(at - n_ * bend * 5.).r, near(at).g, near(at + n_ * bend * 5.).b);
+    g = mix(g, tint, fill * (1. - .45 * bend)); float up = dot(n_, vec2(-.42, -.91));
+    float rim = smoothstep(1.9, .3, in_); g += rim * (.10 + .42 * pow(abs(up), 2.2)) * lift; g += bend * (.10 * max(up, 0.) + .055 * max(-up, 0.)) * lift; g += sh * .17 * lift;
+    c = mix(c, g, clamp(.5 - d, 0., 1.)); }
+  gl_FragColor = vec4(c, 1.); }`;
+
+  function wallOpen() {
+    if (wall.gl) return true;
+    if (wall.broken) return false;
+    const canvas = el('canvas');
+    const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
+    if (!gl) { wall.broken = true; return false; }
+    const program = (frag) => {
+      const p = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, WALL_VERT], [gl.FRAGMENT_SHADER, frag]]) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src); gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
+        gl.attachShader(p, s); gl.deleteShader(s); // goes with the program
+      }
+      gl.bindAttribLocation(p, 0, 'a');
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'program');
+      const at = {};
+      return { p, u: (name) => (name in at ? at[name] : (at[name] = gl.getUniformLocation(p, name))) };
+    };
+    try {
+      Object.assign(wall, { paper: program(WALL_PAPER), blur: program(WALL_BLUR), screen: program(WALL_SCREEN) });
+    } catch (e) {
+      console.warn('wall', e); // the graphics driver will not have it: Water is drawn as Glass
+      wall.broken = true;
+      const lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+      return false;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    wall.gl = gl; wall.canvas = canvas; wall.tex = {}; wall.scale = 1; wall.slow = 0;
+    // the graphics card was reset or taken away: plain Glass until it is back
+    canvas.addEventListener('webglcontextlost', (e) => { if (wall.gl !== gl) return; e.preventDefault(); wall.gl = null; document.body.classList.remove('wall-gl'); });
+    canvas.addEventListener('webglcontextrestored', () => { if (wall.canvas !== canvas) return; wallClose(); lookApply(); });
+    wall.box.replaceChildren(canvas);
+    wall.watch = new ResizeObserver(() => wallLater(true));
+    wall.watch.observe(wall.box);
+    return true;
+  }
+  function wallClose() {
+    cancelAnimationFrame(wall.raf); clearTimeout(wall.timer); clearTimeout(wall.settle); clearInterval(wall.day);
+    if (wall.watch) wall.watch.disconnect();
+    const gl = wall.gl;
+    Object.assign(wall, { gl: null, raf: 0, timer: 0, settle: 0, day: 0, watch: null, ripples: [], pic: null, tex: null, paper: null, blur: null, screen: null });
+    if (gl) { const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); } // frees its memory now, not at some later clean-up
+    if (wall.canvas) { wall.canvas.remove(); wall.canvas = null; }
+  }
+  // a texture that can be drawn into, made again when its size changes
+  function wallTarget(name, w, h) {
+    const gl = wall.gl, was = wall.tex[name];
+    if (was && was.w === w && was.h === h) return was;
+    if (was) { gl.deleteTexture(was.tex); gl.deleteFramebuffer(was.fb); }
+    const tex = gl.createTexture(), fb = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return (wall.tex[name] = { tex, fb, w, h });
+  }
+  // "#rrggbb" or "rgb(…)" as three numbers from 0 to 1
+  function wallRgb(text) {
+    const m = /^#([0-9a-f]{6})$/i.exec(String(text).trim());
+    if (m) return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255);
+    const n = String(text).match(/[\d.]+/g);
+    return n && n.length >= 3 ? n.slice(0, 3).map((x) => Number(x) / 255) : [0, 0, 0];
+  }
+  const wallVar = (name) => wallRgb(getComputedStyle(document.body).getPropertyValue(name));
+
+  // Your own picture as a texture, cut to the window's shape. Read through the media scheme, which
+  // allows it; if it cannot be read, the CSS picture behind the canvas is used instead.
+  async function wallPicture(file, asp) {
+    const key = `${file}|${asp.toFixed(3)}`;
+    if (wall.pic && wall.pic.key === key) return;
+    wall.pic = { key, ready: false };
+    const gl = wall.gl, mine = wall.pic;
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.src = api.mediaUrl(file);
+      await img.decode();
+      if (wall.gl !== gl || wall.pic !== mine) return; // closed, or another picture chosen, meanwhile
+      const c = document.createElement('canvas');
+      c.width = Math.min(WALL_PIC_W, Math.round(img.naturalHeight * asp), img.naturalWidth) || 1;
+      c.height = Math.max(1, Math.round(c.width / asp));
+      const k = Math.max(c.width / img.naturalWidth, c.height / img.naturalHeight);
+      c.getContext('2d').drawImage(img, (c.width - img.naturalWidth * k) / 2, (c.height - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
+      const t = wallTarget('pic', c.width, c.height);
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      c.width = c.height = 0;
+      mine.ready = true;
+      wallLater(true);
+    } catch (e) {
+      console.warn('wall picture', e);
+      if (wall.gl === gl) { wallClose(); document.body.classList.remove('wall-gl'); }
+    }
+  }
+
+  // ----- drawing -----
+  function wallLater(fresh) {
+    if (fresh === true) wall.fresh = true;
+    if (wall.gl && !wall.raf) wall.raf = requestAnimationFrame(wallDraw);
+  }
+  function wallPaper(w, h) {
+    const gl = wall.gl, bg = wallBg(), asp = w / h, live = bg.kind === 'live';
+    if (bg.kind === 'image') { wallPicture(bg.file, asp); if (!wall.pic || !wall.pic.ready) return false; }
+    const wide = Math.max(64, Math.min(w * (window.devicePixelRatio || 1) * wall.scale, live ? (bg.live === 'stars' ? WALL_STARS_W : WALL_LIVE_W) : bg.kind === 'image' ? WALL_PIC_W : WALL_LIVE_W));
+    const to = wallTarget('sharp', Math.round(wide), Math.max(1, Math.round(wide / asp)));
+    const { p, u } = wall.paper;
+    gl.useProgram(p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb);
+    gl.viewport(0, 0, to.w, to.h);
+    const hour = Wall.hourOf(new Date(), bg.day);
+    const cols = live ? Wall.colours(bg.live, hour).map((c) => c.map((x) => x / 255)) : [bg.kind === 'gradient' ? wallRgb(bg.a) : wallVar('--accent'), wallRgb(bg.b), [0, 0, 0], [0, 0, 0]];
+    cols.forEach((c, i) => gl.uniform3f(u(`c${i}`), ...c));
+    gl.uniform3f(u('bg'), ...wallVar('--bg'));
+    gl.uniform1f(u('kind'), live ? 3 + Wall.LIVE.findIndex(([k]) => k === bg.live) : bg.kind === 'image' ? 2 : bg.kind === 'gradient' ? 1 : 0);
+    gl.uniform1f(u('t'), wall.time);
+    gl.uniform1f(u('asp'), asp);
+    gl.uniform1f(u('angle'), bg.angle * Math.PI / 180);
+    // a living wallpaper is made of deep colours: the light theme needs more of its own light over them
+    gl.uniform1f(u('dim'), bg.kind === 'default' ? 0 : Math.min(0.85, bg.dim / 100 + (live && document.body.classList.contains('light') ? 0.32 : 0)));
+    gl.uniform1f(u('night'), live ? Wall.night(hour) : 0);
+    gl.activeTexture(gl.TEXTURE0);
+    if (bg.kind === 'image') gl.bindTexture(gl.TEXTURE_2D, wall.tex.pic.tex); else gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.uniform1i(u('pic'), 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return true;
+  }
+  function wallSoften(w, h) {
+    const gl = wall.gl, sw = Math.max(16, Math.round(w / WALL_SOFT)), sh = Math.max(16, Math.round(h / WALL_SOFT));
+    const a = wallTarget('soft', sw, sh), b = wallTarget('soft2', sw, sh);
+    const { p, u } = wall.blur;
+    gl.useProgram(p);
+    gl.uniform1i(u('src'), 0);
+    gl.viewport(0, 0, sw, sh);
+    const pass = (from, to, x, y) => { gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb); gl.bindTexture(gl.TEXTURE_2D, from.tex); gl.uniform2f(u('step_'), x / sw, y / sh); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+    pass(wall.tex.sharp, b, 1, 0); pass(b, a, 0, 1); pass(a, b, 1.6, 0); pass(b, a, 0, 1.6);
+  }
+  // the panes on the screen now, in the page's pixels: [x, y, w, h, corner]
+  function wallPanes() {
+    if (lookNow() !== 'water') return [];
+    const H = window.innerHeight, out = [];
+    for (const n of document.querySelectorAll(WALL_SURFACES)) {
+      const r = n.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8 || r.bottom < -20 || r.top > H + 20) continue;
+      const corner = Math.min(parseFloat(getComputedStyle(n).borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
+      // the bar at the top runs off the window on three sides, so only its lower edge is a rim
+      out.push(n.classList.contains('titlebar') ? [r.left - 40, r.top - 40, r.width + 80, r.height + 40, 0] : [r.left, r.top, r.width, r.height, corner]);
+      if (out.length === WALL_PANES) break;
+    }
+    return out;
+  }
+  function wallDraw(now) {
+    wall.raf = 0;
+    const gl = wall.gl;
+    if (!gl || !wall.box || !wall.box.isConnected) return;
+    const w = window.innerWidth, h = window.innerHeight;
+    if (!w || !h) return;
+    wallPace(now);
+    if (wall.fresh) { if (!wallPaper(w, h)) return; wallSoften(w, h); wall.fresh = false; }
+    const dpr = Math.min(2, window.devicePixelRatio || 1) * wall.scale;
+    const cw = Math.max(1, Math.round(w * dpr)), ch = Math.max(1, Math.round(h * dpr));
+    if (wall.canvas.width !== cw || wall.canvas.height !== ch) { wall.canvas.width = cw; wall.canvas.height = ch; }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, cw, ch);
+    const { p, u } = wall.screen;
+    gl.useProgram(p);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, wall.tex.soft.tex); gl.uniform1i(u('soft'), 1);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, wall.tex.sharp.tex); gl.uniform1i(u('sharp'), 0);
+    gl.uniform2f(u('res'), w, h);
+    const panes = wallPanes(), box = new Float32Array(WALL_PANES * 4), rad = new Float32Array(WALL_PANES);
+    panes.forEach((b, i) => { box.set(b.slice(0, 4), i * 4); rad[i] = b[4]; });
+    gl.uniform4fv(u('box[0]'), box); gl.uniform1fv(u('rad[0]'), rad); gl.uniform1f(u('count'), panes.length);
+    const light = document.body.classList.contains('light'), c = lookClear();
+    gl.uniform3f(u('tint'), ...wallVar('--panel'));
+    gl.uniform1f(u('fill'), { clear: 0.30, balanced: 0.46, frosted: 0.64 }[c] + (light ? 0.08 : 0));
+    gl.uniform1f(u('clear_'), { clear: 0.55, balanced: 0.12, frosted: 0 }[c]);
+    gl.uniform1f(u('lift'), light ? 1.5 : 1);
+    wall.ripples = wall.ripples.filter((r) => (now - r.at) / 1000 < RIPPLE_S);
+    const rip = new Float32Array(WALL_RIPPLES * 4);
+    wall.ripples.forEach((r, i) => rip.set([r.x, r.y, Math.max(0, (now - r.at) / 1000), r.s], i * 4));
+    gl.uniform4fv(u('rip[0]'), rip);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    wall.draws++;
+    wall.panes = panes.length;
+    if (wall.ripples.length) wallLater();
+  }
+  // On a computer without a real graphics card every pixel costs: fewer of them, before it is felt
+  function wallPace(now) {
+    const gap = now - wall.prev;
+    wall.prev = now;
+    if (!wall.ripples.length || gap > 500 || wall.scale <= 0.4) { wall.slow = 0; return; }
+    wall.slow = gap > WALL_SLOW_MS ? wall.slow + 1 : Math.max(0, wall.slow - 1);
+    if (wall.slow > 12) { wall.slow = 0; wall.scale = wall.scale > 0.7 ? 0.7 : 0.4; wall.fresh = true; }
+  }
+  // the living wallpaper's clock: only on the Desktop, in front, and with motion allowed
+  const wallMoves = () => !!wall.gl && wallBg().kind === 'live' && state.mode === 'desktop' && !document.hidden && !wall.blurred && !calmMotion() && !document.querySelector('.mc, .agenda-full, .lock-screen');
+  function wallRun() {
+    clearInterval(wall.day);
+    wall.day = wallBg().kind === 'live' ? setInterval(() => wallLater(true), WALL_DAY_MS) : 0; // the light of the day moves on even when nothing else does
+    if (wall.timer || !wallMoves()) return;
+    wall.last = performance.now();
+    const step = () => {
+      wall.timer = 0;
+      if (!wallMoves()) return;
+      const now = performance.now();
+      wall.time += Math.min(0.25, (now - wall.last) / 1000);
+      wall.last = now;
+      wallLater(true);
+      wall.timer = setTimeout(step, WALL_LIVE_MS);
+    };
+    wall.timer = setTimeout(step, WALL_LIVE_MS);
+  }
+
+  // ----- ripples -----
+  function rippleAt(x, y, s) {
+    if (!wall.gl || lookNow() !== 'water' || calmMotion()) return false;
+    if (wall.ripples.length >= WALL_RIPPLES) wall.ripples.shift();
+    wall.ripples.push({ x, y, s, at: performance.now() });
+    wallLater();
+    return true;
+  }
+  // On a dialog or a menu, which lie over the page and not over the background, a ring is drawn
+  // instead. One element, used again.
+  let ringEl = null;
+  function rippleRing(x, y) {
+    if (!ringEl) { ringEl = el('span', 'w-ring'); ringEl.setAttribute('aria-hidden', 'true'); document.body.append(ringEl); }
+    ringEl.style.left = `${x}px`; ringEl.style.top = `${y}px`;
+    ringEl.classList.remove('go'); void ringEl.offsetWidth; ringEl.classList.add('go');
+  }
+  function wireLooks() {
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || lookNow() !== 'water' || calmMotion() || !(e.target instanceof Element)) return;
+      if (e.target.closest('.modal, .ctx-menu, .music-pop, #split-pop, #cc-pop, .pal-box, .widgets, .dock-bar, .fan, .ql')) return rippleRing(e.clientX, e.clientY);
+      if (e.target.closest(WALL_SURFACES) || (state.mode === 'desktop' && e.target.closest('#view'))) rippleAt(e.clientX, e.clientY, 1);
+    }, { passive: true, capture: true });
+    document.addEventListener('pointermove', (e) => {
+      if (!wall.gl || e.pointerType === 'touch' || lookNow() !== 'water' || !(e.target instanceof Element) || !e.target.closest(WALL_SURFACES)) return;
+      const now = performance.now(), a = wall.at;
+      if (a && (now - a.t < RIPPLE_STEP_MS || Math.hypot(e.clientX - a.x, e.clientY - a.y) < RIPPLE_STEP_PX)) return;
+      wall.at = { x: e.clientX, y: e.clientY, t: now };
+      rippleAt(e.clientX, e.clientY, 0.38);
+    }, { passive: true });
+    // what the panes lie on moves with them
+    document.addEventListener('scroll', (e) => { if (wall.gl && state.mode === 'desktop' && e.target instanceof Element && e.target.classList.contains('dt-wrap')) wallLater(); }, { passive: true, capture: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { wallLater(true); wallRun(); } });
+    window.addEventListener('blur', () => { wall.blurred = true; });
+    window.addEventListener('focus', () => { wall.blurred = false; wallRun(); });
+  }
+
+  // ----- the choice in Settings: three small pictures -----
+  function lookPicker() {
+    const box = el('div', 'look-pick');
+    box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'Look');
+    for (const [id, label] of LOOKS) {
+      const on = lookSet() === id;
+      const b = el('button', `look-opt${on ? ' on' : ''}`);
+      b.type = 'button'; b.dataset.look = id;
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+      const pic = el('span', `look-pic lp-${id}`); pic.setAttribute('aria-hidden', 'true');
+      pic.append(el('i', 'lp-bar'), el('i', 'lp-card'), el('i', 'lp-card two'), el('i', 'lp-dock'));
+      b.append(pic, el('span', 'look-name', label));
+      b.onclick = () => { setPref('look', id); const again = document.querySelector(`.look-opt[data-look="${id}"]`); if (again) again.focus(); };
+      b.onkeydown = (e) => {
+        const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        const i = LOOKS.findIndex(([k]) => k === id), next = LOOKS[(i + d + LOOKS.length) % LOOKS.length][0];
+        box.querySelector(`[data-look="${next}"]`).click();
+      };
+      box.append(b);
+    }
+    return box;
+  }
+  window.heliumDiagnostics.wall = () => ({ look: lookNow(), on: !!wall.box, gl: !!wall.gl, broken: wall.broken, draws: wall.draws, panes: wall.panes || 0, ripples: wall.ripples.length, moving: !!wall.timer, time: wall.time, scale: wall.scale, waiting: !!wall.raf, kind: wallBg().kind });
+  // the colour on the screen at a point, for the in-app test: drawn and read in one go
+  window.heliumDiagnostics.wallPixel = (x, y) => { if (!wall.gl) return null; cancelAnimationFrame(wall.raf); wallDraw(performance.now()); const gl = wall.gl, k = wall.canvas.width / window.innerWidth, out = new Uint8Array(4); gl.readPixels(Math.round(x * k), wall.canvas.height - 1 - Math.round(y * k), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out); return [...out]; };
+  window.heliumDiagnostics.wallFocus = (on) => { wall.blurred = !on; if (on) wallRun(); };
+  // ---------- how things move (3.3.2) ----------
+  // Three things a Mac does: scroll bars that are only there while they are needed, a soft bounce
+  // at the end of a scroll, and windows that grow out of what was pressed. All three are quiet
+  // additions: with "Less motion" nothing bounces or grows, and bars can be set to stay.
+  //
+  // Ownership: no element is held for longer than its fade or bounce. `feel.bars` is a WeakMap.
+  const BAR_STAY_MS = 900; // how long a scroll bar stays after the last movement
+  const BAR_EDGE_PX = 16; // the pointer this near the edge brings it back, so it can be held
+  const BOUNCE_MAX_PX = 46;
+  const BOUNCE_END_MS = 70; // no wheel for this long: let go
+  const BOUNCE_BACK_MS = 420;
+  // what never bounces: text being written, canvases with their own panning, dialogs, calendars (the
+  // wheel turns the page there), and web pages
+  const BOUNCE_NOT = '.monaco-editor, .modal, textarea, input, select, [contenteditable="true"], .wall, .month, .year, .tg-scroll, .split, .ctx-menu, .sheet-scroll, .board, canvas';
+  const feel = { bars: new WeakMap(), near: null, bounce: null, from: null };
+
+  // ----- scroll bars that fade -----
+  function barShow(n) {
+    if (!n || n.nodeType !== 1) return;
+    n.classList.add('sb-on');
+    clearTimeout(feel.bars.get(n));
+    feel.bars.set(n, setTimeout(() => { if (feel.near === n) return barShow(n); n.classList.remove('sb-on'); }, BAR_STAY_MS));
+  }
+  const scrolls = (n, axis) => { const s = getComputedStyle(n), o = axis === 'x' ? s.overflowX : s.overflowY; return (o === 'auto' || o === 'scroll') && (axis === 'x' ? n.scrollWidth > n.clientWidth + 1 : n.scrollHeight > n.clientHeight + 1); };
+  function wireBars() {
+    document.addEventListener('scroll', (e) => { if (state.settings.scrollBars !== 'always') barShow(e.target); }, { passive: true, capture: true });
+    let last = 0;
+    document.addEventListener('pointermove', (e) => {
+      const now = performance.now();
+      if (now - last < 60 || state.settings.scrollBars === 'always' || !(e.target instanceof Element)) return;
+      last = now;
+      let near = null;
+      for (let n = e.target; n && n !== document.body; n = n.parentElement) {
+        const r = n.getBoundingClientRect(), right = r.right - e.clientX < BAR_EDGE_PX, low = r.bottom - e.clientY < BAR_EDGE_PX;
+        if ((right && scrolls(n, 'y')) || (low && scrolls(n, 'x'))) { near = n; break; }
+      }
+      feel.near = near;
+      if (near) barShow(near);
+    }, { passive: true });
+    document.addEventListener('pointerleave', () => { feel.near = null; });
+  }
+
+  // ----- the bounce at the end -----
+  // Macs do this themselves. Elsewhere the wheel's leftover movement pulls the scrolled box a little
+  // way, less the further it goes, and a spring takes it back when the wheel stops.
+  function bouncer(from) {
+    for (let n = from; n && n !== document.body; n = n.parentElement) {
+      if (n.matches(BOUNCE_NOT)) return null;
+      if (scrolls(n, 'y')) return n;
+    }
+    return null;
+  }
+  function bounceBack() {
+    const b = feel.bounce;
+    if (!b) return;
+    clearTimeout(b.timer);
+    feel.bounce = null;
+    if (!b.n.isConnected) return;
+    b.n.style.transform = '';
+    if (Math.abs(b.at) > 0.5) b.n.animate([{ transform: `translateY(${b.at}px)` }, { transform: 'none' }], { duration: BOUNCE_BACK_MS, easing: 'cubic-bezier(.18, .9, .28, 1.06)' });
+    if (wall.gl) for (let t = 0; t <= BOUNCE_BACK_MS; t += 60) setTimeout(wallLater, t); // the panes on the wall come back with it
+  }
+  function wireBounce() {
+    if (api && api.platform === 'darwin') return;
+    document.addEventListener('wheel', (e) => {
+      if (e.defaultPrevented || e.ctrlKey || e.shiftKey || calmMotion() || !(e.target instanceof Element) || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const n = bouncer(e.target);
+      const d = px(e, e.deltaY);
+      if (feel.bounce && feel.bounce.n !== n) bounceBack();
+      if (!n || !d) return;
+      if (canScroll(n, d)) { if (feel.bounce) bounceBack(); return; }
+      const b = feel.bounce || (feel.bounce = { n, pull: 0, at: 0, timer: 0 });
+      b.pull -= d * 0.32;
+      b.at = Math.sign(b.pull) * BOUNCE_MAX_PX * (1 - Math.exp(-Math.abs(b.pull) / 90)); // stiffer the further it is pulled
+      n.style.transform = `translateY(${b.at.toFixed(1)}px)`;
+      if (wall.gl) wallLater();
+      clearTimeout(b.timer);
+      b.timer = setTimeout(bounceBack, BOUNCE_END_MS);
+    }, { passive: true });
+  }
+
+  // ----- windows that grow out of what was pressed -----
+  const GROW_FROM_MS = 700; // a dialog opened later than this has nothing to do with the press
+  function wireGrow() {
+    const root = document.documentElement.style;
+    let timer = 0;
+    document.addEventListener('pointerdown', (e) => {
+      if (!(e.target instanceof Element) || e.target.closest('.modal')) return; // a dialog from a dialog opens in the middle
+      root.setProperty('--from-x', `${Math.round((e.clientX - window.innerWidth / 2) * 0.86)}px`);
+      root.setProperty('--from-y', `${Math.round((e.clientY - window.innerHeight / 2) * 0.86)}px`);
+      root.setProperty('--from-s', '.16');
+      clearTimeout(timer);
+      timer = setTimeout(() => { for (const k of ['--from-x', '--from-y', '--from-s']) root.removeProperty(k); }, GROW_FROM_MS);
+    }, { passive: true, capture: true });
+  }
+  // the way a section comes in: from the side it lies on in the bar at the top
+  function viewSide(from, to) {
+    const list = [...document.querySelectorAll('#mode button[data-mode]')].map((b) => b.dataset.mode);
+    const a = list.indexOf(from), b = list.indexOf(to);
+    document.body.style.setProperty('--in-x', a < 0 || b < 0 || a === b ? '0px' : a < b ? '26px' : '-26px');
+  }
+  function wireFeel() { wireBars(); wireBounce(); wireGrow(); }
+  window.heliumDiagnostics.feel = () => ({ bouncing: !!feel.bounce, at: feel.bounce ? feel.bounce.at : 0, bars: document.querySelectorAll('.sb-on').length });
+  // ---------- the Desktop's cards where you put them (3.3.2) ----------
+  // Drag a card by its top line, or pull its corner. The first time, the cards keep exactly the
+  // places they had and from then on lie where they are put (state.desktop.look.free and .place;
+  // the rules are web/cardgrid.js). the keyboard does the same from the handle on each card, and
+  // right-click has it all as a menu. On a narrow window the cards flow in reading order.
+  //
+  // Ownership: a drag holds one card, one marker and one animation frame, all let go at its end.
+  const FREE_ROW = 44; // height of one row; the gap between rows is the grid's own
+  const FREE_MIN_PX = 861; // as in styles.css: narrower than this the cards flow
+  const FREE_DRAG_PX = 6;
+  const FREE_EDGE_PX = 56, FREE_EDGE_STEP = 14; // near the top or bottom the page scrolls along
+  const hdName = (id) => (HD_CARDS.find((c) => c[0] === id) || [id, id])[1];
+  const freeWide = (grid) => grid.clientWidth >= FREE_MIN_PX - 80;
+  function freeUnit(grid) {
+    const gap = parseFloat(getComputedStyle(grid).columnGap) || 14;
+    return { col: (grid.clientWidth + gap) / CardGrid.COLS, row: FREE_ROW + gap, gap };
+  }
+  const freeCards = (grid) => [...grid.querySelectorAll(':scope > .hd-card')];
+  // the places of the cards on show; one with no place yet goes in the first gap
+  function freePlaces(ids) {
+    const look = deskLook(), size = (id) => ({ w: { today: 5, focus: 3 }[id] || 4, h: 4 });
+    const on = Object.fromEntries(ids.filter((id) => look.place[id]).map((id) => [id, look.place[id]]));
+    return CardGrid.fill(CardGrid.settle(on), ids, size);
+  }
+  function freePut(grid, map) {
+    grid.classList.add('free');
+    for (const c of freeCards(grid)) {
+      const p = map[c.dataset.card];
+      if (!p) continue;
+      c.style.setProperty('--gx', String(p.x + 1)); c.style.setProperty('--gw', String(p.w));
+      c.style.setProperty('--gy', String(p.y + 1)); c.style.setProperty('--gh', String(p.h));
+    }
+    if (wall.gl) wallLater();
+  }
+  // cards that change place glide there
+  function freeGlide(grid, map, but) {
+    const before = new Map(freeCards(grid).map((c) => [c, c.getBoundingClientRect()]));
+    freePut(grid, map);
+    if (calmMotion()) return;
+    for (const [c, a] of before) {
+      if (c === but) continue;
+      const b = c.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+      if (Math.abs(dx) + Math.abs(dy) < 2) continue;
+      c.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 230, easing: 'cubic-bezier(.2, .8, .25, 1)' });
+    }
+    if (wall.gl) for (let t = 40; t <= 240; t += 40) setTimeout(wallLater, t);
+  }
+  // the places of the cards as they are on the screen, for the first time one is moved
+  function freeFromScreen(grid) {
+    const look = deskLook(), ids = freeCards(grid).map((c) => c.dataset.card);
+    if (look.free) return freePlaces(ids);
+    const g = grid.getBoundingClientRect(), u = freeUnit(grid), boxes = {};
+    for (const c of freeCards(grid)) { const r = c.getBoundingClientRect(); boxes[c.dataset.card] = { x: r.left - g.left, y: r.top - g.top, w: r.width + u.gap, h: r.height + u.gap }; }
+    return CardGrid.fromBoxes(boxes, u.col, u.row);
+  }
+  function freeSave(map) {
+    // a hidden card keeps its place for when it comes back
+    state.desktop.look = cleanDeskLook({ ...deskLook(), free: true, place: { ...deskLook().place, ...map } });
+    save();
+  }
+  function freeChange(id, fn) {
+    const grid = $('#view .hd-grid');
+    if (!grid || !grid.querySelector(`[data-card="${id}"]`)) return;
+    if (!freeWide(grid)) return toast('The window is too narrow to place cards. Make it wider first.', null, { safe: true });
+    const map = fn(freeFromScreen(grid));
+    freeGlide(grid, map);
+    freeSave(map);
+  }
+  function freeOff() { state.desktop.look = cleanDeskLook({ ...deskLook(), free: false, place: {} }); save(); renderDesktop(); }
+
+  function freeMenu(id, x, y) {
+    const by = (dx, dy) => () => freeChange(id, (m) => CardGrid.move(m, id, m[id].x + dx, m[id].y + dy));
+    const size = (dw, dh) => () => freeChange(id, (m) => CardGrid.resize(m, id, m[id].w + dw, m[id].h + dh));
+    showMenu(x, y, [
+      { label: 'Wider', key: 'Shift →', fn: size(1, 0) }, { label: 'Narrower', key: 'Shift ←', fn: size(-1, 0) },
+      { label: 'Taller', key: 'Shift ↓', fn: size(0, 1) }, { label: 'Shorter', key: 'Shift ↑', fn: size(0, -1) },
+      null,
+      { label: 'Move left', key: '←', fn: by(-1, 0) }, { label: 'Move right', key: '→', fn: by(1, 0) }, { label: 'Move up', key: '↑', fn: by(0, -1) }, { label: 'Move down', key: '↓', fn: by(0, 1) },
+      null,
+      deskLook().free && { label: 'Close the gaps', fn: () => freeChange(id, (m) => CardGrid.tidy(m)) },
+      deskLook().free && { label: 'Lay the cards out by themselves', fn: freeOff },
+      { label: 'Hide this card', fn: () => { hdToggle(id); toast(`${hdName(id)} is hidden. Customise brings it back.`, null, { safe: true }); } },
+      { label: 'Customise…', fn: () => openDeskCustomise() },
+    ]);
+  }
+
+  // the handle at the top and the corner every card has, and its drag
+  function freeWire(c) {
+    const id = c.dataset.card, head = c.querySelector('.hd-head');
+    const dots = el('button', 'hd-dots');
+    dots.type = 'button';
+    dots.title = 'Drag to move · press for more';
+    dots.setAttribute('aria-label', `Move or resize ${hdName(id)}: arrow keys move it, Shift and arrows resize it`);
+    dots.onclick = () => { const r = dots.getBoundingClientRect(); freeMenu(id, r.left, r.bottom + 4); };
+    dots.onkeydown = (e) => {
+      const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (!d || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault(); e.stopPropagation();
+      freeChange(id, (m) => (e.shiftKey ? CardGrid.resize(m, id, m[id].w + d[0], m[id].h + d[1]) : CardGrid.move(m, id, m[id].x + d[0], m[id].y + d[1])));
+    };
+    head.append(dots);
+    const grip = el('span', 'hd-grip');
+    grip.setAttribute('aria-hidden', 'true'); // the handle does the same from the keyboard
+    c.append(grip);
+    head.addEventListener('pointerdown', (e) => { if (!e.target.closest('button:not(.hd-dots)')) freeDrag(c, e, false); });
+    grip.addEventListener('pointerdown', (e) => freeDrag(c, e, true));
+    c.addEventListener('contextmenu', (e) => { if (e.target.closest('input, a, .hd-link')) return; e.preventDefault(); e.stopPropagation(); freeMenu(id, e.clientX, e.clientY); });
+  }
+  function freeDrag(c, e, sizing) {
+    const grid = c.parentElement;
+    if (e.button !== 0 || e.pointerType === 'touch' || !freeWide(grid)) return;
+    const id = c.dataset.card, page = grid.closest('.dt-wrap'), from = { x: e.clientX, y: e.clientY, top: page.scrollTop };
+    const at = { x: e.clientX, y: e.clientY };
+    let d = null, frame = 0;
+    const start = () => {
+      closeMenu();
+      const base = freeFromScreen(grid);
+      freePut(grid, base);
+      const slot = el('div', 'hd-slot'); slot.setAttribute('aria-hidden', 'true');
+      grid.append(slot);
+      d = { base, map: base, slot, box: c.getBoundingClientRect(), was: { ...base[id] } };
+      c.classList.add(sizing ? 'sizing' : 'lifted');
+      document.body.classList.add('hd-dragging');
+      put(base[id]);
+    };
+    const put = (p) => { d.slot.style.setProperty('--gx', String(p.x + 1)); d.slot.style.setProperty('--gw', String(p.w)); d.slot.style.setProperty('--gy', String(p.y + 1)); d.slot.style.setProperty('--gh', String(p.h)); };
+    const step = () => {
+      frame = 0;
+      if (!d) return;
+      // only towards the edge it is moving to: a corner taken hold of near the top must not run away
+      const v = page.getBoundingClientRect(), near = at.y > v.bottom - FREE_EDGE_PX && at.y > from.y ? 1 : at.y < v.top + FREE_EDGE_PX && at.y < from.y ? -1 : 0;
+      if (near) { const was = page.scrollTop; page.scrollTop += near * FREE_EDGE_STEP; if (page.scrollTop !== was) frame = requestAnimationFrame(step); }
+      const u = freeUnit(grid), dx = at.x - from.x, dy = at.y - from.y + page.scrollTop - from.top, w = d.was;
+      const next = sizing ? CardGrid.resize(d.base, id, w.w + Math.round(dx / u.col), w.h + Math.round(dy / u.row)) : CardGrid.move(d.base, id, w.x + Math.round(dx / u.col), w.y + Math.round(dy / u.row));
+      const p = next[id], had = d.map[id];
+      if (p.x !== had.x || p.y !== had.y || p.w !== had.w || p.h !== had.h) { d.map = next; freeGlide(grid, next, c); put(p); }
+      if (sizing) return;
+      // the card itself stays under the pointer, wherever its place has got to
+      c.style.transform = '';
+      const r = c.getBoundingClientRect();
+      c.style.transform = `translate(${d.box.left + (at.x - from.x) - r.left}px, ${d.box.top + (at.y - from.y) - r.top}px) scale(1.02)`;
+      if (wall.gl) wallLater();
+    };
+    const move = (ev) => {
+      at.x = ev.clientX; at.y = ev.clientY;
+      if (!d) { if (Math.hypot(at.x - from.x, at.y - from.y) < FREE_DRAG_PX) return; start(); }
+      if (!frame) frame = requestAnimationFrame(step);
+    };
+    const end = (ok) => {
+      for (const [n, f] of [['pointermove', move], ['pointerup', up], ['pointercancel', cancel]]) document.removeEventListener(n, f, true);
+      document.removeEventListener('keydown', esc, true);
+      if (!d) return;
+      if (frame) { cancelAnimationFrame(frame); step(); cancelAnimationFrame(frame); }
+      const a = c.getBoundingClientRect(), g = d;
+      d = null;
+      g.slot.remove();
+      c.style.transform = '';
+      c.classList.remove('lifted', 'sizing');
+      document.body.classList.remove('hd-dragging');
+      if (ok) freeSave(g.map); else if (deskLook().free) freeGlide(grid, g.base, c); else renderDesktop();
+      const b = c.getBoundingClientRect();
+      if (!calmMotion() && ok) c.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(1.02)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2, .9, .3, 1.15)' });
+      if (wall.gl) for (let t = 0; t <= 280; t += 40) setTimeout(wallLater, t);
+      // the press that ended the drag must not also open the menu
+      const swallow = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+      document.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', swallow, true), 60);
+    };
+    const up = () => end(true);
+    const cancel = () => end(false);
+    const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); end(false); } };
+    document.addEventListener('pointermove', move, true);
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', cancel, true);
+    document.addEventListener('keydown', esc, true);
+    if (sizing) e.preventDefault();
+  }
+  window.heliumDiagnostics.freeCards = () => { const l = deskLook(); return { free: l.free, place: l.place, shown: [...document.querySelectorAll('.hd-grid > .hd-card')].map((c) => c.dataset.card) }; };
+  // ---------- the Control Centre (3.3.2) ----------
+  // One panel under a button at the top right with the switches that are otherwise spread over the
+  // top bar, Widgets and Settings. It holds nothing of its own: each tile shows and changes the
+  // same setting as its usual place.
+  // Ownership: while open, one timer (the focus countdown) and one music listener; both go with it.
+  const CC_TICK_MS = 1000;
+  const ccUI = { timer: 0, music: null };
+  const CC_ICONS = {
+    private: 'M3 3l18 18M10.600 5.100A10 10 0 0 1 12 5c5 0 9 4.500 10 7a12 12 0 0 1-3.200 4.300M6.600 6.600C4.400 8 2.900 10.100 2 12c1 2.500 5 7 10 7 1.700 0 3.300-.5 4.600-1.300M9.900 9.900a3 3 0 0 0 4.200 4.200',
+    bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 20.500h4', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', still: 'M8 5v14M16 5v14',
+    wall: 'M3.500 16c2.500 0 2.500-2 5-2s2.500 2 5 2 2.500-2 5-2 2 1 2 1M3.500 11c2.500 0 2.500-2 5-2s2.500 2 5 2 2.500-2 5-2 2 1 2 1',
+    mission: 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z', split: 'M4 5h16v14H4zM12 5v14', shot: 'M4 8h4l1.500-2h5L16 8h4v11H4zM12 10.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+    quick: 'M5 19l1-4L16 5l3 3L9 18zM14 7l3 3', calc: 'M6 4h12v16H6zM9 7.500h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01', task: 'M4 5h16v14H4zM7 15l3-4 2.500 3L15 9l2 3', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
+    clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.500l3 2',
+  };
+  function ccIcon(id) {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+    p.setAttribute('d', CC_ICONS[id]);
+    s.append(p);
+    return s;
+  }
+  function ccPaint() {
+    const pop = $('#cc-pop');
+    if (!pop || pop.hidden) return;
+    const held = document.activeElement && pop.contains(document.activeElement) ? document.activeElement : null;
+    if (held && held.type === 'range') return; // not under a hand on a slider
+    const key = held ? held.dataset.cc : '';
+    const s = state.settings;
+    const tile = (cls, ...kids) => { const t = el('div', `cc-tile ${cls}`); t.append(...kids); return t; };
+    // a round switch with its name and what it is now
+    const sw = (id, ic, label, now, on, fn) => {
+      const b = el('button', 'cc-sw' + (on ? ' on' : ''));
+      b.type = 'button'; b.dataset.cc = id;
+      b.setAttribute('aria-pressed', String(on));
+      const dot = el('span', 'cc-dot'); dot.append(ccIcon(ic));
+      const t = el('span', 'cc-text'); t.append(el('b', null, label), el('span', null, now));
+      b.append(dot, t);
+      b.onclick = fn;
+      return b;
+    };
+    const live = wallBg().kind === 'live';
+    const set = (key2, v) => { setPref(key2, v); ccPaint(); };
+    const switches = tile('cc-switches',
+      sw('private', 'private', 'Private', PV.on ? 'On' : 'Off', PV.on, () => { ccOpen(false); pvToggle(); }),
+      sw('notify', 'bell', 'Notifications', s.notify ? 'On' : 'Silent', !!s.notify, () => set('notify', !s.notify)),
+      sw('full', 'full', 'Full screen', appIsFullscreen() ? 'On' : 'Off', appIsFullscreen(), () => { appFullscreen(!appIsFullscreen()); setTimeout(ccPaint, 300); }),
+      sw('wall', 'wall', 'Living wallpaper', live ? (Wall.LIVE.find(([k]) => k === wallBg().live) || ['', 'On'])[1] : 'Off', live, () => { const bg = wallBg(); if (live) setDeskBg({ kind: s.deskBgWas || 'default' }); else { s.deskBgWas = bg.kind; setDeskBg({ kind: 'live' }); } if (state.mode === 'desktop') renderDesktop(); ccPaint(); }));
+    // the focus timer
+    const f = FOCUS(), idle = f.phase === 'idle';
+    const go = el('button', 'cc-round'); go.type = 'button'; go.dataset.cc = 'focus'; go.append(icon(f.running ? 'pause' : 'play', 18));
+    go.setAttribute('aria-label', f.running ? 'Pause the focus timer' : idle ? 'Start the focus timer' : 'Go on with the focus timer');
+    go.onclick = () => { focusToggle(); if (state.mode === 'desktop') renderDesktop(); ccPaint(); };
+    const stop = el('button', 'btn ghost wg-mini', 'Stop'); stop.type = 'button'; stop.dataset.cc = 'focus-stop'; stop.onclick = () => { focusReset(); if (state.mode === 'desktop') renderDesktop(); ccPaint(); };
+    const time = el('div', 'cc-time', idle ? `${s.focusWork}:00` : fmtSw(focusLeft(), false)); time.id = 'cc-focus';
+    const fr = el('div', 'cc-row'); fr.append(go, time, ...(idle ? [] : [stop]));
+    const focus = tile('cc-focus', el('div', 'cc-h', idle ? 'Focus' : f.phase === 'work' ? (f.running ? 'Focusing' : 'Focus, paused') : 'On a break'), fr);
+    // music, and one slider for whatever is playing
+    const st = Music.state(), name = onlineNow ? onlineNow.name : st.playing ? st.name : '';
+    const play = el('button', 'cc-round'); play.type = 'button'; play.dataset.cc = 'music'; play.append(icon(st.playing ? 'pause' : 'play', 18)); play.setAttribute('aria-label', 'Play or pause music'); play.onclick = () => { musicToggle(); setTimeout(ccPaint, 250); };
+    const nm = el('button', 'cc-music'); nm.type = 'button'; nm.dataset.cc = 'music-open'; nm.title = 'Open the player'; nm.append(el('b', null, name || 'Cozy music'), el('span', null, onlineNow ? 'Online' : st.playing ? 'Playing' : 'Press play for ' + ((Music.STATIONS.find((x) => x.id === s.musicLast) || Music.STATIONS[0]).name))); nm.onclick = (e) => { e.stopPropagation(); ccOpen(false); openMusic(true); };
+    const mr = el('div', 'cc-row'); mr.append(play, nm);
+    if (!onlineNow && st.kind === 'file' && myTracks.length > 1) for (const [id, fn, label] of [['prev', () => Music.prev(), 'Previous'], ['next', () => Music.next(), 'Next']]) { const b = el('button', 'icon-btn'); b.type = 'button'; b.dataset.cc = id; b.append(icon(id)); b.setAttribute('aria-label', label); b.onclick = fn; mr.append(b); }
+    const yt = onlineNow && onlineNow.kind === 'youtube';
+    const vol = el('label', 'cc-slide'); const range = el('input'); range.type = 'range'; range.min = '0'; range.max = '100'; range.dataset.cc = 'volume'; range.setAttribute('aria-label', yt ? 'YouTube volume' : 'Music volume');
+    range.value = String(yt ? ytVolume() : Math.round(s.musicVolume * 100));
+    range.oninput = () => (yt ? ytSetVolume(Number(range.value)) : Music.setVolume(range.value / 100));
+    range.onchange = () => { if (!yt) { s.musicVolume = range.value / 100; save(); } };
+    vol.append(icon('vol', 18), range);
+    const music = tile('cc-wide', mr, vol);
+    // one of a few: theme and look
+    const seg = (id, label, list, now, fn) => {
+      const box = el('div', 'cc-seg'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', label);
+      for (const [v, l] of list) { const b = el('button', v === now ? 'on' : '', l); b.type = 'button'; b.dataset.cc = `${id}-${v}`; b.setAttribute('aria-pressed', String(v === now)); b.onclick = () => fn(v); box.append(b); }
+      const r = el('div', 'cc-segrow'); r.append(el('span', 'cc-h', label), box);
+      return r;
+    };
+    const looks = tile('cc-wide', seg('theme', 'Theme', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Auto']], s.theme, (v) => set('theme', v)), seg('look', 'Look', LOOKS, lookSet(), (v) => set('look', v)));
+    // things to open
+    const acts = el('div', 'cc-acts');
+    const act = (id, ic, label, fn) => { const b = el('button', 'cc-act'); b.type = 'button'; b.dataset.cc = id; const d = el('span', 'cc-dot'); d.append(ccIcon(ic)); b.append(d, el('span', null, label)); b.onclick = (e) => { e.stopPropagation(); ccOpen(false); fn(); }; acts.append(b); };
+    act('mission', 'mission', 'All sections', () => openMission());
+    act('split', 'split', 'Side by side', () => splitMenu(true));
+    act('shot', 'shot', 'Screenshot', () => captureShot());
+    act('quick', 'quick', 'Quick note', () => openQuick(''));
+    act('calc', 'calc', 'Calculator', () => openCalc(true));
+    act('clock', 'clock', 'Alarms', () => openAlarms(true, 'alarms'));
+    act('task', 'task', taskManagerName(), () => openTaskManager());
+    act('lock', 'lock', 'Lock Helium', () => lockNowAction());
+    pop.replaceChildren(switches, focus, music, looks, acts);
+    const back = key && pop.querySelector(`[data-cc="${key}"]`);
+    if (back) back.focus();
+  }
+  function ccOpen(show) {
+    if (PANE) return paneAsk('ccOpen', show);
+    const pop = $('#cc-pop'), on = show === undefined ? pop.hidden : !!show;
+    if (on === !pop.hidden) return undefined;
+    clearInterval(ccUI.timer); ccUI.timer = 0;
+    if (ccUI.music) { ccUI.music(); ccUI.music = null; }
+    pop.hidden = !on;
+    $('#btn-cc').setAttribute('aria-expanded', String(on));
+    if (!on) { pop.replaceChildren(); return undefined; }
+    $('#alarm-pop').hidden = true; $('#music-pop').hidden = true; splitMenu(false);
+    const r = $('#btn-cc').getBoundingClientRect();
+    pop.style.top = `${r.bottom + 9}px`;
+    pop.style.right = `${Math.max(10, window.innerWidth - r.right - 60)}px`;
+    ccPaint();
+    ccUI.timer = setInterval(() => { const t = $('#cc-focus'); if (t && FOCUS().running) t.textContent = fmtSw(focusLeft(), false); }, CC_TICK_MS);
+    ccUI.music = Music.onChange(() => ccPaint());
+    pop.querySelector('button').focus({ preventScroll: true });
+    return undefined;
+  }
+  function wireControlCentre() {
+    $('#btn-cc').onclick = (e) => { e.stopPropagation(); ccOpen(); };
+    document.addEventListener('mousedown', (e) => { if (!$('#cc-pop').hidden && !e.target.closest('#cc-pop, #btn-cc')) ccOpen(false); });
+    window.addEventListener('blur', () => { if (document.activeElement && document.activeElement.tagName === 'IFRAME') ccOpen(false); }); // pressed inside a part of a split view
+    $('#cc-pop').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ccOpen(false); $('#btn-cc').focus(); } });
+  }
+  window.heliumDiagnostics.controlCentre = () => ({ open: !$('#cc-pop').hidden, timer: !!ccUI.timer, music: !!ccUI.music });
+  // ---------- Mission Control (3.3.2): every section as a small picture ----------
+  // The pictures are how each section looked when you were last in it: its page copied as plain
+  // markup into a small frame that can run nothing and is only looked at. A section not opened yet
+  // since Helium started, or too large to copy, shows its icon and a line about what is in it.
+  // Nothing is written down: the copies are kept in memory, and dropped when Private or the lock
+  // changes, so what was drawn before is never shown after.
+  const MISSION_NODES_MAX = 6000; // a page with more parts than this is not copied
+  const MISSION_CHARS_MAX = 2 * 1024 * 1024;
+  const MISSION_FRESH_MS = 10000;
+  const mission = { box: null, copies: new Map(), before: null };
+  function missionForget() { mission.copies.clear(); if (mission.box) missionClose(); }
+  // called just before a section is left, and for the one on show when Mission Control opens
+  function missionKeep() { return slow('copy for Mission Control', missionKeepNow); }
+  function missionKeepNow() {
+    const m = state.mode, view = $('#view'), side = $('.sidebar');
+    if (PANE || m === 'split' || m === 'watch' || !APP_ICONS[m] || document.body.classList.contains('is-locked')) return;
+    // copied a moment ago and nothing changed since: going back and forth quickly costs nothing
+    const had = mission.copies.get(m);
+    if (had && had.version === dataVersion && Date.now() - had.at < MISSION_FRESH_MS) return;
+    try {
+      if (view.getElementsByTagName('*').length > MISSION_NODES_MAX) { mission.copies.delete(m); return; }
+      const copy = (n) => {
+        const c = n.cloneNode(true), a = [n, ...n.getElementsByTagName('*')], b = [c, ...c.getElementsByTagName('*')];
+        a.forEach((x, i) => { if (x.scrollTop) b[i].dataset.st = String(Math.round(x.scrollTop)); if (x.scrollLeft) b[i].dataset.sl = String(Math.round(x.scrollLeft)); });
+        c.querySelectorAll('iframe, video, audio, script, object, embed, link').forEach((x) => { const s = document.createElement('div'); s.className = x.className; s.style.cssText = x.style.cssText; x.replaceWith(s); });
+        c.querySelectorAll('img[src^="blob:"]').forEach((x) => x.removeAttribute('src'));
+        return c.outerHTML;
+      };
+      const html = `${side.offsetParent === null ? '' : copy(side)}${copy(view)}`;
+      if (html.length > MISSION_CHARS_MAX) { mission.copies.delete(m); return; }
+      mission.copies.set(m, { html, w: window.innerWidth, h: window.innerHeight, cls: document.body.className.replace(/\b(calm|wall-gl|view-in)\b/g, ''), wall: wall.box ? wall.box.style.background : null, vars: document.documentElement.style.cssText, at: Date.now(), version: dataVersion });
+    } catch (e) { console.warn('mission', e); mission.copies.delete(m); }
+  }
+  function missionLine(m) {
+    const n = (k, one) => plural(k, one);
+    if (m === 'desktop') return n(vDeskItems().length, 'icon');
+    if (m === 'calendar') { const a = R.startOfDay(new Date()); const k = R.allOccurrences(vEvents().filter((e) => e.start && !e.board), a, R.addDays(a, 1)).length; return k ? `${k} today` : 'Nothing today'; }
+    if (m === 'boards') return n(state.workspaces.filter((w) => !pvGoneWs(w)).length, 'project');
+    if (m === 'notes') return n(vNotes().length, 'note');
+    if (m === 'library') return n(vLibItems().length, 'item');
+    if (m === 'lab') return (LAB_SECTIONS.find(([id]) => id === labUI.section) || ['', 'Lab'])[1];
+    if (m === 'watch') return watchUI.open.length ? `${n(watchUI.open.length, 'tab')} open` : 'needs internet';
+    return `Helium ${upd.about ? upd.about.version : ''}`.trim();
+  }
+  function missionShot(m) {
+    const c = mission.copies.get(m), shot = el('span', 'mc-shot');
+    if (!c) { shot.classList.add('bare'); shot.append(appIcon(m, 'mc-big')); return shot; }
+    const f = el('iframe');
+    f.setAttribute('sandbox', 'allow-same-origin'); // no scripts, no forms, no links that go anywhere
+    f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1; f.title = '';
+    f.style.width = `${c.w}px`; f.style.height = `${c.h - 52}px`;
+    const attr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    f.srcdoc = `<!DOCTYPE html><html style="${attr(c.vars)}"><head><meta charset="utf-8"><link rel="stylesheet" href="styles.css"></head><body class="${attr(c.cls)} mc-copy" data-mode="${m}">${c.wall === null ? '' : `<div id="wall" style="background: ${attr(c.wall)}"></div>`}${c.html}</body></html>`;
+    f.onload = () => { const d = f.contentDocument; if (d) d.querySelectorAll('[data-st], [data-sl]').forEach((x) => { x.scrollTop = Number(x.dataset.st) || 0; x.scrollLeft = Number(x.dataset.sl) || 0; }); shot.classList.add('ready'); };
+    shot.append(f);
+    shot.dataset.w = String(c.w);
+    return shot;
+  }
+  function openMission() {
+    if (PANE) return paneAsk('openMission');
+    if (mission.box) return missionClose();
+    if (document.body.classList.contains('is-locked') || stageOn()) return undefined;
+    mission.copies.delete(state.mode); // the one on show is always as it is now
+    missionKeep();
+    closeMenu(); ccOpen(false); dockEdgeHide();
+    const here = state.mode, box = el('div', 'mc overlay');
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Mission Control: all sections');
+    const grid = el('div', 'mc-grid');
+    const tiles = [];
+    const tile = (m, label, line, face, go) => {
+      const b = el('button', 'mc-tile' + (m === here ? ' here' : ''));
+      b.type = 'button'; b.dataset.mission = m;
+      if (m === here) b.setAttribute('aria-current', 'true');
+      const cap = el('span', 'mc-cap'); cap.append(face.icon, el('b', null, label), el('span', 'mc-line', line));
+      if (tiles.length < 9) cap.append(el('kbd', null, String(tiles.length + 1)));
+      b.append(face.shot, cap);
+      b.onclick = () => missionGo(b, go);
+      tiles.push(b); grid.append(b);
+    };
+    for (const m of SPLIT_MODES) tile(m, APP_ICONS[m][0], missionLine(m), { shot: missionShot(m), icon: appIcon(m) }, () => setMode(m));
+    const last = splitOn() ? null : Splits.clean(state.settings.splitLast, SPLIT_MODES);
+    if (last) {
+      const shot = el('span', 'mc-shot bare mc-split');
+      Splits.rects(last.layout, last.cols, last.rows).forEach((r, i) => { const c = el('span', 'mc-cell'); Object.assign(c.style, { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }); const p = last.panes[i]; const inn = el('span'); if (p) inn.append(appIcon(p.mode)); c.append(inn); shot.append(c); });
+      tile('split', 'Side by side', last.panes.filter(Boolean).map((p) => APP_ICONS[p.mode][0]).join(', '), { shot, icon: el('span', 'mc-noic') }, () => splitBack());
+    }
+    const hint = el('p', 'mc-hint', 'Click a section, or press its number. Arrow keys and Enter work too. Esc closes.');
+    box.append(grid, hint);
+    box.onmousedown = (e) => { if (e.target === box || e.target === grid) missionClose(); };
+    box.onkeydown = (e) => {
+      const i = tiles.indexOf(document.activeElement);
+      if (e.key === 'Escape' || e.key === 'F3') { e.preventDefault(); e.stopPropagation(); return missionClose(); }
+      if (/^[1-9]$/.test(e.key) && tiles[e.key - 1]) { e.preventDefault(); e.stopPropagation(); return tiles[e.key - 1].click(); }
+      const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+      const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+      if (d) { e.preventDefault(); const to = i + d; if (tiles[to]) tiles[to].focus(); }
+      e.stopPropagation(); // the page behind has nothing to do with these keys
+      if (e.key === 'Tab') { const next = e.shiftKey ? i - 1 : i + 1; if (!tiles[next]) { e.preventDefault(); tiles[next < 0 ? tiles.length - 1 : 0].focus(); } }
+      return undefined;
+    };
+    mission.before = document.activeElement;
+    document.body.append(box);
+    mission.box = box;
+    missionFit();
+    window.addEventListener('resize', missionFit);
+    const now = tiles.find((t) => t.dataset.mission === here) || tiles[0];
+    now.focus({ preventScroll: true });
+    // the section on show shrinks into its place, and the others come up around it
+    if (!calmMotion()) {
+      const r = now.querySelector('.mc-shot').getBoundingClientRect();
+      if (r.width && here !== 'split') now.querySelector('.mc-shot').animate([{ transform: `translate(${window.innerWidth / 2 - r.left - r.width / 2}px, ${window.innerHeight / 2 - r.top - r.height / 2}px) scale(${window.innerWidth / r.width})`, zIndex: 2 }, { transform: 'none', zIndex: 2 }], { duration: 330, easing: 'cubic-bezier(.2, .85, .25, 1)' });
+      tiles.forEach((t, i) => { if (t !== now) t.animate([{ opacity: 0, transform: 'scale(.82)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 30 + i * 14, easing: 'cubic-bezier(.2, .85, .25, 1)', fill: 'backwards' }); });
+    }
+    return undefined;
+  }
+  // each copy is drawn at its full size and scaled down to its tile
+  function missionFit() {
+    if (!mission.box) return;
+    for (const s of mission.box.querySelectorAll('.mc-shot[data-w]')) s.firstChild.style.transform = `scale(${s.clientWidth / Number(s.dataset.w)})`;
+  }
+  function missionGo(b, go) {
+    const shot = b.querySelector('.mc-shot'), r = shot.getBoundingClientRect();
+    if (calmMotion() || !r.width) { missionClose(true); return go(); }
+    b.style.zIndex = '3';
+    mission.box.classList.add('going');
+    const a = shot.animate([{ transform: 'none' }, { transform: `translate(${window.innerWidth / 2 - r.left - r.width / 2}px, ${window.innerHeight / 2 - r.top - r.height / 2}px) scale(${window.innerWidth / r.width})` }], { duration: 240, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards' });
+    const box = mission.box;
+    const done = () => { if (mission.box !== box) return; missionClose(true); go(); };
+    a.onfinish = done;
+    setTimeout(done, 400); // a hidden window finishes no animation
+    return undefined;
+  }
+  function missionClose(quiet) {
+    const b = mission.box;
+    if (!b) return;
+    mission.box = null;
+    window.removeEventListener('resize', missionFit);
+    b.remove();
+    const back = mission.before;
+    mission.before = null;
+    if (!quiet && back && back.isConnected && back.focus) back.focus({ preventScroll: true });
+    if (watchIsShown()) requestAnimationFrame(watchSync); // a web page comes back in front
+    wallRun();
+  }
+  function wireMission() {
+    $('#btn-mission').onclick = () => openMission();
+  }
+  window.heliumDiagnostics.missionCost = () => { mission.copies.delete(state.mode); const a = performance.now(); missionKeepNow(); return Math.round((performance.now() - a) * 10) / 10; };
+  window.heliumDiagnostics.mission = () => ({ open: !!mission.box, copies: [...mission.copies.keys()], chars: [...mission.copies.values()].reduce((n, c) => n + c.html.length, 0) });
+  // ---------- Quick Look (3.3.2): Space shows what something is without opening it ----------
+  // Point at a file, a paper, a note or a card (or select it, or move to it with Tab) and press
+  // Space. Left and right go to the ones beside it, Space or Esc closes, Enter opens it properly.
+  // It only looks: nothing is marked as read, no place is kept, nothing is changed or fetched from
+  // the internet. What is hidden from a stream, or locked, stays so.
+  // Ownership: one box; the PDF it may have open is let go when it closes or moves on.
+  const QL_TEXT_MAX = 60000; // characters of a text file shown
+  const QL_ROWS_MAX = 60, QL_COLS_MAX = 12;
+  const QL_PDF_W = 1100; // pixels a PDF page is drawn across
+  const QL_FROM = { desk: '.dt-tile[data-id]', lib: '.lib-item[data-lib]', life: '.life-row[data-post]', note: '.note[data-id]', event: '.card[data-id], .tg-ev[data-id], .chip[data-id]', lit: '.lit-row[data-lit]' };
+  const QL_KEY = { desk: 'id', lib: 'lib', life: 'post', note: 'id', event: 'id', lit: 'lit' };
+  const ql = { box: null, at: null, list: [], task: null, turn: 0, before: null };
+
+  // the thing an element stands for: { kind, id }
+  function qlOf(n) {
+    if (!(n instanceof Element)) return null;
+    for (const [kind, sel] of Object.entries(QL_FROM)) { const hit = n.closest(sel); if (hit) return { kind, id: hit.dataset[QL_KEY[kind]] }; }
+    return null;
+  }
+  // what Space means now: what has the focus, else what is selected, else what is under the pointer
+  function qlTarget() {
+    const a = document.activeElement;
+    if (a && a !== document.body && a.matches('button, a, input, select, [role="button"], [role="tab"], [tabindex]')) { const t = qlOf(a); if (t || a.matches('button, a, [role="button"], [role="tab"]')) return t; } // any other control keeps its own Space
+    if (state.mode === 'notes' && noteSel.size === 1) return { kind: 'note', id: [...noteSel][0] };
+    const sel = document.querySelector('.dt-tile.sel, .lib-item.picked');
+    const over = qlOf(underPointer());
+    return over || (sel ? qlOf(sel) : null);
+  }
+  function qlOpen(t) {
+    if (document.body.classList.contains('is-locked')) return;
+    const sel = QL_FROM[t.kind], key = QL_KEY[t.kind];
+    if (!ql.box) {
+      const over = el('div', 'overlay ql');
+      const box = el('div', 'ql-box');
+      box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'ql-title'); box.tabIndex = -1;
+      over.append(box);
+      over.onmousedown = (e) => { if (e.target === over) qlClose(); };
+      over.onkeydown = qlKey;
+      ql.before = document.activeElement;
+      ql.list = [...new Set([...document.querySelectorAll(`#view ${sel.split(', ').join(', #view ')}`)].map((n) => n.dataset[key]))];
+      document.body.append(over);
+      ql.box = over;
+    }
+    ql.at = t;
+    qlPaint();
+    ql.box.firstChild.focus({ preventScroll: true });
+  }
+  function qlClose() {
+    const b = ql.box;
+    if (!b) return;
+    ql.box = null; ql.at = null; ql.list = []; ql.turn++;
+    qlFree();
+    b.querySelectorAll('video, audio').forEach((m) => { m.pause(); m.removeAttribute('src'); m.load(); });
+    b.remove();
+    const back = ql.before;
+    ql.before = null;
+    if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
+    if (watchIsShown()) requestAnimationFrame(watchSync);
+  }
+  function qlFree() { if (ql.task) { ql.task.destroy().catch(() => {}); ql.task = null; } }
+  function qlKey(e) {
+    const media = e.target instanceof Element && e.target.closest('video, audio');
+    if (e.key === 'Escape' || (e.key === ' ' && !media && !(e.target instanceof Element && e.target.closest('button')))) { e.preventDefault(); e.stopPropagation(); return qlClose(); }
+    if (e.key === 'Enter' && !(e.target instanceof Element && e.target.closest('button'))) { e.preventDefault(); e.stopPropagation(); return ql.go && ql.go(); }
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (d && !media) { e.preventDefault(); e.stopPropagation(); return qlStep(d); }
+    if ((e.key === 'PageDown' || e.key === 'PageUp') && ql.page) { e.preventDefault(); e.stopPropagation(); return ql.page(e.key === 'PageDown' ? 1 : -1); }
+    if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) { const b = ql.box.querySelector('.ql-body'); const by = { ArrowUp: -60, ArrowDown: 60, PageUp: -b.clientHeight * 0.9, PageDown: b.clientHeight * 0.9, Home: -1e9, End: 1e9 }[e.key]; e.preventDefault(); b.scrollTop += by; }
+    if (e.key !== 'Tab') e.stopPropagation(); // the page's one-letter shortcuts wait until it is closed
+    return undefined;
+  }
+  function qlStep(d) {
+    const i = ql.list.indexOf(ql.at.id);
+    if (i < 0 || ql.list.length < 2) return;
+    qlOpen({ kind: ql.at.kind, id: ql.list[(i + d + ql.list.length) % ql.list.length] });
+  }
+
+  // ----- what is shown -----
+  function qlPaint() {
+    qlFree();
+    const turn = ++ql.turn, box = ql.box.firstChild, { kind, id } = ql.at;
+    ql.go = null; ql.page = null;
+    const body = el('div', 'ql-body');
+    const got = { title: 'Nothing to show', line: '', face: null, open: null, fill: null };
+    const lib = (it) => {
+      Object.assign(got, { title: pvItem(it, it.title || 'Untitled'), line: `${KIND_LABEL[kindOf(it)]}${it.size ? ` · ${fmtSize(it.size)}` : ''}${it.shelf ? ` · ${it.shelf}` : ''}${it.pos && it.pos.pct ? ` · ${Math.round(it.pos.pct * 100)}% read` : ''}`,
+        open: () => goLibrary('shelves', () => openLibrary(it.id)), fill: () => (pvItemHidden(it, 'body') || pvItemHidden(it) ? qlHidden(body) : qlFile(it, body, turn)) });
+    };
+    const rich = (html) => { const p = el('div', 'lib-page ql-page'); p.innerHTML = sanitize(html || ''); if (!p.textContent.trim() && !p.querySelector('img')) p.append(el('p', 'set-hint', 'Nothing written in it yet.')); body.append(p); };
+    if (kind === 'lib') { const it = vLibItems().find((x) => x.id === id); if (it) lib(it); }
+    if (kind === 'desk') {
+      const d = vDeskItems().find((x) => x.id === id), file = d && d.kind === 'file' && deskLibItem(d);
+      if (file) lib(file);
+      else if (d) {
+        const inside = d.kind === 'folder' ? deskIn(d.id) : [];
+        Object.assign(got, { title: d.name, line: d.kind === 'folder' ? `Folder · ${plural(inside.length, 'thing')}` : d.kind === 'web' ? `Web app · ${webHost(d.url)} · needs internet` : d.kind === 'file' ? 'No longer in your Library' : 'Program', open: () => deskOpen(d),
+          fill: () => { if (d.kind !== 'folder') { const f = el('div', 'ql-face'); f.append(deskFace(d)); return body.append(f); } const g = el('div', 'fan-grid ql-folder'); for (const x of inside) { const t = el('div', 'fan-it'); t.append(deskFace(x), el('span', 'fan-name', x.name)); g.append(t); } return body.append(inside.length ? g : el('p', 'set-hint', 'This folder is empty.')); } });
+      }
+    }
+    if (kind === 'life') {
+      const p = vPosts().find((x) => x.id === id), tp = p && LIFE().topics.find((t) => t.id === p.topic);
+      if (p) Object.assign(got, { title: pvItem(p, p.title || 'Untitled note'), line: `Life Note${tp ? ` · ${tp.name}` : ''}${p.updated ? ` · ${relDay(new Date(p.updated))}` : ''}`, open: () => goLibrary('life', () => { lifeUI.topic = 'all'; lifeUI.post = p.id; renderLibrary(); }),
+        fill: () => (pvItemHidden(p, 'body') ? qlHidden(body) : p.locked && !lockedOpen(p.id) ? body.append(el('p', 'set-hint', 'This note is locked. Open it and type your password to read it.')) : rich(p.locked ? lockedText(p.id) : p.html)) });
+    }
+    if (kind === 'note') {
+      const n = vNotes().find((x) => x.id === id);
+      if (n) Object.assign(got, { title: pvItem(n, n.title || (n.kind ? 'On the notes space' : 'Sticky note')), line: { youtube: 'YouTube video · needs internet', video: 'Video', audio: 'Sound', image: 'Picture' }[n.kind] || 'Sticky note', open: () => { if (state.mode !== 'notes') setMode('notes'); },
+        fill: () => (pvItemHidden(n, 'body') || pvItemHidden(n) ? qlHidden(body) : n.locked && !lockedOpen(n.id) ? body.append(el('p', 'set-hint', 'This note is locked.'))
+          : n.kind === 'youtube' ? body.append(el('p', 'set-hint', 'Play it on the notes space.')) : n.kind && n.src && api ? qlMedia(n.kind, api.mediaUrl(n.src), body, n.title) : rich(n.locked ? lockedText(n.id) : n.html)) });
+    }
+    if (kind === 'event') {
+      const ev = vEvents().find((x) => x.id === id);
+      if (ev) {
+        const o = { ev, start: ev.start ? R.parse(ev.start) : null, end: ev.end ? R.parse(ev.end) : null };
+        const b = ev.board && state.workspaces.flatMap((w) => w.boards).find((x) => x.id === ev.board), l = b && b.lists.find((x) => x.id === ev.list), cat = state.categories.find((c) => c.id === ev.category);
+        Object.assign(got, { title: evT(ev, '(untitled)'), line: [b ? `${boardName(b)}${l ? ` › ${l.name}` : ''}` : isTask(ev) ? 'Task' : 'Event', ev.start ? whenText({ ...o, end: o.end || o.start }) : '', cat ? cat.name : '', isRepeating(ev) ? 'repeats' : ''].filter(Boolean).join(' · '), open: () => openEditor(ev.start && !ev.board ? o : ev),
+          fill: () => {
+            if (pvEvHidden(ev)) return qlHidden(body);
+            const list = Array.isArray(ev.checklist) ? ev.checklist : [];
+            rich(ev.desc);
+            if (list.length) { const u = el('ul', 'ql-check'); for (const c of list) { const li = el('li', c.done ? 'done' : '', c.text); u.append(li); } body.append(el('h3', 'dcu-h', `Checklist · ${list.filter((c) => c.done).length} of ${list.length}`), u); }
+            return undefined;
+          } });
+      }
+    }
+    if (kind === 'lit') {
+      const it = [...(litUI.results || []), ...Object.values(LIT().topics || {}).flatMap((t) => t.items || [])].find((x) => litKey(x) === id);
+      if (it) Object.assign(got, { title: it.title, line: [it.authors, it.year, it.venue, LIT_ACCESS[it.access][0]].filter(Boolean).join(' · '), open: null, fill: () => { const p = el('div', 'lib-page ql-page plain'); p.textContent = it.summary || 'This source gave no summary.'; body.append(p); } });
+    }
+    const head = el('div', 'ql-head'), names = el('div', 'ql-names'), title = el('h2', null, got.title);
+    title.id = 'ql-title';
+    names.append(title, el('p', 'set-hint', got.line));
+    const btn = (label, text, fn, cls = 'icon-btn') => { const b = el('button', cls, text); b.type = 'button'; b.setAttribute('aria-label', label); b.title = label; b.onclick = fn; return b; };
+    const i = ql.list.indexOf(id);
+    if (ql.list.length > 1 && i >= 0) head.append(btn('The one before (←)', '‹', () => qlStep(-1)), btn('The next one (→)', '›', () => qlStep(1)));
+    head.append(names);
+    if (got.open) { ql.go = () => { qlClose(); got.open(); }; head.append(btn('Open it (Enter)', 'Open', ql.go, 'btn primary')); }
+    head.append(btn('Close (Space or Esc)', '✕', qlClose));
+    box.replaceChildren(head, body);
+    if (got.fill) got.fill(); else body.append(el('p', 'set-hint', 'It is no longer there.'));
+  }
+  const qlHidden = (body) => body.append(el('p', 'set-hint', 'Hidden while Private is on.'));
+  function qlMedia(kind, url, body, title) {
+    if (kind === 'image') { const img = el('img', 'ql-img'); img.src = url; img.alt = title || ''; img.onerror = () => body.replaceChildren(el('p', 'set-hint', 'This picture can’t be shown here.')); return body.append(img); }
+    const m = el(kind === 'video' ? 'video' : 'audio', 'ql-media');
+    m.controls = true; m.preload = 'metadata'; m.volume = mediaVolume(); m.src = url;
+    m.onerror = () => body.replaceChildren(el('p', 'set-hint', 'This file can’t be played here.'));
+    return body.append(m);
+  }
+  async function qlFile(it, body, turn) {
+    const k = kindOf(it), still = () => ql.turn === turn && !!ql.box;
+    const say = (t) => body.replaceChildren(el('p', 'set-hint', t));
+    if (k === 'written') { const p = el('div', 'lib-page ql-page'); p.innerHTML = sanitize(it.html || ''); return body.append(p.textContent.trim() || p.querySelector('img') ? p : el('p', 'set-hint', 'Nothing written in it yet.')); }
+    if (!api) return say('This needs the desktop app.');
+    if (k === 'image' || k === 'video' || k === 'audio') return qlMedia(k, api.libraryUrl(it.file), body, pvAttr(it.title, 'none'));
+    if (k === 'other') { const f = el('div', 'ql-face'); f.append(el('span', 'dt-icon dt-file', (it.ext || 'file').slice(0, 5).toUpperCase()), el('p', 'set-hint', 'Helium keeps this file safe, but can’t show what is in it.')); return body.append(f); }
+    say('Opening…');
+    try {
+      if (k === 'pdf') return await qlPdf(it, body, still);
+      if (k === 'epub') { const chs = await api.libraryEpub(it.file); if (!still()) return undefined; const p = el('div', 'lib-page ql-page'); p.innerHTML = sanitize((chs.find((c) => c.html && c.html.length > 200) || chs[0] || { html: '' }).html.slice(0, QL_TEXT_MAX * 2)); body.replaceChildren(el('p', 'set-hint', plural(chs.length, 'section')), p); return undefined; }
+      if (k === 'seq' && ['ab1', 'abi', 'scf', 'dna'].includes(it.ext)) return say('A sequence trace. Open it to read the sequence.');
+      const r = await api.libraryText(it.file);
+      if (!still()) return undefined;
+      const text = r.text.slice(0, QL_TEXT_MAX), cut = r.text.length > text.length || r.truncated;
+      if (k === 'table') {
+        const rows = parseCsv(text, it.ext === 'tsv' ? '\t' : ',').slice(0, QL_ROWS_MAX), t = el('table', 'lib-table');
+        rows.forEach((row, y) => { const tr = el('tr'); for (const c of row.slice(0, QL_COLS_MAX)) tr.append(el(y ? 'td' : 'th', null, c)); t.append(tr); });
+        body.replaceChildren(t);
+      } else if (k === 'md') { const p = el('div', 'lib-page ql-page'); p.innerHTML = sanitize(mdToHtml(text)); body.replaceChildren(p); } else if (k === 'text') { const p = el('div', 'lib-page ql-page plain'); p.textContent = text; body.replaceChildren(p); } else body.replaceChildren(el('pre', 'lib-code', text));
+      if (cut) body.append(el('p', 'set-hint', 'Only the beginning is shown here.'));
+    } catch (e) { if (still()) say(`Could not look inside: ${String(e && e.message || e)}`); }
+    return undefined;
+  }
+  async function qlPdf(it, body, still) {
+    const pdfjs = await pdfLoadLib();
+    if (!still()) return;
+    const task = pdfjs.getDocument({ url: api.libraryUrl(it.file), cMapUrl: `${PDF_DIR}cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDF_DIR}standard_fonts/`, wasmUrl: `${PDF_DIR}wasm/`, isEvalSupported: false });
+    task.onPassword = () => { task.destroy().catch(() => {}); };
+    ql.task = task;
+    let doc;
+    try { doc = await task.promise; } catch (e) { if (still()) body.replaceChildren(el('p', 'set-hint', /password|destroy/i.test(String(e && (e.name + e.message))) ? 'This PDF needs its password. Open it to type it.' : 'This PDF could not be read.')); return; }
+    if (!still()) return;
+    const canvas = el('canvas', 'ql-pdf'), note = el('span', 'set-hint');
+    const bar = el('div', 'ql-pages'), b = (t, l, d) => { const x = el('button', 'btn ghost wg-mini', t); x.type = 'button'; x.setAttribute('aria-label', l); x.onclick = () => ql.page && ql.page(d); return x; };
+    bar.append(b('‹', 'Page before (Page Up)', -1), note, b('›', 'Next page (Page Down)', 1));
+    let n = 1, busy = false;
+    const draw = async () => {
+      busy = true;
+      try {
+        const page = await doc.getPage(n), v1 = page.getViewport({ scale: 1 }), v = page.getViewport({ scale: QL_PDF_W / v1.width });
+        if (!still()) return;
+        canvas.width = Math.round(v.width); canvas.height = Math.round(v.height);
+        await page.render({ canvasContext: canvas.getContext('2d'), canvas, viewport: v }).promise;
+        page.cleanup();
+        note.textContent = `Page ${n} of ${doc.numPages}`;
+        body.scrollTop = 0;
+      } catch (e) { if (still()) note.textContent = 'This page could not be drawn.'; } finally { busy = false; }
+    };
+    ql.page = (d) => { const to = n + d; if (busy || to < 1 || to > doc.numPages) return; n = to; draw(); };
+    body.replaceChildren(canvas, ...(doc.numPages > 1 ? [bar] : []));
+    await draw();
+  }
+
+  function wireQuickLook() {
+    let armed = null;
+    const free = () => !document.querySelector('.overlay:not([hidden]), #palette:not([hidden]), .ctx-menu:not([hidden]), .agenda-full, .lock-screen, .fan') && !stageOn() && !watchIsShown();
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== ' ' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTyping(e.target) || !free()) return;
+      if (e.defaultPrevented && state.mode !== 'notes') return; // a game, a card being studied
+      const t = qlTarget();
+      if (!t) return;
+      e.preventDefault();
+      // on the notes space Space is also the hand: a tap looks, holding it and dragging moves around
+      if (state.mode === 'notes') { armed = { t, at: performance.now(), x: pointer.x, y: pointer.y }; return; }
+      e.stopImmediatePropagation();
+      qlOpen(t);
+    }, true);
+    document.addEventListener('keyup', (e) => {
+      if (e.key !== ' ') return;
+      // the key that opened it was pressed on a button: its release must not press the button
+      if (ql.box && qlOf(e.target)) e.preventDefault();
+      const a = armed;
+      armed = null;
+      if (a && performance.now() - a.at < 300 && Math.hypot(pointer.x - a.x, pointer.y - a.y) < 8 && free()) qlOpen(a.t);
+    }, true);
+  }
+  window.heliumDiagnostics.quickLook = () => ({ open: !!ql.box, at: ql.at, of: ql.list.length, pdf: !!ql.task });
   // ---------- clock ----------
   function tickClock() {
     const n = new Date();
@@ -26811,6 +28308,10 @@
   // plays, updates or listens to the rest of the computer, and the bar at the top.
   function wireWindow() {
     wireSplit();
+    wireControlCentre();
+    wireMission();
+    wireDockEdge();
+    deskIconsFresh();
     wireMusic();
     wireAlarms();
     wireWidgets();
@@ -26873,6 +28374,9 @@
     window.heliumDiagnostics.libOpen = (id) => openLibrary(id);
     wireLab();
     wireTemplates();
+    wireFeel();
+    wireLooks();
+    wireQuickLook();
     if (PANE) paneReady(); // a part of a split view: everything below is the host's to do
     else wireWindow();
     // the tests rewrite the stand-in server's organism, to reach genera the trait table does not hold
@@ -27047,6 +28551,8 @@
       // Ctrl/Cmd + \ : side by side; again, or a second press, goes back to the whole window
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === '\\') { e.preventDefault(); return void (PANE ? paneAsk('splitMenu') : splitOn() || !Splits.clean(state.settings.splitLast, SPLIT_MODES) ? splitMenu() : splitBack()); }
       if (!$('#palette').hidden) return; // the palette handles its own keys
+      // F3, or Ctrl + ↑ away from text: every section at once
+      if (!e.defaultPrevented && !e.altKey && !e.shiftKey && ((e.key === 'F3' && !e.target.closest?.('.monaco-editor, .pdf-wrap')) || (e.key === 'ArrowUp' && (e.ctrlKey || e.metaKey) && !isTyping(e.target) && !document.querySelector('.overlay:not([hidden])')))) { e.preventDefault(); return void openMission(); }
       if (!$('#confirm-overlay').hidden) {
         if (e.key === 'Escape') $('#confirm-no').click();
         return;
@@ -27096,6 +28602,7 @@
       if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === 'p') return musicToggle();
+      if (k === 'q') { e.preventDefault(); return ccOpen(); }
       if (k === 'a') return openAlarms();
       if (k === 'r') { e.preventDefault(); return openReminders(); }
       if (k === 'c') { e.preventDefault(); return openCalc(); }

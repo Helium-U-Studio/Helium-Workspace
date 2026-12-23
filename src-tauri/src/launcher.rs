@@ -192,6 +192,27 @@ pub fn add_picked(dir: &Path, path: &Path) -> Result<Value, String> {
     Ok(json!({ "name": display_name(path), "path": path_text, "icon": icon_of(path) }))
 }
 
+/// The most icons read again in one call (the Desktop holds at most 300 things).
+const MAX_ICONS: usize = 300;
+
+/// The icons of programs already on the Desktop, read again: `{ path: icon }`. Only paths the
+/// launcher found or the user picked are looked at; one that has gone is left out.
+pub fn icons(dir: &Path, paths: &[String]) -> Value {
+    let allowed: BTreeSet<String> = read_allowed(dir).into_iter().collect();
+    let mut out = serde_json::Map::new();
+    for text in paths.iter().take(MAX_ICONS) {
+        let path = Path::new(text);
+        if !allowed.contains(text) || !path.exists() {
+            continue;
+        }
+        let icon = icon_of(path);
+        if !icon.is_empty() {
+            out.insert(text.clone(), Value::String(icon));
+        }
+    }
+    Value::Object(out)
+}
+
 /// Starts a program the user put on the desktop.
 pub fn open(dir: &Path, path: &str) -> Result<(), String> {
     if !is_allowed(dir, path) {
@@ -313,6 +334,51 @@ fn start_with(_path: &Path, _arg: Option<&str>) -> Result<(), String> {
     Err("Starting programs is only set up for Windows and macOS.".into())
 }
 
+/// Opens the computer's own task manager: Task Manager on Windows, Activity Monitor on a Mac, and
+/// on Linux the first of the usual desktops' monitors that is installed. Each is a fixed place the
+/// system owns; nothing from the page is part of it.
+#[cfg(target_os = "windows")]
+pub fn open_task_manager() -> Result<(), String> {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    // through the shell, not started directly: for an administrator Windows raises it by itself
+    start_with(&PathBuf::from(root).join("System32\\Taskmgr.exe"), None)
+}
+
+/// See the Windows one above.
+#[cfg(target_os = "macos")]
+pub fn open_task_manager() -> Result<(), String> {
+    start_with(
+        Path::new("/System/Applications/Utilities/Activity Monitor.app"),
+        None,
+    )
+}
+
+/// See the Windows one above.
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn open_task_manager() -> Result<(), String> {
+    const MONITORS: [&str; 6] = [
+        "gnome-system-monitor",
+        "resources",
+        "plasma-systemmonitor",
+        "ksysguard",
+        "xfce4-taskmanager",
+        "mate-system-monitor",
+    ];
+    let program = MONITORS
+        .iter()
+        .map(|n| Path::new("/usr/bin").join(n))
+        .find(|p| p.exists())
+        .ok_or("No system monitor was found on this computer.")?;
+    let mut child = std::process::Command::new(program)
+        .spawn()
+        .map_err(|e| format!("Could not start it: {e}"))?;
+    // reaped when it ends, so no finished process is left hanging on Helium
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))] // only Windows icons are read so far
 fn png_data_url(width: u32, height: u32, rgba: &[u8]) -> String {
     let mut out = Vec::new();
@@ -333,103 +399,270 @@ fn png_data_url(width: u32, height: u32, rgba: &[u8]) -> String {
     )
 }
 
-/// The program's own icon as a PNG data address, or "" when it cannot be read.
+/// Side of the icons kept in the data file. The Dock draws them at up to 71 points, so 128 stays
+/// sharp at 175 % display scaling, and a PNG of this size is about 10 to 30 KB.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+const ICON_SIDE: usize = 128;
+
+/// An icon as Windows hands it over, made ready to keep: cut to what is drawn when a small icon
+/// sits in the corner of a large empty picture (Windows does that for programs with no large
+/// icon), and brought down to [`ICON_SIDE`] by averaging. Returns the new side and its RGBA
+/// pixels, or `None` when nothing is drawn or the sizes do not match.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))] // only Windows icons are read this way
+fn tidy_icon(width: usize, height: usize, rgba: &[u8]) -> Option<(usize, Vec<u8>)> {
+    if width == 0 || height == 0 || rgba.len() != width * height * 4 {
+        return None;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (width, height, 0, 0);
+    for y in 0..height {
+        for x in 0..width {
+            if rgba[(y * width + x) * 4 + 3] > 8 {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x + 1);
+                y1 = y1.max(y + 1);
+            }
+        }
+    }
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    // an ordinary icon keeps its own margins; only a mostly empty picture is cut
+    let whole = width.max(height);
+    let drawn = (x1 - x0).max(y1 - y0);
+    let (side, left, top) = if drawn * 2 <= whole {
+        let (cx, cy) = (x0 + x1, y0 + y1); // twice the middle
+        let left = (cx as isize - drawn as isize) / 2;
+        let top = (cy as isize - drawn as isize) / 2;
+        (drawn, left, top)
+    } else {
+        let left = (width as isize - whole as isize) / 2;
+        let top = (height as isize - whole as isize) / 2;
+        (whole, left, top)
+    };
+    let out_side = side.min(ICON_SIDE);
+    let mut out = vec![0u8; out_side * out_side * 4];
+    for oy in 0..out_side {
+        for ox in 0..out_side {
+            // the source pixels this one covers
+            let (sx0, sx1) = (
+                ox * side / out_side,
+                ((ox + 1) * side).div_ceil(out_side).min(side),
+            );
+            let (sy0, sy1) = (
+                oy * side / out_side,
+                ((oy + 1) * side).div_ceil(out_side).min(side),
+            );
+            let (mut sum, mut alpha, mut n) = ([0u64; 3], 0u64, 0u64);
+            for sy in sy0..sy1 {
+                for sx in sx0..sx1 {
+                    n += 1;
+                    let (x, y) = (left + sx as isize, top + sy as isize);
+                    if x < 0 || y < 0 || x >= width as isize || y >= height as isize {
+                        continue;
+                    }
+                    let at = (y as usize * width + x as usize) * 4;
+                    let a = u64::from(rgba[at + 3]);
+                    alpha += a;
+                    // colours weigh by how solid they are, so edges do not darken
+                    for (c, s) in sum.iter_mut().enumerate() {
+                        *s += u64::from(rgba[at + c]) * a;
+                    }
+                }
+            }
+            if alpha > 0 {
+                let at = (oy * out_side + ox) * 4;
+                for c in 0..3 {
+                    out[at + c] = (sum[c] + alpha / 2).checked_div(alpha).unwrap_or(0) as u8;
+                }
+                out[at + 3] = ((alpha + n / 2) / n) as u8;
+            }
+        }
+    }
+    Some((out_side, out))
+}
+
+/// The program's own icon as a PNG data address, or "" when it cannot be read. The large picture
+/// (256 pixels) from Windows' own icon store, or its next size down; none of them has the shortcut
+/// arrow. Asking for the file's icon directly is the last resort, and never for a shortcut.
 #[cfg(target_os = "windows")]
 fn icon_of(path: &Path) -> String {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
-        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
-    };
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
     use windows_sys::Win32::System::Com::{
         CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
     };
-    use windows_sys::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
+    use windows_sys::Win32::UI::Shell::{
+        SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SYSICONINDEX,
+        SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_LARGE,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::DestroyIcon;
 
     let wide: Vec<u16> = path
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
-    // SAFETY: every handle obtained below is checked before use and released on every path;
-    // buffers are sized from the bitmap's own reported dimensions.
+    // SAFETY: `wide` is NUL-terminated and outlives the calls; `info` is a plain struct Windows
+    // fills in; every icon obtained is destroyed; COM is closed only when it was opened here.
     unsafe {
         let com = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
-        let mut info: SHFILEINFOW = std::mem::zeroed();
-        let got = SHGetFileInfoW(
-            wide.as_ptr(),
-            FILE_ATTRIBUTE_NORMAL,
-            &mut info,
-            std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_LARGEICON,
-        );
+        let ask = |flags: u32| {
+            let mut info: SHFILEINFOW = std::mem::zeroed();
+            let got = SHGetFileInfoW(
+                wide.as_ptr(),
+                FILE_ATTRIBUTE_NORMAL,
+                &mut info,
+                std::mem::size_of::<SHFILEINFOW>() as u32,
+                flags,
+            );
+            (got != 0).then_some(info)
+        };
         let mut out = String::new();
-        if got != 0 && !info.hIcon.is_null() {
-            let mut ii: ICONINFO = std::mem::zeroed();
-            if GetIconInfo(info.hIcon, &mut ii) != 0 {
-                let mut bm: BITMAP = std::mem::zeroed();
-                let color = ii.hbmColor;
-                if !color.is_null()
-                    && GetObjectW(
-                        color,
-                        std::mem::size_of::<BITMAP>() as i32,
-                        (&mut bm as *mut BITMAP).cast(),
-                    ) != 0
-                {
-                    let (w, h) = (bm.bmWidth, bm.bmHeight);
-                    if w > 0 && h > 0 && w <= 256 && h <= 256 {
-                        let mut bmi: BITMAPINFO = std::mem::zeroed();
-                        bmi.bmiHeader = BITMAPINFOHEADER {
-                            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                            biWidth: w,
-                            biHeight: -h, // top row first
-                            biPlanes: 1,
-                            biBitCount: 32,
-                            biCompression: BI_RGB,
-                            ..std::mem::zeroed()
-                        };
-                        let mut px = vec![0u8; (w * h * 4) as usize];
-                        let dc = CreateCompatibleDC(std::ptr::null_mut());
-                        if !dc.is_null() {
-                            if GetDIBits(
-                                dc,
-                                color,
-                                0,
-                                h as u32,
-                                px.as_mut_ptr().cast(),
-                                &mut bmi,
-                                DIB_RGB_COLORS,
-                            ) == h
-                            {
-                                let has_alpha = px.chunks(4).any(|p| p[3] != 0);
-                                for p in px.chunks_mut(4) {
-                                    p.swap(0, 2); // BGRA -> RGBA
-                                    if !has_alpha {
-                                        p[3] = 255; // old icons without transparency
-                                    }
-                                }
-                                out = png_data_url(w as u32, h as u32, &px);
-                            }
-                            DeleteDC(dc);
-                        }
-                    }
+        if let Some(info) = ask(SHGFI_SYSICONINDEX) {
+            for list in [SHIL_JUMBO, SHIL_EXTRALARGE, SHIL_LARGE] {
+                let icon = icon_from_store(list as i32, info.iIcon);
+                if icon.is_null() {
+                    continue;
                 }
-                if !ii.hbmColor.is_null() {
-                    DeleteObject(ii.hbmColor);
-                }
-                if !ii.hbmMask.is_null() {
-                    DeleteObject(ii.hbmMask);
+                out = icon_png(icon);
+                DestroyIcon(icon);
+                if !out.is_empty() {
+                    break;
                 }
             }
-            DestroyIcon(info.hIcon);
+        }
+        // asked this way, Windows draws its arrow onto a shortcut's picture: a letter is better
+        let shortcut = path
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("lnk"));
+        if out.is_empty() && !shortcut {
+            if let Some(info) = ask(SHGFI_ICON | SHGFI_LARGEICON) {
+                if !info.hIcon.is_null() {
+                    out = icon_png(info.hIcon);
+                    DestroyIcon(info.hIcon);
+                }
+            }
         }
         if com >= 0 {
             CoUninitialize();
         }
         out
     }
+}
+
+/// Icon `index` of one of Windows' own icon lists (`SHIL_*`), or null. The caller destroys it.
+///
+/// `windows-sys` has the function that finds the list but not the `IImageList` interface it
+/// returns, so the two methods used are called by their place in it (commoncontrols.h: the three
+/// of `IUnknown`, then Add, ReplaceIcon, SetOverlayImage, Replace, AddMasked, Draw, Remove,
+/// GetIcon). That order is part of Windows' published interface and cannot change.
+#[cfg(target_os = "windows")]
+unsafe fn icon_from_store(
+    list: i32,
+    index: i32,
+) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
+    use core::ffi::c_void;
+    use windows_sys::core::{GUID, HRESULT};
+    use windows_sys::Win32::UI::Shell::SHGetImageList;
+    use windows_sys::Win32::UI::WindowsAndMessaging::HICON;
+    const IID_IIMAGELIST: GUID = GUID::from_u128(0x46eb5926_582e_4017_9fdf_e8998daa0950);
+    const RELEASE: usize = 2;
+    const GET_ICON: usize = 10;
+    const ILD_TRANSPARENT: u32 = 1;
+    type Release = unsafe extern "system" fn(*mut c_void) -> u32;
+    type GetIcon = unsafe extern "system" fn(*mut c_void, i32, u32, *mut HICON) -> HRESULT;
+
+    let mut found: *mut c_void = std::ptr::null_mut();
+    if SHGetImageList(list, &IID_IIMAGELIST, &mut found) < 0 || found.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: `found` is a live IImageList (checked above), whose first word points to its table
+    // of methods; the two entries read have the types declared here.
+    let table = *(found as *const *const *const c_void);
+    let get_icon: GetIcon = std::mem::transmute(*table.add(GET_ICON));
+    let release: Release = std::mem::transmute(*table.add(RELEASE));
+    let mut icon: HICON = std::ptr::null_mut();
+    let got = get_icon(found, index, ILD_TRANSPARENT, &mut icon);
+    release(found);
+    if got < 0 {
+        return std::ptr::null_mut();
+    }
+    icon
+}
+
+/// An icon's colours as a PNG data address, or "" when they cannot be read.
+#[cfg(target_os = "windows")]
+unsafe fn icon_png(icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON) -> String {
+    use windows_sys::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
+
+    // SAFETY: every handle obtained below is checked before use and released on every path;
+    // buffers are sized from the bitmap's own reported dimensions.
+    let mut out = String::new();
+    let mut ii: ICONINFO = std::mem::zeroed();
+    if GetIconInfo(icon, &mut ii) == 0 {
+        return out;
+    }
+    let mut bm: BITMAP = std::mem::zeroed();
+    let color = ii.hbmColor;
+    if !color.is_null()
+        && GetObjectW(
+            color,
+            std::mem::size_of::<BITMAP>() as i32,
+            (&mut bm as *mut BITMAP).cast(),
+        ) != 0
+    {
+        let (w, h) = (bm.bmWidth, bm.bmHeight);
+        if w > 0 && h > 0 && w <= 256 && h <= 256 {
+            let mut bmi: BITMAPINFO = std::mem::zeroed();
+            bmi.bmiHeader = BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // top row first
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..std::mem::zeroed()
+            };
+            let mut px = vec![0u8; (w * h * 4) as usize];
+            let dc = CreateCompatibleDC(std::ptr::null_mut());
+            if !dc.is_null() {
+                if GetDIBits(
+                    dc,
+                    color,
+                    0,
+                    h as u32,
+                    px.as_mut_ptr().cast(),
+                    &mut bmi,
+                    DIB_RGB_COLORS,
+                ) == h
+                {
+                    let has_alpha = px.chunks(4).any(|p| p[3] != 0);
+                    for p in px.chunks_mut(4) {
+                        p.swap(0, 2); // BGRA -> RGBA
+                        if !has_alpha {
+                            p[3] = 255; // old icons without transparency
+                        }
+                    }
+                    if let Some((side, small)) = tidy_icon(w as usize, h as usize, &px) {
+                        out = png_data_url(side as u32, side as u32, &small);
+                    }
+                }
+                DeleteDC(dc);
+            }
+        }
+    }
+    if !ii.hbmColor.is_null() {
+        DeleteObject(ii.hbmColor);
+    }
+    if !ii.hbmMask.is_null() {
+        DeleteObject(ii.hbmMask);
+    }
+    out
 }
 
 #[cfg(any(not(target_os = "windows"), test))]
@@ -609,6 +842,67 @@ mod tests {
         fs::remove_file(apps.join("Games/Steam.lnk")).expect("rm");
         assert!(open(&dir, &steam).unwrap_err().contains("no longer there"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_large_icon_is_halved_and_keeps_its_colours() {
+        // 256 x 256: a red square with a clear margin of 16
+        let mut px = vec![0u8; 256 * 256 * 4];
+        for y in 16..240 {
+            for x in 16..240 {
+                px[(y * 256 + x) * 4..][..4].copy_from_slice(&[200, 10, 10, 255]);
+            }
+        }
+        let (side, out) = tidy_icon(256, 256, &px).unwrap();
+        assert_eq!((side, out.len()), (128, 128 * 128 * 4));
+        assert_eq!(&out[(64 * 128 + 64) * 4..][..4], &[200, 10, 10, 255]);
+        assert_eq!(out[3], 0, "the margin stays clear");
+    }
+
+    #[test]
+    fn a_small_icon_in_a_corner_is_cut_out() {
+        let mut px = vec![0u8; 256 * 256 * 4];
+        for y in 0..48 {
+            for x in 0..48 {
+                px[(y * 256 + x) * 4..][..4].copy_from_slice(&[1, 2, 3, 255]);
+            }
+        }
+        let (side, out) = tidy_icon(256, 256, &px).unwrap();
+        assert_eq!(side, 48);
+        assert!(out.chunks(4).all(|p| p == [1, 2, 3, 255]));
+    }
+
+    #[test]
+    fn half_clear_edges_do_not_darken() {
+        // each pair: one solid white pixel, one clear black one
+        let mut px = vec![0u8; 256 * 256 * 4];
+        for (i, p) in px.chunks_mut(4).enumerate() {
+            if i % 2 == 0 {
+                p.copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+        let (_, out) = tidy_icon(256, 256, &px).unwrap();
+        assert_eq!(&out[..4], &[255, 255, 255, 128]);
+    }
+
+    #[test]
+    fn an_empty_or_wrong_sized_picture_is_no_icon() {
+        assert!(tidy_icon(32, 32, &vec![0u8; 32 * 32 * 4]).is_none());
+        assert!(tidy_icon(32, 32, &[0u8; 7]).is_none());
+        assert!(tidy_icon(0, 0, &[]).is_none());
+        // wider than tall: squared with clear bands, not stretched
+        let (side, out) = tidy_icon(40, 20, &vec![255u8; 40 * 20 * 4]).unwrap();
+        assert_eq!(side, 40);
+        assert_eq!((out[3], out[(20 * 40 + 20) * 4 + 3]), (0, 255));
+    }
+
+    #[test]
+    fn icons_are_read_again_only_for_known_programs() {
+        let dir = std::env::temp_dir().join(format!("helium-icons-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let got = icons(&dir, &["/etc/passwd".into(), "C:\\nope.exe".into()]);
+        assert_eq!(got, json!({}));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

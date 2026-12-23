@@ -444,7 +444,7 @@
   // things that belong to the whole window, or that only one page may do, are done here whichever
   // part asks for them
   const SPLIT_RUN = {
-    openWidgets, closeWidgets, openAlarms, openMusic, musicToggle, openReminders, openCalc, openPalette, agendaOpen, openQuick, yrOpen, undo, redo, flushSave, lockNowAction, petReact, petApply,
+    openWidgets, closeWidgets, openTaskManager, openMission, ccOpen, openAlarms, openMusic, musicToggle, openReminders, openCalc, openPalette, agendaOpen, openQuick, yrOpen, undo, redo, flushSave, lockNowAction, petReact, petApply,
     labSchedule, labTimersStart, seqSchedule, gmailSchedule, applySettings, pvSet, pvToggle, appFullscreen, checkReminders, splitBack, splitMenu,
     seen: () => { lockUI.last = Date.now(); },
     // a press inside a part is a press outside whatever this page has open: the clock, music, Widgets

@@ -36,7 +36,9 @@
         ...(x.kind === 'web' ? { url: webAppUrl(x.url) } : {}),
         ...(x.kind === 'file' ? { libFile: x.libFile, ext: String(x.ext || '').slice(0, 12) } : {}), parent: typeof x.parent === 'string' ? x.parent : null,
         // 3.3.1: an icon you chose, and whether it is kept in the Dock
-        ...(cleanDeskFace(x.face) ? { face: cleanDeskFace(x.face) } : {}), ...(x.dock === true ? { dock: true } : {}) });
+        ...(cleanDeskFace(x.face) ? { face: cleanDeskFace(x.face) } : {}), ...(x.dock === true ? { dock: true } : {}),
+        // 3.3.2: a folder in the Dock that always opens as a grid
+        ...(x.kind === 'folder' && x.fan === 'grid' ? { fan: 'grid' } : {}) });
     }
     // an item whose folder has gone (or a folder inside a folder) goes back on the Desktop
     const folders = new Set(items.filter((x) => x.kind === 'folder').map((x) => x.id));
@@ -51,7 +53,9 @@
     const offered = d && Array.isArray(d.offered)
       ? [...new Set(d.offered.filter((x) => typeof x === 'string' && labels.includes(x)))].slice(0, DESKTOP_OFFERED_MAX)
       : seeded ? labels.slice(0, DESKTOP_DEFAULTS_BEFORE_28) : [];
-    return { items, seeded, offered, cards: { hidden }, look: cleanDeskLook(d && d.look), pins: cleanDeskPins(d && d.pins) };
+    // 3.3.2: which way the programs' pictures were read (44b-desk-dock.js); older ones are read again
+    const iconsV = d && Number.isInteger(d.iconsV) ? d.iconsV : 0;
+    return { items, seeded, offered, ...(iconsV ? { iconsV } : {}), cards: { hidden }, look: cleanDeskLook(d && d.look), pins: cleanDeskPins(d && d.pins) };
   }
   const deskItems = () => state.desktop.items;
   const deskIn = (folder) => vDeskItems().filter((x) => x.parent === folder); // what is drawn: not what the streaming hide-list hides
@@ -205,6 +209,8 @@
       it.kind === 'web' ? { label: 'Edit name and address…', fn: () => deskWebForm(it) } : false,
       { label: 'Change icon…', fn: () => deskFaceForm(it) },
       deskLook().dock && (deskDockItems().some((d) => d.id === it.id) ? { label: 'Take off the Dock', fn: () => deskDockKeep(it, false) } : { label: 'Keep in the Dock', fn: () => deskDockKeep(it, true) }),
+      it.kind === 'folder' && deskIn(it.id).length <= FAN_MAX && { label: it.fan === 'grid' ? 'Fan out from the Dock' : 'Open as a grid from the Dock', fn: () => { if (it.fan === 'grid') delete it.fan; else it.fan = 'grid'; save(); } },
+      (it.kind === 'file' || it.kind === 'folder') && { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'desk', id: it.id }) },
       { label: 'Rename', fn: () => askName({ heading: 'Rename', name: it.name, maxLength: 80, onSave: (n) => { it.name = n.trim() || it.name; save(); renderDesktop(); } }) },
       it.kind !== 'folder' && it.parent ? { label: 'Move to the Desktop', fn: () => deskMove(it.id, null) } : false,
       ...(it.kind !== 'folder' ? folders.filter((f) => f.id !== it.parent).map((f) => ({ label: `Move to “${f.name}”`, fn: () => deskMove(it.id, f.id) })) : []),
@@ -344,7 +350,9 @@
     };
     grid.onclick = (e) => { if (e.target === grid) { deskUI.sel = null; grid.querySelectorAll('.dt-tile.sel').forEach((t) => t.classList.remove('sel')); } };
     wrap.append(grid);
-    const dock = deskDock();
+    fanClose();
+    const dock = deskLook().dockHide ? null : deskDock();
+    if (dock || dockEdge.el) dockEdgeHide();
     wrap.classList.toggle('with-dock', !!dock);
     view.replaceChildren(...[wrap, dock].filter(Boolean));
     renderDesktopGrid();
@@ -416,13 +424,15 @@
   // what settings.deskBg may hold; anything else falls back to the default look
   function cleanDeskBg(b) {
     const o = b && typeof b === 'object' ? b : {};
-    const kind = ['default', 'gradient', 'image'].includes(o.kind) ? o.kind : 'default';
+    const kind = ['default', 'gradient', 'image', 'live'].includes(o.kind) ? o.kind : 'default';
     const file = typeof o.file === 'string' && /^[\w .()-]{1,240}$/.test(o.file) && !o.file.includes('..') ? o.file : '';
-    return { kind: kind === 'image' && !file ? 'default' : kind, a: bgHex(o.a, '#5b7cfa'), b: bgHex(o.b, '#bb6bd9'), angle: bgNum(o.angle, 0, 360, 135), file, dim: bgNum(o.dim, 0, 80, 25) };
+    return { kind: kind === 'image' && !file ? 'default' : kind, a: bgHex(o.a, '#5b7cfa'), b: bgHex(o.b, '#bb6bd9'), angle: bgNum(o.angle, 0, 360, 135), file, dim: bgNum(o.dim, 0, 80, 25), live: Wall.known(o.live), day: o.day !== false };
   }
-  // the CSS background for it, or '' for the default look
+  // the CSS background for it, or '' for the default look. A living wallpaper is drawn behind the
+  // page (76-looks.js), so the view itself has none
   function deskBgCss(bg) {
     const veil = (p) => `linear-gradient(color-mix(in srgb, var(--bg) ${p}%, transparent), color-mix(in srgb, var(--bg) ${p}%, transparent))`;
+    if (bg.kind === 'live') return 'none';
     if (bg.kind === 'gradient') return `${veil(bg.dim)}, linear-gradient(${bg.angle}deg, ${bg.a}, ${bg.b})`;
     if (bg.kind === 'image' && api && api.mediaUrl) {
       const url = api.mediaUrl(bg.file);
@@ -434,6 +444,7 @@
   function applyDeskBg() {
     const v = $('#view');
     if (!v) return;
+    wallApply();
     const bg = cleanDeskBg(state.settings.deskBg);
     const css = document.body.dataset.mode === 'desktop' ? deskBgCss(bg) : '';
     if (!css) { delete v.dataset.bg; v.style.removeProperty('--dt-bg'); return; }
@@ -477,6 +488,14 @@
       };
       sw('Default', 'var(--panel-2)', bg.kind === 'default', () => setDeskBg({ kind: 'default' }));
       for (const [name, a, b, angle] of DESK_BG_PRESETS) sw(name, `linear-gradient(${angle}deg, ${a}, ${b})`, bg.kind === 'gradient' && bg.a === a && bg.b === b && bg.angle === angle, () => setDeskBg({ kind: 'gradient', a, b, angle }));
+      // living wallpapers: drawn by Helium, so they need no internet (76-looks.js)
+      const living = el('div', 'dbg-swatches');
+      const still = swatches.children.length;
+      for (const [id, name] of Wall.LIVE) sw(name, Wall.css(id, Wall.hourOf(new Date(), bg.day)), bg.kind === 'live' && bg.live === id, () => setDeskBg({ kind: 'live', live: id }));
+      living.append(...[...swatches.children].slice(still));
+      const liveHead = el('h3', 'dcu-h', 'Living');
+      const dayRow = el('div', 'dbg-own');
+      dayRow.append(el('span', 'set-label', 'Follow the time of day'), switchCtl(bg.day, (v) => { setDeskBg({ day: v }); paint(); }), el('span', 'set-hint', calmMotion() ? 'Standing still, because less motion is on.' : 'Light in the morning, dark at night. They stand still when Helium is not in front.'));
       // your own two colours and angle
       const own = el('div', 'dbg-own');
       const colour = (key, label) => { const i = el('input'); i.type = 'color'; i.value = bg[key]; i.setAttribute('aria-label', label); i.oninput = () => setDeskBg({ kind: 'gradient', [key]: i.value }); i.onchange = paint; return i; };
@@ -512,7 +531,7 @@
       dim.oninput = () => setDeskBg({ dim: Number(dim.value) });
       dim.disabled = bg.kind === 'default';
       dimRow.append(el('span', 'set-label', 'Soften'), dim);
-      body.append(swatches, own, pic, dimRow);
+      body.append(el('h3', 'dcu-h', 'Still'), swatches, liveHead, living, ...(bg.kind === 'live' ? [dayRow] : []), own, pic, dimRow);
     };
     paint();
     const foot = el('div', 'modal-foot');

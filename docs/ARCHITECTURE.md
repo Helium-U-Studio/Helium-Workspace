@@ -1690,3 +1690,102 @@ stateDiagram-v2
 `44b-desk-dock.js`: `deskFace(it)` draws an icon (yours, then the program's, then a letter) for the Desktop, folders
 and the Dock. `dockGrow` keeps one animation frame at most and works from where the icons rest. Nothing runs when the
 Dock is off or motion is reduced.
+
+## Looks and the wall (3.3.2, decision 051)
+`76-looks.js`, with the colours of the day in `web/wall.js` (pure, tested).
+
+```mermaid
+flowchart LR
+  subgraph wall["#wall: one element behind the page (z-index -1)"]
+    css["plain CSS background"]
+    gl["one WebGL canvas"]
+  end
+  bg[(settings.prefs.deskBg)] --> css
+  bg --> paper["paper: the wallpaper into a texture"]
+  paper --> blur["blur: a copy at 1/6 of the size"]
+  paper --> screen
+  blur --> screen["screen: wallpaper, then each pane bent, tinted, lit"]
+  panes["boxes of .hd-card, .sidebar, .titlebar…"] --> screen
+  touch["ripples (8 at most)"] --> screen
+  screen --> gl
+```
+
+| Look | Background | Behind the wall's canvas | Panes |
+|---|---|---|---|
+| Current | on the Desktop only | only for a living wallpaper | `styles.css`, as in 3.3.1 |
+| Glass | whole window | only for a living wallpaper | `backdrop-filter` |
+| Water | whole window | always | drawn by the canvas; the elements hold only the words |
+
+- **Body classes**: `look-g` (Glass or Water), `look-glass`, `look-water`, `look-clear|balanced|frosted`, `wall-on`, and
+  `wall-gl` while the canvas draws the panes. Without `wall-gl`, Water falls back to Glass's CSS.
+- **When it draws**: on a change (`wallLater`), while a ripple lasts, and 12 times a second for a living wallpaper.
+  `wallMoves()` decides the last: on the Desktop, in front, not covered, motion allowed. Otherwise nothing runs.
+- **Slow computers**: during ripples, frames over 42 ms lower the number of pixels drawn (`wall.scale` 1, 0.7, 0.4).
+- **Lifetimes**: `wall` owns the canvas, its context, one frame, one timer. `wallClose()` loses the context on purpose, so its
+  memory goes at once. A lost context (driver reset) falls back to Glass and starts again when it is restored.
+- **Your own picture** is read through `heliumfile:` with CORS, drawn once into a texture at most 2048 wide.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Off
+  Off --> Plain: Glass, still background
+  Off --> Drawing: Water, or a living wallpaper
+  Drawing --> Still: nothing touched, nothing moves
+  Still --> Drawing: a ripple, a scroll, a resize
+  Drawing --> Plain: no WebGL, or the context is lost
+  Plain --> Off: Current
+  Still --> Off: Current, or another section
+```
+
+## How things move (3.3.2)
+`77-feel.js`. Scroll bars: `.sb-on` on what is scrolled, for 0.9 s, or while the pointer is within 16 px of its edge. The
+bounce is a transform on the scrolled box itself, from the wheel's leftover movement, and is off on macOS, which has its own.
+Dialogs grow from `--from-x/-y`, set by the last press and cleared 0.7 s later.
+
+## Cards placed by hand (3.3.2)
+`78-free-cards.js` and `web/cardgrid.js` (pure, tested: nothing ever overlaps, places are whole units inside 12 columns). The
+first drag reads the places from the screen, so nothing jumps. A drag works on a copy of the places; Escape drops it.
+
+```mermaid
+sequenceDiagram
+  participant P as Pointer
+  participant F as 78-free-cards.js
+  participant G as cardgrid.js
+  participant S as state.desktop.look
+  P->>F: press on a card's top line, moved 6 px
+  F->>G: fromBoxes(what is on the screen) (first time)
+  loop each frame
+    P->>F: move
+    F->>G: move(base, card, column, row)
+    G-->>F: places, the others pushed down
+    F->>F: the others glide, the marker shows the place
+  end
+  alt let go
+    F->>S: free: true, place; saved, one undo step
+  else Escape
+    F->>F: back to the copy
+  end
+```
+
+## The Dock, continued (3.3.2)
+- `dockDrag` follows one press: along the bar it changes the order; above it a section becomes a split-view drag
+  (`splitDragStart`) and one of your own things comes off.
+- `dockEdgeShow` makes a Dock when the pointer has rested at the bottom edge for 170 ms and removes it when it leaves, so there
+  is nothing to keep up to date in the other sections.
+- `dockFan` is one box (`fanBox`) with its three listeners, all removed in `fanClose`.
+
+## Control Centre, Mission Control, Quick Look (3.3.2, decision 052)
+- `79-control-centre.js` has no state of its own: each tile calls what its usual place calls. One timer and one music listener
+  while it is open.
+- `80-mission.js` keeps a copy of a section's markup when you leave it (`missionKeep`, from `setMode`), at most 2 MB and 6,000
+  elements each, in memory only. A copy is shown in `<iframe sandbox="allow-same-origin">`: it can run no script.
+  `missionForget` drops them when Private changes and when Helium locks. Internet and split view are never copied.
+- `81-quick-look.js` finds what an element stands for (`QL_FROM`), draws it read-only and frees the PDF it opened when it moves
+  on. It never writes: no reading position, no change.
+
+## Programs' icons and Task Manager (3.3.2)
+`launcher.rs`. On Windows `icon_of` asks for the icon's number in Windows' own icon lists and takes the 256-pixel picture (then
+48, then 32), none of which has the shortcut arrow. `windows-sys` has no `IImageList`, so its `GetIcon` and `Release` are
+called by their fixed place in the interface. `tidy_icon` cuts out a small icon that sits in a large empty picture and halves
+it to 128 pixels. `launcher_icons` reads icons again, only for paths on the allowed list. `open_task_manager` starts a fixed
+path; nothing from the page is part of it.

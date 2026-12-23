@@ -62,10 +62,12 @@
   function setMode(m) {
     if (m !== state.mode) raStop(); // reading aloud belongs to the section it started in
     if (state.mode === m) return;
+    missionKeep(); // how this section looks now, for Mission Control (80-mission.js)
     if (PANE && !HOST.mode(PANE, m)) return toast('Internet is already open in another part. It can be in one at a time.', null, { safe: true });
     if (state.mode === 'split') splitLeave(); // the parts close; the split button brings them back
     if (state.mode === 'boards') pgLeave(); // Projects › Documentation lets its editor's timer go
     if (state.mode === 'library' && typeof codeLeave === 'function') codeLeave(); // Library › Code lets its editor go
+    viewSide(state.mode, m);
     state.mode = m;
     if (m === 'boards' && !state.workspaces.length) {
       // first visit: start with one project and board so there's something to use

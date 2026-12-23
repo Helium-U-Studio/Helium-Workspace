@@ -327,3 +327,30 @@ To check for growth by hand: Task Manager › Helium Workspace, note the memory,
 - Run on 23 Dec 2026, on Linux: 236 JS tests, 179 Rust tests (2 ignored) and 3 helper tests passed; in the app 180 of 181
   (the one that fails is "built-in screen capture", as before). The Windows code was linted from Linux
   (`cargo clippy --target x86_64-pc-windows-gnu`) and is clean. **Not run on Windows or macOS.**
+
+## 3.3.2: looks, living wallpapers, cards, the Dock, Control Centre, Mission Control, Quick Look
+- `npm run test:js`: `test/cardgrid.test.js` (400 mixed moves and sizes, nothing overlaps) and `test/wall.test.js` (colours at
+  every hour, no jump at midnight).
+- `cargo test launcher`: icons halved, cut out of an empty picture, clear edges not darkened, read only for known programs.
+- In the app: six checks with "(3.3.2)" in their names. `python3 test/e2e-harness/select.py "3.3.2"` picks them.
+- `heliumDiagnostics.wall()` says what is drawn and how often; `wallPixel(x, y)` reads one pixel; `wallFocus(false)` plays the
+  part of another window in front.
+- Growth over time: "Living wallpapers" opens and closes the canvas 36 times and "Control Centre…" the three panels 45 times.
+  By hand: open and close the Desktop with a living wallpaper 135 times; memory levels off (775 MB in the debug build on Linux).
+  In Chrome's own counters (Performance.getMetrics) page parts, listeners and documents stay exactly the same over 150 rounds.
+- By hand on Windows:
+  1. Start Helium: the programs' icons are sharp and have no arrow.
+  2. Open a saved card: all six buttons are inside the window.
+  3. Settings › Appearance › Look: pick Glass, then Water. Press a card: it ripples and stops. Task Manager shows no graphics
+     use a few seconds later.
+  4. Background › Tide: it moves. Click another program: it stops.
+  5. Drag a card and pull its corner. Restart: it is where you left it.
+  6. In Calendar, rest the pointer at the bottom edge: the Dock comes up. Press F3, then Q.
+  7. Point at a PDF in the Library and press Space.
+  8. Widgets › Tools › Task Manager opens Windows' own.
+- Run on 23 Dec 2026, on Linux: 248 JS tests, 184 Rust tests (2 ignored) and 3 helper tests passed; in the app 186 of 187 (the
+  one that fails is "built-in screen capture", as before). The whole suite passed its old limit of 40 minutes (now 70), so
+  the last check was run on its own with the 3.3.2 ones. The looks and the panels were also opened in Chrome 158, the engine
+  WebView2 is built on, and looked at. The icon code was run under Wine on two programs (sharp, 128 pixels); Wine cannot read a
+  shortcut's icon either way, so shortcuts are untested. The Windows code was linted from Linux and is clean.
+  **Not run on Windows or macOS.**

@@ -206,3 +206,10 @@ The message says why: the core file is not Live2D Cubism Core for Web, the model
 - **"Internet is already open in another part":** it can be in one part at a time. Library › Browser can be open beside it.
 - **A part shows no side panel:** it is narrower than 900 pixels. Press ☰ in the part's bar.
 - **It feels heavy with four parts:** each part is a whole page. Close one with ✕.
+
+## Glass and Water (3.3.2)
+
+- **The Look setting changes nothing:** high contrast is on, or the computer asks for less transparency (Windows: Settings › Personalisation › Colours › Transparency effects). Helium keeps the current look then, and the setting says so.
+- **Water looks the same as Glass:** the graphics driver does not offer WebGL to Helium, or it was reset. Update the driver and start Helium again.
+- **Text is hard to read over a picture:** set How clear to Frosted, or raise Soften in Desktop › Background.
+- **A program's icon is still blurry:** the program has no large icon of its own. Right-click it › Change icon… to choose one.

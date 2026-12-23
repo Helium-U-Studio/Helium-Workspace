@@ -68,7 +68,7 @@
     }
     const right = el('div', 'hd-hero-right');
     const app = el('button', 'hd-find');
-    app.append(el('span', null, '⌕'), el('span', null, 'Search everything in the app'), el('kbd', null, 'Ctrl K'));
+    app.append(magnifier(), el('span', null, 'Search everything in the app'), el('kbd', null, 'Ctrl K'));
     app.onclick = () => openPalette(true);
     const acts = el('div', 'hd-acts');
     const act = (label, fn, tip, icon) => { const b = el('button', 'hd-act'); b.type = 'button'; if (icon) b.append(appIcon(icon, 'hd-act-ic')); b.append(el('span', null, label)); b.title = tip || label; b.onclick = fn; acts.append(b); };
@@ -254,17 +254,21 @@
   }
   function deskDash() {
     const look = deskLook();
-    const dash = el('div', `hd hd-style-${look.style} hd-${look.density}`);
+    const dash = el('div', `hd hd-style-${lookNow() === 'current' ? look.style : 'frost'} hd-${look.density}`);
     const hidden = hdHidden();
     const makers = { today: hdToday, tasks: hdTasks, focus: hdFocus, boards: hdBoards, reading: hdReading, flash: hdFlash, notes: hdNotes, life: hdLife, habits: hdHabits, news: hdNews, status: hdStatus };
     const grid = el('div', 'hd-grid');
-    for (const id of look.order) {
-      if (hidden.has(id) || !makers[id]) continue;
+    // placed by hand: the cards are in the page in the order they are read (78-free-cards.js)
+    const shown = look.order.filter((id) => !hidden.has(id) && makers[id]);
+    const places = look.free ? freePlaces(shown) : null;
+    for (const id of places ? CardGrid.order(places) : shown) {
       let c;
       try { c = makers[id](); } catch (e) { console.error(e); c = hdCard(id, HD_CARDS.find((x) => x[0] === id)[1], '!', null, hdEmpty('This card could not be shown.')); }
-      if (look.size[id]) c.dataset.size = look.size[id];
+      if (look.size[id] && !places) c.dataset.size = look.size[id];
+      freeWire(c);
       grid.append(c);
     }
+    if (places) freePut(grid, places);
     dash.append(hdHero(), grid, projectsStrip(), el('h2', 'hd-apps-h', 'Your programs'));
     return dash;
   }

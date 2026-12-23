@@ -91,7 +91,7 @@
     if (post) {
       const p = LIFE().posts.find((x) => x.id === post.dataset.post);
       if (!p) return null;
-      return [{ label: 'Open', fn: () => { lifeUI.post = p.id; renderLibrary(); } }, { label: p.pinned ? 'Unpin' : 'Pin', fn: () => { p.pinned = !p.pinned; save(); renderLibrary(); } }, null,
+      return [{ label: 'Open', fn: () => { lifeUI.post = p.id; renderLibrary(); } }, { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'life', id: p.id }) }, { label: p.pinned ? 'Unpin' : 'Pin', fn: () => { p.pinned = !p.pinned; save(); renderLibrary(); } }, null,
         ...vTopics().filter((tp) => tp.id !== p.topic).map((tp) => ({ label: `Move to: ${tp.name}`, fn: () => { p.topic = tp.id; save(); renderLibrary(); } })), null,
         pvSensitiveRow([p], renderLibrary), pvHideRow(p.id, renderLibrary, 'this note'),
         { label: 'Delete', key: 'Del', danger: true, fn: () => deleteLifePost(p.id) }];
@@ -137,7 +137,7 @@
       const ids = libSel.size > 1 ? [...libSel] : [node.dataset.lib];
       const it = libItem(node.dataset.lib);
       const one = ids.length === 1;
-      return [one && { label: 'Open', fn: () => openLibrary(it.id) },
+      return [one && { label: 'Open', fn: () => openLibrary(it.id) }, one && { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'lib', id: it.id }) },
         one && { label: 'Open in its usual program', fn: () => api && api.libraryOpen(it.file).catch((e) => toast('Could not open it: ' + e)) },
         pvSensitiveRow(ids.map(libItem), renderLibrary), one && pvHideRow(it.id, () => { if (PV.on && libUI.open === it.id) libUI.open = null; renderLibrary(); }, 'this item'),
         one && !pvItemHidden(it) && { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: it.title, maxLength: 160, onSave: (n) => { it.title = n; save(); renderLibrary(); } }) },

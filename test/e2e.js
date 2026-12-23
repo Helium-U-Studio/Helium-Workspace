@@ -3246,6 +3246,313 @@
       `cards [${cards}], nothing gone ${nothingGone}; frosted ${frost}, older looks ${moved}; cleaned ${cleaned}; Dock sections ${sections}, opens ${goes}; own icon ${own}; kept in the Dock ${inDock}`);
   });
 
+  // ---- 3.3.2: looks, living wallpapers, cards placed by hand, the Dock, Control Centre, Mission Control, Quick Look ----
+  const at332 = {
+    until: async (ok, ms = 5000) => { for (let t = 0; t < ms; t += 80) { if (await ok()) return true; await wait(80); } return false; },
+    ptr: (type, n, x, y, more = {}) => n.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, pointerType: 'mouse', ...more })),
+    // a real drag's events, from the middle of a node (or a point) along the points given
+    drag: async (n, points, from) => {
+      const r = n.getBoundingClientRect(), a = from || [r.left + r.width / 2, r.top + r.height / 2];
+      at332.ptr('pointerdown', n, a[0], a[1]);
+      for (const [x, y] of points) { at332.ptr('pointermove', n, x, y); await wait(60); }
+      const [x, y] = points[points.length - 1];
+      at332.ptr('pointerup', n, x, y); n.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y })); await wait(350);
+    },
+    look: async (id) => { q('#mode [data-mode=settings]').click(); await wait(200); q(`.look-opt[data-look=${id}]`).click(); await wait(200); },
+    choose: async (label, value) => { q('#mode [data-mode=settings]').click(); await wait(200); const s = [...document.querySelectorAll('.set-row')].find((r) => r.querySelector('.set-label').firstChild.textContent === label).querySelector('select'); s.value = JSON.stringify(value); s.dispatchEvent(new Event('change')); await wait(200); },
+    key: (k, more = {}) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more })),
+    menu: (label) => [...document.querySelectorAll('#ctx-menu .ctx-item')].find((b) => b.firstChild.textContent === label),
+  };
+  await safe('Looks (3.3.2): Glass and Water from Settings; Water bends the background at a card’s edge and ripples where it is pressed, then stands still; pages stay solid; high contrast and Current put everything back', async () => {
+    const D = window.heliumDiagnostics, W = () => D.wall();
+    await at332.look('glass');
+    const kept = await at332.until(async () => (await inv('load_data')).settings.prefs.look === 'glass');
+    const glassOn = document.body.classList.contains('look-glass') && W().on && !W().gl;
+    const solid = !/rgba\(.*, 0\)|transparent/.test(getComputedStyle(q('#view')).backgroundColor); // Settings is read: solid
+    q('#mode [data-mode=desktop]').click(); await wait(400);
+    const blur = getComputedStyle(q('.hd-card')), glass = /blur/.test(blur.backdropFilter || blur.webkitBackdropFilter || '') && getComputedStyle(q('#view')).backgroundColor === 'rgba(0, 0, 0, 0)';
+    say('SHOT-332-1'); await wait(500);
+    await at332.look('water');
+    q('#mode [data-mode=desktop]').click(); await wait(700);
+    const drawn = await at332.until(() => W().gl && W().panes >= 8 && !W().waiting);
+    say('SHOT-332-2'); await wait(500);
+    const c = q('.hd-card').getBoundingClientRect(), y = Math.round(c.top + c.height / 2);
+    const px = (x, yy = y) => D.wallPixel(Math.round(x), Math.round(yy)) || [0, 0, 0];
+    const far = (a, b) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0);
+    const rim = far(px(c.left + 1), px(c.left + 60)) > 12; // the lit edge
+    await at332.until(() => !W().waiting && !W().ripples, 4000);
+    const n0 = W().draws; await wait(700);
+    const still = W().draws === n0; // nothing is drawn while nothing is touched
+    const calmPx = [20, 40, 60, 80].map((d) => px(c.left + 200 + d, y));
+    const body = q('.hd-card');
+    at332.ptr('pointerdown', body, c.left + 200, y); await wait(120);
+    const ripple = W().ripples >= 1 && W().draws > n0;
+    // the wave passes four points; watched for as long as it lasts, since a busy computer draws few frames
+    const moved = await at332.until(() => [20, 40, 60, 80].some((d, i) => far(px(c.left + 200 + d, y), calmPx[i]) > 3), 1500);
+    at332.ptr('pointerup', body, c.left + 200, y);
+    const settles = await at332.until(() => !W().ripples && !W().waiting, 6000);
+    // the rest of the app
+    q('#mode [data-mode=calendar]').click(); await wait(400);
+    const calSolid = !/, 0\)$|transparent/.test(getComputedStyle(q('#view')).backgroundColor) && W().gl && W().panes === 2;
+    // less motion: no ripples at all
+    await at332.choose('Motion', 'reduce'); q('#mode [data-mode=desktop]').click(); await wait(300);
+    at332.ptr('pointerdown', q('.hd-card'), c.left + 200, y); await wait(150);
+    const calm = W().ripples === 0;
+    at332.ptr('pointerup', q('.hd-card'), c.left + 200, y);
+    await at332.choose('Motion', 'system');
+    await at332.choose('Contrast', 'high');
+    const hc = !document.body.classList.contains('look-g') && !W().on && !q('#wall');
+    await at332.choose('Contrast', 'normal');
+    await at332.look('current');
+    q('#mode [data-mode=desktop]').click(); await wait(300);
+    const back = !W().on && !W().gl && !q('#wall') && !document.body.className.includes('look-');
+    await check('Looks (3.3.2): Glass and Water from Settings; Water bends the background at a card’s edge and ripples where it is pressed, then stands still; pages stay solid; high contrast and Current put everything back',
+      kept && glassOn && solid && glass && drawn && rim && still && ripple && moved && settles && calSolid && calm && hc && back,
+      `kept ${kept}; Glass on ${glassOn}, cards blurred ${glass}, Settings solid ${solid}; Water drawn ${drawn} ${JSON.stringify(W())}; rim ${rim}; still ${still}; ripple ${ripple}, changes the picture ${moved}, ends ${settles}; Calendar solid ${calSolid}; less motion ${calm}; high contrast ${hc}; back ${back}`);
+  });
+
+  await safe('Living wallpapers (3.3.2): picked from Background, they move on the Desktop only while Helium is in front, stand still with less motion, and go without a trace', async () => {
+    const D = window.heliumDiagnostics, W = () => D.wall();
+    D.wallFocus(true);
+    q('#mode [data-mode=desktop]').click(); await wait(300);
+    [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
+    const seen = [];
+    for (const name of ['Aurora', 'Tide', 'Drift', 'Night sky']) {
+      [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === name).click(); await wait(500);
+      seen.push([D.deskBg().setting.live, W().gl && W().on, JSON.stringify(D.wallPixel(Math.round(innerWidth * 0.6), 120))]);
+    }
+    const four = seen.map((s) => s[0]).join() === 'aurora,tide,drift,stars' && seen.every((s) => s[1]) && new Set(seen.map((s) => s[2])).size >= 3;
+    const day = /Follow the time of day/.test(q('.dbg').textContent);
+    [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await wait(200);
+    const t0 = W().time; await wait(900); const t1 = W().time;
+    const moves = t1 > t0 && W().moving;
+    q('#mode [data-mode=calendar]').click(); await wait(300);
+    const gone = !W().on && !W().moving; // the current look shows it on the Desktop alone
+    q('#mode [data-mode=desktop]').click(); await wait(400);
+    D.wallFocus(false); await wait(300); const t2 = W().time; await wait(500);
+    const waits = W().time === t2 && !W().moving;
+    D.wallFocus(true); await wait(300);
+    const again = W().moving;
+    await at332.choose('Motion', 'reduce'); q('#mode [data-mode=desktop]').click(); await wait(500);
+    const t3 = W().time; await wait(400); const calm = W().on && W().time === t3 && !W().moving;
+    await at332.choose('Motion', 'system');
+    const cleaned = JSON.stringify(D.cleanDeskBg({ kind: 'live', live: '<b>', day: 'x', dim: 999 }));
+    const safeBg = /"live":"aurora"/.test(cleaned) && /"dim":80/.test(cleaned);
+    // on and off many times: contexts are given back, memory settles
+    const mem = [];
+    for (let r = 0; r < 3; r++) { for (let i = 0; i < 12; i++) { q('#mode [data-mode=desktop]').click(); await wait(70); q('#mode [data-mode=calendar]').click(); await wait(30); } await wait(1500); mem.push(await inv('test_mem')); }
+    q('#mode [data-mode=desktop]').click(); await wait(300);
+    const works = W().gl;
+    [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
+    [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === 'Default').click(); await wait(200);
+    [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await wait(200);
+    const off = !W().on && !q('#wall');
+    await check('Living wallpapers (3.3.2): picked from Background, they move on the Desktop only while Helium is in front, stand still with less motion, and go without a trace',
+      four && day && moves && gone && waits && again && calm && safeBg && works && mem[2] - mem[1] < 60 && off,
+      `four different ${four} ${seen.map((s) => s[2]).join(' ')}; day ${day}; moves ${moves}; not in Calendar ${gone}; waits behind another app ${waits}, goes on ${again}; less motion ${calm}; cleaned ${safeBg}; 36 times: works ${works}, memory ${mem.join(' → ')} MB; off ${off}`);
+  });
+
+  await safe('Cards placed by hand (3.3.2): the first drag moves nothing else; put anywhere, pulled larger, by keyboard and menu; kept, undone, and laid out by themselves again', async () => {
+    const D = window.heliumDiagnostics, F = () => D.freeCards();
+    q('#mode [data-mode=desktop]').click(); await wait(300);
+    const wide = q('.hd-grid').clientWidth, rects = () => Object.fromEntries([...document.querySelectorAll('.hd-grid > .hd-card')].map((c) => { const r = c.getBoundingClientRect(); return [c.dataset.card, [Math.round(r.left), Math.round(r.top + q('.dt-wrap').scrollTop), Math.round(r.width), Math.round(r.height)]]; }));
+    const card = (id) => q(`.hd-card[data-card=${id}]`), head = (id) => card(id).querySelector('.hd-head h3');
+    const was = F().free;
+    // to the left end of its row
+    const f = card('focus').getBoundingClientRect(), g = q('.hd-grid').getBoundingClientRect();
+    await at332.drag(head('focus'), [[f.left - 60, f.top + 30], [g.left + 80, f.top + 24], [g.left + 70, f.top + 24]]);
+    const p1 = F().place;
+    const put = !was && F().free && p1.focus && p1.focus.x === 0;
+    const none = (m) => { const a = Object.values(m); return a.every((x, i) => a.every((y, j) => i === j || !window.CardGrid.hit(x, y))); };
+    const apart = none(p1) && Object.keys(p1).length === document.querySelectorAll('.hd-card').length;
+    // its corner just under the top edge, where the page scrolls: it must still grow, not run away
+    q('.dt-wrap').scrollTop += card('focus').getBoundingClientRect().bottom - q('.dt-wrap').getBoundingClientRect().top - 60; await wait(150);
+    const w0 = p1.focus.w, h0 = p1.focus.h, grip = card('focus').querySelector('.hd-grip'), gr = grip.getBoundingClientRect();
+    await at332.drag(grip, [[gr.left + 120, gr.top + 60], [gr.left + 260, gr.top + 140]]);
+    const larger = F().place.focus.w > w0 && F().place.focus.h > h0 && none(F().place);
+    const saved = await at332.until(async () => { const l = (await inv('load_data')).desktop.look; return l.free === true && l.place.focus.w === F().place.focus.w; });
+    // keyboard, from the handle
+    const dots = () => card('focus').querySelector('.hd-dots');
+    const k0 = { ...F().place.focus };
+    dots().focus(); dots().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })); await wait(300);
+    dots().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true, bubbles: true, cancelable: true })); await wait(300);
+    const keys = F().place.focus.x === k0.x + 1 && F().place.focus.h === k0.h - 1;
+    await wait(600); at332.key('z', { ctrlKey: true }); await wait(500);
+    const undone = JSON.stringify(F().place.focus) !== JSON.stringify({ ...k0, x: k0.x + 1, h: k0.h - 1 });
+    // Escape in the middle of a drag puts it back
+    const before = JSON.stringify(F().place), hr = head('today').getBoundingClientRect();
+    at332.ptr('pointerdown', head('today'), hr.left + 5, hr.top + 5); at332.ptr('pointermove', head('today'), hr.left + 300, hr.top + 200); await wait(120);
+    const lifted = !!q('.hd-card.lifted') && !!q('.hd-slot');
+    at332.key('Escape'); await wait(300);
+    const cancelled = JSON.stringify(F().place) === before && !q('.hd-slot') && !document.body.classList.contains('hd-dragging');
+    // hidden and shown again: its place is still there
+    const place = JSON.stringify(F().place.tasks);
+    card('tasks').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 400 })); await wait(120);
+    at332.menu('Hide this card').click(); await wait(300);
+    const hid = !card('tasks');
+    [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Customise').click(); await wait(200);
+    q('.dcu input[data-dcu="show-tasks"]').click(); await wait(300);
+    const shown = !!card('tasks') && JSON.stringify(F().place.tasks) === place;
+    q('.dcu [data-dcu=auto]').click(); await wait(300);
+    const auto = !F().free && !q('.hd-grid.free');
+    q('.dcu .icon-btn').click(); await wait(200);
+    const cleaned = D.cleanDesktop({ look: { free: true, place: { today: { x: 99, y: -4, w: 0, h: 1e9 }, evil: { x: 1 }, tasks: 'no' } } }).look;
+    const safePlace = JSON.stringify(cleaned.place) === '{"today":{"x":10,"y":0,"w":2,"h":16}}';
+    await check('Cards placed by hand (3.3.2): the first drag moves nothing else; put anywhere, pulled larger, by keyboard and menu; kept, undone, and laid out by themselves again',
+      put && apart && larger && saved && keys && undone && lifted && cancelled && hid && shown && auto && safePlace,
+      `Desktop ${wide} px wide; put ${put} ${JSON.stringify(p1.focus)}; none overlap ${apart}; larger ${larger}; saved ${saved}; keys ${keys}; undone ${undone}; lifted ${lifted}, Escape ${cancelled}; hidden ${hid}, back in its place ${shown}; by themselves ${auto}; cleaned ${safePlace}; ${Object.keys(rects()).length} cards`);
+  });
+
+  await safe('The Dock (3.3.2): badges, order by dragging, taken off and put back, recent items on right-click, a folder that fans out, and at the bottom edge of other sections', async () => {
+    const D = window.heliumDiagnostics, K = () => D.dock();
+    const day = new Date(); const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    q('#mode [data-mode=calendar]').click(); await wait(200);
+    // a task due today, made the way a person does
+    q('#btn-new-task').click(); await wait(200);
+    q('#f-title').value = 'Badge me'; if (q('#f-nodate').checked) q('#f-nodate').click(); q('#f-sdate').value = iso(day); q('#form').requestSubmit(); await wait(400);
+    q('#mode [data-mode=desktop]').click(); await wait(400);
+    const it = (s) => q(`.dock ${s}`), badge = it('[data-goto=calendar] .dock-badge');
+    const counted = !!badge && Number(badge.textContent.replace('+', '')) >= 1 && /due/.test(it('[data-goto=calendar]').getAttribute('aria-label'));
+    // Notes dragged in front of Calendar
+    const a = it('[data-goto=notes]').getBoundingClientRect(), c = it('[data-goto=calendar]').getBoundingClientRect();
+    const y = a.top + a.height / 2;
+    await at332.drag(it('[data-goto=notes]'), [[a.left, y], [(a.left + c.left) / 2, y], [c.left + 8, y], [c.left + 2, y]]);
+    const sorted = K().secs[0] === 'notes' && document.body.dataset.mode === 'desktop';
+    // right-click: what was there lately
+    it('[data-goto=calendar]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 600, clientY: 600 })); await wait(150);
+    const recent = !!at332.menu('+ New event') && !!at332.menu('Open beside this section');
+    at332.menu('Take off the Dock').click(); await wait(300);
+    const off = !it('[data-goto=calendar]');
+    [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Customise').click(); await wait(200);
+    q('.dcu [data-dcu=dock-all]').click(); await wait(200); q('.dcu .icon-btn').click(); await wait(200);
+    const all = K().secs.join() === 'calendar,boards,notes,library,lab,watch,settings';
+    // a folder in the Dock
+    [...document.querySelectorAll('.dt-bar .btn')].find((b) => b.textContent === 'New folder').click(); await wait(150);
+    q('#name-input').value = 'Fan'; q('#name-form').requestSubmit(); await wait(400);
+    const tile = [...document.querySelectorAll('.dt-tile')].find((t) => t.querySelector('.dt-name').textContent === 'Fan'), id = tile.dataset.id;
+    tile.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })); await wait(150);
+    at332.menu('Keep in the Dock').click(); await wait(300);
+    it(`[data-dock="${id}"]`).click(); await wait(400);
+    const fans = !!q('.fan') && K().fan === 1 && /Empty/.test(q('.fan').textContent) && document.activeElement.closest('.fan');
+    at332.key('Escape'); await wait(200);
+    const shut = !q('.fan') && document.activeElement === it(`[data-dock="${id}"]`);
+    // pulled up and let go: off the Dock, still on the Desktop
+    const b = it(`[data-dock="${id}"]`).getBoundingClientRect();
+    await at332.drag(it(`[data-dock="${id}"]`), [[b.left + 20, b.top - 60], [b.left + 20, b.top - 160]]);
+    const pulled = !it(`[data-dock="${id}"]`) && !!document.querySelector(`.dt-tile[data-id="${id}"]`);
+    // in another section: rest at the bottom edge, and it leaves again
+    q('#mode [data-mode=calendar]').click(); await wait(300);
+    const nothing = !q('.dock');
+    const edge = (x, yy) => document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: yy, buttons: 0, pointerType: 'mouse' }));
+    edge(innerWidth / 2, innerHeight - 1); await wait(500);
+    const up = K().edge && it('[data-goto=calendar]').classList.contains('open');
+    edge(innerWidth / 2, 200); await wait(900);
+    const down = !K().edge && !q('.dock');
+    edge(innerWidth / 2, innerHeight - 1); await wait(500);
+    it('[data-goto=boards]').click(); await wait(500);
+    const goes = document.body.dataset.mode === 'boards' && !q('.dock');
+    await check('The Dock (3.3.2): badges, order by dragging, taken off and put back, recent items on right-click, a folder that fans out, and at the bottom edge of other sections',
+      counted && sorted && recent && off && all && fans && shut && pulled && nothing && up && down && goes,
+      `badge ${counted}; sorted ${sorted}; recent ${recent}; off ${off}, all back ${all}; fans ${!!fans}, shuts ${shut}; pulled off ${pulled}; not there at first ${nothing}, up ${up}, down ${down}, goes ${goes}`);
+  });
+
+  await safe('Control Centre, Mission Control and Quick Look (3.3.2): each opens, does its work and closes clean; nothing drawn before Private is shown after', async () => {
+    const D = window.heliumDiagnostics;
+    q('#mode [data-mode=desktop]').click(); await wait(300);
+    // Control Centre
+    const none = !D.controlCentre().open;
+    at332.key('q'); await wait(200);
+    const cc = (id) => q(`#cc-pop [data-cc="${id}"]`);
+    const open = D.controlCentre().open && ['private', 'notify', 'full', 'wall', 'focus', 'music', 'volume', 'theme-dark', 'look-water', 'mission', 'split', 'shot', 'quick', 'calc', 'clock', 'task', 'lock'].every((id) => cc(id)) && document.activeElement.closest('#cc-pop');
+    say('SHOT-332-3'); await wait(500);
+    cc('theme-light').click(); await wait(250);
+    const light = document.body.classList.contains('light') && cc('theme-light').classList.contains('on');
+    cc('theme-dark').click(); await wait(200);
+    cc('focus').click(); await wait(300);
+    const focusing = !!cc('focus-stop'); cc('focus-stop').click(); await wait(200);
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await wait(150);
+    const shut = JSON.stringify(D.controlCentre()) === '{"open":false,"timer":false,"music":false}';
+    // Mission Control
+    q('#mode [data-mode=calendar]').click(); await wait(300); q('#mode [data-mode=notes]').click(); await wait(300);
+    at332.key('F3'); await wait(900);
+    const tiles = [...document.querySelectorAll('.mc-tile')].map((t) => t.dataset.mission), frames = [...document.querySelectorAll('.mc iframe')];
+    const here = q('.mc-tile.here').dataset.mission === 'notes' && document.activeElement.dataset.mission === 'notes';
+    const copies = frames.length >= 3 && frames.every((f) => f.getAttribute('sandbox') === 'allow-same-origin') && !!frames[1].contentDocument.querySelector('#view').children.length && frames.every((f) => !f.contentDocument.querySelector('script, iframe'));
+    say('SHOT-332-4'); await wait(500);
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true, cancelable: true }));
+    const went = await at332.until(() => document.body.dataset.mode === 'boards' && !q('.mc'));
+    await D.privacySetQuick(true); await wait(300);
+    const forgot = D.mission().copies.length === 0;
+    await D.privacySetQuick(false); await wait(300);
+    // Quick Look: a document of the Library, by keyboard focus and by pointer
+    const file = new File(['# Droplets\n\nWater **bends** light.\n'], 'droplets.md', { type: 'text/markdown' });
+    const lid = await D.libAdd(file);
+    q('#mode [data-mode=library]').click(); await wait(300); q('[data-lib-tab=shelves]').click(); await wait(300);
+    const row = q(`.lib-item[data-lib="${lid}"]`); row.scrollIntoView({ block: 'center' }); await wait(100);
+    const r = row.getBoundingClientRect(); document.activeElement.blur();
+    document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + 30, clientY: r.top + 20 }));
+    const space = () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); document.body.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true, cancelable: true })); };
+    space();
+    const looks = await at332.until(() => D.quickLook().open && D.quickLook().at.id === lid && !!q('.ql-page b') && /bends/.test(q('.ql-page b').textContent));
+    const unread = !(await inv('load_data')).library.items.find((x) => x.id === lid)?.pos;
+    say('SHOT-332-5'); await wait(400);
+    let steps = true;
+    if (D.quickLook().of > 1) { q('.ql').firstChild.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })); await wait(300); steps = D.quickLook().at.id !== lid; }
+    q('.ql').firstChild.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); await wait(200);
+    const shutQl = !q('.ql') && !D.quickLook().open;
+    // Space keeps its own meaning in a text box
+    const find = q('.lib-search'); find.focus(); const ev = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }); find.dispatchEvent(ev); await wait(100);
+    const typing = !ev.defaultPrevented && !q('.ql'); find.blur();
+    // open and close many times
+    const heard = window.__TAURI_INTERNALS__.callbacks.size, nodes = document.getElementsByTagName('*').length, mem = [];
+    for (let k = 0; k < 3; k++) { for (let i = 0; i < 15; i++) { at332.key('F3'); await wait(40); q('.mc')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); at332.key('q'); await wait(20); at332.key('q'); space(); await wait(40); q('.ql')?.firstChild.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await wait(10); } await wait(1500); mem.push(await inv('test_mem')); }
+    const clean = !q('.mc, .ql') && window.__TAURI_INTERNALS__.callbacks.size - heard <= 2 && Math.abs(document.getElementsByTagName('*').length - nodes) < 40 && mem[2] - mem[1] < 50;
+    await check('Control Centre, Mission Control and Quick Look (3.3.2): each opens, does its work and closes clean; nothing drawn before Private is shown after',
+      none && open && light && focusing && shut && tiles.slice(0, 8).join() === 'desktop,calendar,boards,notes,library,lab,watch,settings' && here && copies && went && forgot && looks && unread && steps && shutQl && typing && clean,
+      `Control Centre open ${!!open}, theme ${light}, focus ${focusing}, shut ${shut}; tiles [${tiles}], here ${here}, copies ${copies} (${frames.length}), went ${went}, dropped with Private ${forgot}; Quick Look ${looks}, place not kept ${unread}, next ${steps}, shut ${shutQl}, typing ${typing}; 45 times: clean ${clean}, memory ${mem.join(' → ')} MB`);
+  });
+
+  await safe('Small things (3.3.2): the task window’s buttons stay inside it; both searches have one magnifying glass; Task Manager in Widgets; programs’ pictures are read again once; scroll bars and the bounce', async () => {
+    const D = window.heliumDiagnostics;
+    q('#mode [data-mode=desktop]').click(); await wait(300);
+    const svg = (s) => q(s).innerHTML;
+    const glass = svg('.hd-web .web-ic') === svg('.hd-find .web-ic') && !/⌕/.test(q('.hd-find').textContent);
+    // the widest row of buttons there is: a saved card
+    q('#mode [data-mode=boards]').click(); await wait(300);
+    const tab = [...document.querySelectorAll('#pr-tabs button, .pr-tabs button')].find((b) => /Boards/.test(b.textContent)); if (tab) tab.click(); await wait(200);
+    q('#btn-new-card').click(); await wait(200); q('#f-title').value = 'Wide card'; q('#form').requestSubmit(); await wait(400);
+    [...document.querySelectorAll('.card')].find((c) => /Wide card/.test(c.textContent)).click(); await wait(500);
+    const form = q('#form'), bad = [];
+    for (const w of ['', '540px', '420px', '330px']) {
+      form.style.width = w; await wait(60);
+      const m = form.getBoundingClientRect();
+      for (const b of form.querySelectorAll('.modal-foot .btn')) { if (!b.offsetParent) continue; const r = b.getBoundingClientRect(); if (r.right > m.right - 8 || r.left < m.left + 8 || r.height > 44) bad.push(`${w || 'usual'}: ${b.textContent}`); }
+    }
+    form.style.width = '';
+    const six = [...form.querySelectorAll('.modal-foot .btn')].filter((b) => b.offsetParent).length >= 6;
+    q('#f-cancel').click(); await wait(200);
+    q('#btn-widgets').click(); await wait(400);
+    const tm = q('#wg-taskmgr');
+    const named = !!tm && /System monitor|Task Manager|Activity Monitor/.test(tm.textContent);
+    q('#widgets-close').click(); await wait(300);
+    const refused = await inv('launcher_icons', { paths: ['/etc/passwd', '/bin/sh'] }).then((x) => JSON.stringify(x) === '{}');
+    const once = (await inv('load_data')).desktop.iconsV === 2;
+    // the bounce at the top of Settings, and a bar that fades
+    q('#mode [data-mode=settings]').click(); await wait(300);
+    const box = q('.settings'); box.scrollTop = 0;
+    const wheel = (dy) => box.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true, cancelable: true }));
+    wheel(-120); wheel(-120);
+    const pulled = D.feel().bouncing && /translateY\((\d+)/.test(box.style.transform) && D.feel().at > 5 && D.feel().at < 47;
+    await wait(700);
+    const back = !D.feel().bouncing && box.style.transform === '';
+    box.scrollTop = 200; await wait(120);
+    const bar = box.classList.contains('sb-on'); await wait(1200);
+    const fades = !box.classList.contains('sb-on');
+    await check('Small things (3.3.2): the task window’s buttons stay inside it; both searches have one magnifying glass; Task Manager in Widgets; programs’ pictures are read again once; scroll bars and the bounce',
+      glass && six && !bad.length && named && refused && once && pulled && back && bar && fades,
+      `one magnifying glass ${glass}; six buttons ${six}, outside [${bad}]; ${tm ? tm.textContent : 'no Task Manager'}; icons only of known programs ${refused}, read once ${once}; bounce ${pulled}, back ${back}; bar ${bar}, fades ${fades}`);
+  });
+
   await safe('View in Library (3.3.1): the page opens in Library › Browser, in this window; address bar, back and forward; pop-ups are held back or opened in tabs; a PDF goes into the Library', async () => {
     const D = window.heliumDiagnostics, T = () => D.tabs(), W = () => D.watch();
     const until = async (ok, ms = 8000) => { for (let t = 0; t < ms; t += 150) { if (await ok()) return true; await wait(150); } return false; };
@@ -4247,7 +4554,7 @@
     const scroller = getComputedStyle(q('.dt-wrap')).overflowY === 'auto';
     // the background picker
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
-    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 7 && document.activeElement && !!document.activeElement.closest('.dbg');
+    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 11 && document.activeElement && !!document.activeElement.closest('.dbg');
     [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === 'Lagoon').click(); await wait(150);
     const d1 = window.heliumDiagnostics.deskBg();
     const grad = d1.view === 'gradient' && d1.css.includes('#2f9fb8') && getComputedStyle(q('#view')).backgroundImage.includes('linear-gradient') && q('.dbg-sw[title=Lagoon]').getAttribute('aria-pressed') === 'true';

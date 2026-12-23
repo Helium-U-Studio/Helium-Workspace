@@ -10,10 +10,11 @@
   const DESK_PIN_MAX = 12;
   const DESK_PIN_KINDS = ['page', 'board', 'deck', 'life', 'lib'];
   const DESK_NAME_MAX = 40;
+  const DOCK_SECTIONS = ['calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings'];
   const DESK_LOOK_VERSION = 2; // 2: the frosted look and the Dock (3.3.1)
   const pick = (v, list, d) => (list.some(([k]) => k === v) ? v : d);
   function deskLookDefault() {
-    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'frost', density: 'cozy', clock: 'big', greet: true, name: '', acts: true, web: true, dock: true, dockSections: true, dockGrow: true, dockSet: false, v: DESK_LOOK_VERSION };
+    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'frost', density: 'cozy', clock: 'big', greet: true, name: '', acts: true, web: true, dock: true, dockSections: true, dockGrow: true, dockSet: false, dockAll: true, dockHide: false, dockBadges: true, dockSecs: [...DOCK_SECTIONS], dockOrder: [], free: false, place: {}, v: DESK_LOOK_VERSION };
   }
   function cleanDeskLook(l) {
     const o = l && typeof l === 'object' ? l : {};
@@ -29,7 +30,12 @@
     const style = (o.v || 0) < DESK_LOOK_VERSION && o.style === 'solid' ? 'frost' : pick(o.style, DESK_STYLES, 'frost');
     return { order, size, style, density: o.density === 'compact' ? 'compact' : 'cozy', clock: pick(o.clock, DESK_CLOCKS, 'big'),
       greet: o.greet !== false, name: typeof o.name === 'string' ? [...o.name].filter((c) => c >= ' ').join('').trim().slice(0, DESK_NAME_MAX) : '', acts: o.acts !== false, web: o.web !== false,
-      dock: o.dock !== false, dockSections: o.dockSections !== false, dockGrow: o.dockGrow !== false, dockSet: o.dockSet === true, v: DESK_LOOK_VERSION };
+      dock: o.dock !== false, dockSections: o.dockSections !== false, dockGrow: o.dockGrow !== false, dockSet: o.dockSet === true,
+      // 3.3.2: the Dock in every section, hiding, badges, its order; and cards placed by hand (78-free-cards.js)
+      dockAll: o.dockAll !== false, dockHide: o.dockHide === true, dockBadges: o.dockBadges !== false,
+      dockSecs: Array.isArray(o.dockSecs) ? [...new Set(o.dockSecs.filter((x) => DOCK_SECTIONS.includes(x)))] : [...DOCK_SECTIONS],
+      dockOrder: [...new Set((Array.isArray(o.dockOrder) ? o.dockOrder : []).filter((x) => typeof x === 'string' && x.length <= 64))].slice(0, 60),
+      free: o.free === true, place: CardGrid.clean(o.place, [...known]), v: DESK_LOOK_VERSION };
   }
   function cleanDeskPins(p) {
     const out = [], seen = new Set();
@@ -154,7 +160,7 @@
     const p = DESK_PRESETS[id];
     if (!p) return;
     state.desktop.cards = { ...(state.desktop.cards || {}), hidden: [...p.hidden] };
-    setDeskLook(p.look);
+    setDeskLook({ ...p.look, free: false, place: {} }); // a preset is a layout of its own
   }
   // "Surprise me": a random style, density, clock and gradient (the user's own picture is kept)
   function deskSurprise(rand = Math.random) {
@@ -166,7 +172,7 @@
     }
     const order = [...deskLook().order];
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-    setDeskLook({ style: one(['glass', 'glass', 'solid', 'outline']), density: one(['cozy', 'compact']), clock: one(['big', 'big', 'small']), order });
+    setDeskLook({ style: one(['glass', 'glass', 'solid', 'outline']), density: one(['cozy', 'compact']), clock: one(['big', 'big', 'small']), order, free: false, place: {} });
   }
   function openDeskCustomise() {
     if (deskCustomBox) { deskCustomBox.querySelector('button').focus(); return; }
@@ -203,7 +209,8 @@
       pre.append(sur);
       body.append(el('h3', 'dcu-h', 'Start from'), pre);
       // cards
-      body.append(el('h3', 'dcu-h', 'Cards'));
+      body.append(el('h3', 'dcu-h', 'Cards'), el('p', 'set-hint', look.free ? 'The cards lie where you put them. Order and size here are for laying them out by themselves.' : 'On the Desktop, drag a card by its top line to put it anywhere, or pull its corner to resize it.'));
+      if (look.free) { const auto = el('button', 'btn ghost dcu-auto', 'Lay the cards out by themselves'); auto.type = 'button'; auto.dataset.dcu = 'auto'; auto.onclick = () => { freeOff(); paint(); }; body.append(auto); }
       const cards = el('div', 'dcu-cards');
       look.order.forEach((id, i) => {
         const label = (HD_CARDS.find((c) => c[0] === id) || [id, id])[1];
@@ -225,7 +232,8 @@
       // the look
       body.append(el('h3', 'dcu-h', 'Look'));
       body.append(
-        line('Card style', select('Card style', DESK_STYLES, look.style, (v) => { setDeskLook({ style: v }); paint(); }), 'Glass suits a background picture'),
+        lookNow() === 'current' ? line('Card style', select('Card style', DESK_STYLES, look.style, (v) => { setDeskLook({ style: v }); paint(); }), 'Glass suits a background picture')
+          : line('Card style', el('span', 'set-hint', lookNow() === 'water' ? 'Water' : 'Glass'), 'Settings › Appearance › Look decides this'),
         line('Spacing', select('Spacing', [['cozy', 'Comfortable'], ['compact', 'Compact']], look.density, (v) => { setDeskLook({ density: v }); paint(); })),
         line('Clock', select('Clock', DESK_CLOCKS, look.clock, (v) => { setDeskLook({ clock: v }); paint(); })),
       );
@@ -239,6 +247,10 @@
       body.append(el('h3', 'dcu-h', 'Dock'),
         line('Show the Dock', switchCtl(look.dock, (v) => { setDeskLook({ dock: v }); paint(); }), 'The bar of icons at the bottom. Right-click an icon to keep it there, or drag it in'),
         ...(look.dock ? [line('Sections in the Dock', switchCtl(look.dockSections, (v) => setDeskLook({ dockSections: v })), 'Calendar, Projects, Notes and the rest'),
+          ...(look.dockSections && look.dockSecs.length < DOCK_SECTIONS.length ? [(() => { const all = el('button', 'btn ghost', 'Put them all back'); all.type = 'button'; all.dataset.dcu = 'dock-all'; all.onclick = () => { setDeskLook({ dockSecs: [...DOCK_SECTIONS] }); paint(); }; return line('Sections you took off', all); })()] : []),
+          line('In every section', switchCtl(look.dockAll, (v) => setDeskLook({ dockAll: v })), 'Rest the pointer at the bottom edge of the window. Not over a web page, or side by side'),
+          line('Hide it on the Desktop too', switchCtl(look.dockHide, (v) => setDeskLook({ dockHide: v })), 'It comes up from the bottom edge'),
+          line('Number badges', switchCtl(look.dockBadges, (v) => setDeskLook({ dockBadges: v })), 'Tasks due today or late, and flashcards to study'),
           line('Icons grow under the pointer', switchCtl(look.dockGrow, (v) => setDeskLook({ dockGrow: v })), 'Never while Settings asks for less motion')] : []));
       const foot = el('div', 'dcu-foot');
       const bg = el('button', 'btn', 'Background…'); bg.type = 'button'; bg.onclick = () => { close(); openDeskBg(); };

@@ -3,7 +3,7 @@
 # the stand-in services in server.py. Linux only. From the project folder:
 #
 #   cd src-tauri && cargo build --features e2e && cd ..
-#   sh test/e2e-harness/run.sh                         # the whole suite, ~20 minutes
+#   sh test/e2e-harness/run.sh                         # the whole suite, 45 to 60 minutes
 #   python3 test/e2e-harness/select.py "playlist" && sh test/e2e-harness/run.sh /tmp/e2e-sel.js
 #
 # The front end is built into the binary, so after changing anything under web/ run
@@ -69,7 +69,7 @@ rm -rf "$CAL_DATA_DIR" && mkdir -p "$CAL_DATA_DIR"
 
 cd "$ROOT"
 status=0
-timeout 2400 xvfb-run -a -s "-screen 0 1600x1000x24" "$BIN" >"$LOG" 2>&1 || status=$?
+timeout 4200 xvfb-run -a -s "-screen 0 1600x1000x24" "$BIN" >"$LOG" 2>&1 || status=$?
 grep -E '^(PASS|FAIL)  |passed, .* failed' "$LOG" || true
 grep -c '^PASS  ' "$LOG" | sed 's/^/checks passed: /'
 grep -c '^FAIL  ' "$LOG" | sed 's/^/checks failed: /'

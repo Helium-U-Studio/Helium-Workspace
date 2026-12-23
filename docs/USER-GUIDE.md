@@ -35,6 +35,11 @@
 | Wheel over the top bar, or over a project's sections | the next or previous section |
 | Right-click | menu for whatever is under the pointer |
 | Ctrl + \ | split view: open the layouts, or go back to the last split |
+| F3, or Ctrl + ↑ | Mission Control: every section at once |
+| Q | Control Centre |
+| Space (pointing at a file, paper, note or card) | Quick Look; ← → for the next one, Enter opens it, Space or Esc closes |
+| Arrows, Shift + arrows (on a Desktop card's handle) | move the card; resize it |
+| Shift + ← → (on a Dock icon) | move it along the Dock |
 | Ctrl+, | settings |
 
 On macOS use Cmd in place of Ctrl.
@@ -47,6 +52,28 @@ On macOS use Cmd in place of Ctrl.
 - Everything is the same data: add an event in one part and it shows in the others. You can drag a card from Projects onto a day in the Calendar.
 - **Leaving:** press any section at the top and it takes the whole window. The split button › **Back to the last split** (or Ctrl + \) brings the parts back.
 - **Saved layouts:** split button › **Save this layout…**, give it a name, and open it again from the same place. Up to 12.
+
+## Looks: Current, Glass and Water (3.3.2)
+- **Settings › Appearance › Look**, the Control Centre, or Ctrl + K › "Look: …".
+- **Current** is how Helium has looked. **Glass** makes the bar at the top, the side panel, the Desktop's cards, menus and windows see-through. **Water** does the same, bends the background at the edges of a card, and ripples where you point and press. It stands still when you do not touch it.
+- The calendar, projects, notes and documents stay solid in all three, so they are easy to read.
+- **How clear**: Clear, Balanced or Frosted. Frosted is the easiest to read over a busy picture. *Soften* in Desktop › Background helps too.
+- High contrast, and a computer that asks for less transparency, keep the Current look. Water needs a graphics card driver that supports WebGL; without it, it looks like Glass.
+
+## Living wallpapers (3.3.2)
+- Desktop › **Background** › Living: Aurora, Tide, Drift, Night sky. They are drawn by Helium, so they work offline.
+- **Follow the time of day**: light in the morning, dark at night. Off, they keep their evening colours.
+- They move only while the Desktop is on screen and Helium is the window in front. "Less motion" keeps them still.
+
+## Cards where you want them (3.3.2)
+- **Drag a card by its top line** to put it anywhere; the others make room. **Pull its lower right corner** to resize it. Esc while dragging puts it back. Ctrl + Z undoes it.
+- With the keyboard: Tab to the small handle at the top of a card, then the arrow keys move it and Shift + arrows resize it. Right-click a card for the same as a menu, and to close the gaps or hide the card.
+- **Customise › Lay the cards out by themselves** goes back to the usual layout. On a narrow window the cards line up by themselves.
+
+## Control Centre, Mission Control and Quick Look (3.3.2)
+- **Control Centre** (Q, or the button beside Music): Private, notifications, full screen, living wallpaper, the focus timer, music and its volume, theme, look, and shortcuts to the tools.
+- **Mission Control** (F3, the button at the top on a wide window, or the Control Centre): the pictures show each section as you left it. Click one, or press its number. The pictures are only in memory and are dropped when you switch Private on or off or lock Helium.
+- **Quick Look** (Space): point at a file on the Desktop, an item in the Library, a Life Note, a sticky note, a card or event, or a paper in Library › Online, and press Space. PDFs show page by page. Nothing is changed or marked as read. On the notes space, tap Space; holding it still moves you around.
 
 ## Notes beside a PDF (3.3.1)
 - Open a PDF in the Library and press **Notes beside**. Pick a Life Note or press **Start a note for this PDF**. The PDF remembers its note.
@@ -255,7 +282,7 @@ Tick Rain, Wind, Waves, Fire crackle, or a noise, set each one's volume, and pre
 
 ## Fidget toys and the Tools card (Widgets panel)
 - **Fidget** has three tabs. **Spinner**: drag it round and let go, or press Space on it, and it spins down by itself. **Ball**: drag and let go to throw it; it bounces off the walls and settles. **Pop**: press the bubbles in (or drag across them with the button held), then **Turn over** to start again. Nothing here is saved.
-- **Tools** has Quick capture, Open PowerShell, PowerShell as administrator, **Screenshot into the Library**, **Record the screen into the Library**, **Snip the screen** and **Record the screen**, and show/hide for the online player.
+- **Tools** has **Task Manager** (3.3.2), Quick capture, Open PowerShell, PowerShell as administrator, **Screenshot into the Library**, **Record the screen into the Library**, **Snip the screen** and **Record the screen**, and show/hide for the online player.
 - **Screenshot into the Library**: pick a screen or window in the picker that appears; the picture goes into the Library as a PNG.
 - **Record the screen into the Library**: pick a screen or window, and tick **Share audio** (or "system audio") in the picker to record the PC's sound too. A red pill shows the time; press it, or the system's "Stop sharing", to finish. The video (WebM) goes into the Library. Recordings stop by themselves after 30 minutes. Some systems do not offer the PC's sound; then the video has no sound.
 - **Snip the screen** and **Record the screen** open the Windows Snipping Tool instead (on a Mac, one button opens the Screenshot tool).
@@ -394,6 +421,7 @@ Five tools over one sequence. All of them work with no internet, and nothing you
 - **Remove** stops the checks and deletes the saved app password.
 
 ## Google search and PowerShell
+- **Task Manager** (3.3.2): Widgets › Tools, the Control Centre, or Ctrl + K. It opens the one that belongs to Windows (Activity Monitor on a Mac, the system monitor on Linux).
 - Web search is on the Desktop, in the **Web search** card at the top of Widgets, and in Ctrl + K (start with ? to search only the web, or press Ctrl + Shift + K). Settings → Online → **Show web searches in Ctrl + K** adds "Search Google for …" at the bottom of the Ctrl+K results. It opens your web browser; Google does not allow its results inside another app.
 - Settings → Online → **Web searches in Ctrl + K** → **Choose** picks which sites appear there: Google, Google Scholar, Roblox docs, DevForum, Luau docs, Stack Overflow, PubMed, and any site you add (for example `forensicscience.org`).
 - Settings → App has **Open PowerShell** and **Open as administrator** (Windows asks you to allow the second). They open PowerShell in its own window. Helium Workspace never runs commands itself. On a Mac the button opens Terminal.
@@ -517,7 +545,11 @@ In the event, task or card editor, **Templates** fills the item in from a templa
 - **The Dock** at the bottom of the Desktop has the sections, then your things. It starts with your first few programs. Right-click any icon on the Desktop › **Keep in the Dock** or **Take off the Dock**, or drag it in. Up to 14 of your own.
 - **Customise** › Dock: hide it, leave out the sections, or stop the icons growing.
 - **Change icon…** (right-click a program, web app, file or folder): your own picture, a colour, or up to three letters or an emoji. **Its own icon** goes back.
-- **Card style** in Customise: Frosted (new), Solid, Glass or Outline.
+- **Card style** in Customise: Frosted (new), Solid, Glass or Outline. With the Glass or Water look (3.3.2) the look decides it.
+- **In every section (3.3.2):** rest the pointer at the bottom edge of the window and the Dock comes up. Customise turns this off, or hides it on the Desktop too. It does not come up over a web page or in split view.
+- **Numbers (3.3.2):** tasks due today or late on Calendar and Projects, flashcards to study on Library. A dot is under the section you are in, and under Internet and Library while something is open there.
+- **Order (3.3.2):** drag an icon along the Dock. Pull one of your own up and let go to take it off. Pull a section up to put it beside the one on screen. Right-click a section for what you had in it lately, or to take it off; Customise puts it back.
+- **Folders (3.3.2):** a folder in the Dock fans out; with more than eight things in it, or if you choose so in its menu, it opens as a grid.
 
 ## Desktop customisation (2.7 test 2)
 **Customise** on the Desktop: which cards show, their order (↑ ↓) and size (Automatic to Full width), the card style (Glass suits a background picture), spacing, the clock (big, small or hidden), a greeting with your name, the quick actions and the web search box. **Start from** gives Everything, Focused, Study and Minimal; **Surprise me** picks a look and a gradient. The side panel's **Pinned** holds boards, decks, Life Notes and Library items you pin; **Coming up** shows the next events.

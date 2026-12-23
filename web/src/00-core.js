@@ -34,6 +34,9 @@
     litPreset: '', searchScopes: ['google', 'scholar'], searchSites: [], // Ctrl+K web searches (opens the browser)
     onlineEmail: '', // sent only to Unpaywall, which asks for one with each request
     gmailOn: false, gmailEmail: '', gmailLast: 0, // Gmail alerts: on, the address, the newest message already told about
+    look: 'current', // 'current' | 'glass' | 'water' (3.3.2, 76-looks.js)
+    lookClear: 'balanced', // 'clear' | 'balanced' | 'frosted': how much shows through Glass and Water
+    scrollBars: 'fade', // 'fade' | 'always' (77-feel.js)
     contrast: 'normal', // 'normal' | 'high' (2.7)
     motion: 'system', // 'system' | 'reduce' | 'full' (2.7)
     lockIdle: 0, // the workspace lock: minutes of no input before it locks (0: never)

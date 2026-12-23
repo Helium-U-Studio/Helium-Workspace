@@ -128,15 +128,15 @@
     try { files = await api.importShare(); } catch (e) { return toast(String(e && e.message || e)); }
     for (const f of files || []) {
       let doc;
-      try { doc = JSON.parse(f.text); } catch { toast(`${f.name} is not a Helium share file.`); continue; }
+      try { doc = JSON.parse(f.text); } catch { toast(`“${f.name}” is not a Helium share file.`); continue; }
       if (doc && doc.format === 'helium-share-enc') {
         const text = await shareAskOpen(f.name, f.text);
         if (!text) continue;
-        try { doc = JSON.parse(text); } catch { toast(`${f.name} is damaged.`); continue; }
+        try { doc = JSON.parse(text); } catch { toast(`“${f.name}” is damaged.`); continue; }
       }
       const files = doc && doc.format === SHARE_FORMAT && (Number(doc.version) || 0) <= SHARE_VERSION ? await shareUnpackFiles(doc) : new Map();
       const r = shareAdd(doc, files);
-      toast(r.error ? `${f.name}: ${r.error}` : r.done);
+      toast(r.error ? `“${f.name}”: ${r.error}` : r.done);
     }
   }
   function shareAskOpen(name, text) {

@@ -10,6 +10,42 @@
     if (d.textContent !== date) d.textContent = date;
   }
 
+  // What only the window itself does, never a part of a split view: everything that rings, polls,
+  // plays, updates or listens to the rest of the computer, and the bar at the top.
+  function wireWindow() {
+    wireSplit();
+    wireMusic();
+    wireAlarms();
+    wireWidgets();
+    wireOnline();
+    wirePalette();
+    wireReminders();
+    wirePrivacy();
+    wireLsp();
+    wireAssistants();
+    wireCalc();
+    wireQuick();
+    wireFidget();
+    wirePlay();
+    gmailSchedule();
+    if (api && api.onReaderSaved) api.onReaderSaved(readerSaved);
+    seqSchedule(); // searches still waiting at NCBI carry on
+    adsRefresh();
+    if (typeof l2dRefresh === 'function') l2dRefresh(); // Settings › Privacy shows whether a Live2D core was added
+    if (!['off', 'mute', 'keep'].includes(state.settings.ytReroute)) state.settings.ytReroute = 'off';
+    if (state.settings.ytReroute !== 'off') setTimeout(() => rerouteAutoStart(), 1500); // after WebView2 has started its audio; not after a crash
+    wireLock();
+    appFullscreenInit(); // the window can already be full screen before the page draws
+    labTimersStart(); // lab timers carry on; any that ended while Helium was closed are marked done
+    wireFocus();
+    wireOnline2();
+    if (api) api.onOpenSettings(() => setMode('settings'));
+    if (api) api.onGotoDate((d) => goto(R.parse(d), 'day'));
+    setInterval(checkReminders, 15000);
+    setInterval(() => { if (!document.hidden) tickClock(); }, 1000);
+    tickClock();
+  }
+
   // ---------- wiring ----------
   function wire() {
     $('#btn-today').onclick = () => goto(new Date());
@@ -19,31 +55,16 @@
     $('#btn-new-task').onclick = () => openEditor(null, defaultSlot(state.cursor, 'task'));
     nlWire();
     wireWheel();
-    wireMusic();
-    wireAlarms();
-    wireWidgets();
-    wireOnline();
     wirePicking();
     wireMenus();
     wireLibrary();
     wireVault();
     wireSpeech();
-    wirePalette();
-    wireBackups();
-    wireReminders();
-    wirePrivacy();
     lockWireFiles();
-    wireLsp();
-    wireAssistants();
-    wireCalc();
     wireVoice();
-    wireQuick();
-    wireFidget();
-    wirePlay();
+    wireBackups();
     wireNews();
     wireCapture();
-    gmailSchedule();
-    if (api && api.onReaderSaved) api.onReaderSaved(readerSaved);
     window.heliumDiagnostics.stt = () => ({ st: sttUI.st, job: sttUI.job, last: sttUI.last, err: sttUI.err, got: sttUI.got });
     window.heliumDiagnostics.sttWords = (blob) => sttWords(blob);
     window.heliumDiagnostics.lifeWithClip = (clip) => { const now = new Date().toISOString(); const p = { id: uid(), topic: (LIFE().topics[0] || {}).id || '', title: 'Clip note', html: '<p>Start.</p>', tags: [], attach: [clip], created: now, updated: now }; LIFE().posts.unshift(p); save(); state.mode = 'library'; libUI.tab = 'life'; lifeUI.topic = 'all'; lifeUI.post = p.id; render(); return p.id; };
@@ -53,16 +74,10 @@
     window.heliumDiagnostics.pdf = () => (pdfNow ? { id: pdfNow.id, pages: pdfNow.pages.length, drawn: pdfNow.pages.filter((x) => x.drawn).length, spans: pdfNow.wrap.querySelectorAll('.textLayer span').length, highlights: pdfHl(pdfNow.it).length, textAt: pdfNow.it.textAt || 0 } : null);
     window.heliumDiagnostics.libAdd = async (file) => { const saved = await api.librarySave(file); addLibraryFiles([saved]); return LIB().items[LIB().items.length - 1].id; };
     window.heliumDiagnostics.libOpen = (id) => openLibrary(id);
-    seqSchedule(); // searches still waiting at NCBI carry on
     wireLab();
-    adsRefresh();
     wireTemplates();
-    if (typeof l2dRefresh === 'function') l2dRefresh(); // Settings › Privacy shows whether a Live2D core was added
-    if (!['off', 'mute', 'keep'].includes(state.settings.ytReroute)) state.settings.ytReroute = 'off';
-    if (state.settings.ytReroute !== 'off') setTimeout(() => rerouteAutoStart(), 1500); // after WebView2 has started its audio; not after a crash
-    wireLock();
-    appFullscreenInit(); // the window can already be full screen before the page draws
-    labTimersStart(); // lab timers carry on; any that ended while Helium was closed are marked done
+    if (PANE) paneReady(); // a part of a split view: everything below is the host's to do
+    else wireWindow();
     // the tests rewrite the stand-in server's organism, to reach genera the trait table does not hold
     // the tests rewrite the stand-in server's organisms, to reach genera and species the real
     // stand-in does not return. names: one "Genus species" for every hit, or one per hit in order.
@@ -86,8 +101,6 @@
     window.heliumDiagnostics.seqOut = () => (seqUI.lastOut ? { ...seqUI.lastOut } : null);
     window.heliumDiagnostics.seqid = () => ({ runs: state.seqRuns.length, timer: !!seqUI.timer, cur: seqRun() && { status: seqRun().status, rid: seqRun().rid, hits: seqRun().result ? seqRun().result.hits.length : null, error: seqRun().error } });
     window.heliumDiagnostics.gmail = () => ({ on: gmailOn(), timer: !!gmail.timer, unread: gmail.summary ? gmail.summary.unread : null, items: gmail.summary ? gmail.summary.items.length : 0, error: gmail.error, last: state.settings.gmailLast });
-    wireFocus();
-    wireOnline2();
     document.addEventListener('selectionchange', trackRtSelection);
     f('attach-add').onclick = pickAttachments;
     f('attach-field').addEventListener('dragover', (e) => e.preventDefault());
@@ -100,7 +113,6 @@
     $('#notes-zoom-in').onclick = () => zoomBy(1.25);
     $('#notes-zoom').onclick = () => { const r = wallEl() && wallEl().getBoundingClientRect(); if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1); };
     $('#notes-fit').onclick = fitNotes;
-    if (api) api.onOpenSettings(() => setMode('settings'));
     darkMQ.addEventListener('change', () => state.settings.theme === 'system' && applySettings());
     $('#btn-new-card').onclick = () => {
       const b = currentBoard();
@@ -228,12 +240,15 @@
         appFullscreen(!appIsFullscreen());
         return;
       }
+      if (PANE && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') { e.preventDefault(); lockNowAction(); return; }
       // Ctrl/Cmd + K: search everything; with Shift, search the web. Works from anywhere except inside another dialog.
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         const busy = ['#overlay', '#share-overlay', '#name-overlay', '#confirm-overlay', '#restore-overlay'].some((s) => !$(s).hidden);
         if (!busy) { e.preventDefault(); if (e.shiftKey) openPalette(true, '? '); else openPalette(); }
         return;
       }
+      // Ctrl/Cmd + \ : side by side; again, or a second press, goes back to the whole window
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === '\\') { e.preventDefault(); return void (PANE ? paneAsk('splitMenu') : splitOn() || !Splits.clean(state.settings.splitLast, SPLIT_MODES) ? splitMenu() : splitBack()); }
       if (!$('#palette').hidden) return; // the palette handles its own keys
       if (!$('#confirm-overlay').hidden) {
         if (e.key === 'Escape') $('#confirm-no').click();
@@ -262,7 +277,7 @@
       if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); return setMode('settings'); }
       const tgt = e.target instanceof Element ? e.target : document.body;
       // Ctrl + C / V / D on notes, tasks and cards (text fields keep their normal copy and paste)
-      const typing = !!tgt.closest('input, textarea, select, [contenteditable]');
+      const typing = isTyping(tgt);
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !typing) {
         const key = e.key.toLowerCase();
         if (key === 'z' && !e.shiftKey) { e.preventDefault(); return undo(); }
@@ -281,17 +296,17 @@
         if (key === 'v') { e.preventDefault(); onPasteKey(); return; }
         if (key === 'd') { e.preventDefault(); onDuplicateKey(); return; }
       }
-      if (tgt.closest('input, textarea, select, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === 'p') return musicToggle();
       if (k === 'a') return openAlarms();
       if (k === 'r') { e.preventDefault(); return openReminders(); }
       if (k === 'c') { e.preventDefault(); return openCalc(); }
       if (e.key === '/') { e.preventDefault(); return openPalette(true); }
-      if (k === 'l') return setMode(state.mode === 'library' ? 'calendar' : 'library');
+      if (k === 'l' && !PANE) return setMode(state.mode === 'library' ? 'calendar' : 'library');
       if (k === 'g') { e.preventDefault(); return agendaOpen(); } // the full-screen day agenda (2.7)
-      if (k === 'w') return $('#widgets').classList.contains('open') ? closeWidgets() : openWidgets();
-      if (k === 'b') return setMode(state.mode === 'boards' ? 'calendar' : 'boards');
+      if (k === 'w') return !PANE && $('#widgets').classList.contains('open') ? closeWidgets() : openWidgets();
+      if (k === 'b' && !PANE) return setMode(state.mode === 'boards' ? 'calendar' : 'boards');
       if (state.mode === 'boards' && k === 'n') { e.preventDefault(); return prNewKey(); }
       if (state.mode !== 'calendar') return;
       if (k === 'n') { e.preventDefault(); openEditor(null, defaultSlot(state.cursor, 'event')); }
@@ -311,7 +326,6 @@
       rt = setTimeout(() => state.mode === 'calendar' && state.view === 'month' && render(), 120);
     });
 
-    if (api) api.onGotoDate((d) => goto(R.parse(d), 'day'));
 
     // clock: move the now-line every minute, full redraw when the day rolls over
     let lastDay = R.fmtDate(new Date());
@@ -324,23 +338,21 @@
       renderSidePanel();
     }, MIN);
 
-    setInterval(checkReminders, 15000);
-    setInterval(() => { if (!document.hidden) tickClock(); }, 1000);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
-      tickClock();
+      if (!PANE) tickClock();
       if (state.mode === 'calendar') render(); // catch up after being in the tray
     });
-    tickClock();
   }
 
   (async () => {
-    if (await lockGate()) return; // the workspace lock: nothing loads until the password is given
+    if (!PANE && await lockGate()) return; // the workspace lock: nothing loads until the password is given
     await load();
     applySettings();
     if (api && api.platform === 'darwin') document.body.classList.add('mac');
     wire();
     render({ resetScroll: true });
+    if (PANE) return; // the rest belongs to the window
     recordHistory(); // the starting point for Ctrl + Z
     // say so if the data was recovered from a backup, or can't be changed by this version
     if (api && api.dataStatus) {

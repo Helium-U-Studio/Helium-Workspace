@@ -114,7 +114,7 @@
     dropToLibrary(files, { folders, desktop: state.mode === 'desktop' ? deskUI.folder || null : undefined });
   });
   // a drop on a site page: Rust kept the files (it had their paths); file them here
-  if (api && api.onLibraryDropped) api.onLibraryDropped((got) => {
+  if (api && !PANE && api.onLibraryDropped) api.onLibraryDropped((got) => {
     const added = [];
     addLibraryFiles((got && got.items) || [], { shelfFor: dropShelf, added });
     dropSaid(added, got && got.error ? [got.error] : got && got.skipped ? [`${plural(got.skipped, 'item')} (folders, or files that could not be read)`] : [], 0, false);

@@ -1,10 +1,11 @@
   // ---------- toast ----------
   let toastTimer;
-  // While Stream privacy is on a toast says only "Notification" unless the caller marks its words
-  // as safe (fixed app wording with nothing of yours in it): { safe: true }.
+  // While Stream privacy is on, names in “quotes”, addresses, folders and file names are covered
+  // (cover.js) and the rest still says what happened; at Strict a toast says only "Notification".
+  // { safe: true }: fixed app wording with nothing of yours in it, shown as it is.
   function toast(msg, action, opts) {
     const t = $('#toast');
-    t.replaceChildren(el('span', null, PV.on && !(opts && opts.safe) ? PV_GENERIC : msg));
+    t.replaceChildren(el('span', null, !PV.on || (opts && opts.safe) ? msg : PV.level === 'strict' ? PV_GENERIC : Cover.message(msg)));
     if (action) {
       const b = el('button', 'link', action.label);
       b.style.marginLeft = '14px';

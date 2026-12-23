@@ -483,24 +483,6 @@ fn mail_forget() {
 fn library_set_text(state: State<'_, AppState>, file: String, text: String) -> Result<(), String> {
     library::set_text(&state.data_dir, &file, &text)
 }
-
-/// "View in Library": shows a web page in the app's reader window (reader.rs).
-#[tauri::command]
-async fn reader_open(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    url: String,
-) -> Result<(), String> {
-    privacy_refuses(&state)?;
-    let dir = state.data_dir.clone();
-    #[cfg(target_os = "windows")]
-    let args = WV2_ARGS;
-    #[cfg(not(target_os = "windows"))]
-    let args = "";
-    reader::open(&app, &url, dir, args)?;
-    privacy_protect_new(&app, &state);
-    Ok(())
-}
 /// A window opened while "Hide Helium from screen shares" is on gets it too.
 fn privacy_protect_new(app: &AppHandle, state: &AppState) {
     if state.privacy.get().hide_from_capture {
@@ -538,6 +520,18 @@ fn watch_bounds(app: AppHandle, label: String, bounds: watch::Bounds) -> Result<
 #[tauri::command(async)]
 fn watch_shown(app: AppHandle, label: String, shown: bool) -> Result<(), String> {
     watch::set_shown(&app, &label, shown)
+}
+/// 3.3.1: the address bar: go somewhere in this tab.
+#[cfg(feature = "watch")]
+#[tauri::command(async)]
+fn watch_go(app: AppHandle, label: String, url: String) -> Result<(), String> {
+    watch::go(&app, &label, &url)
+}
+/// 3.3.1: back, forward, reload or stop.
+#[cfg(feature = "watch")]
+#[tauri::command(async)]
+fn watch_step(app: AppHandle, label: String, what: String) -> Result<(), String> {
+    watch::step(&app, &label, &what)
 }
 #[cfg(feature = "watch")]
 #[tauri::command(async)]
@@ -975,16 +969,30 @@ async fn youtube_titles(ids: Vec<String>) -> Result<Value, String> {
     off_the_pool(move || Ok(online::youtube_titles(&ids))).await
 }
 
-/// Downloads a free file from a search result into the Library.
+/// Downloads a free file from a search result into the Library, telling the page how far it is
+/// with `download-progress` events `{ id, got, total }`.
 #[tauri::command]
 async fn online_download(
+    app: AppHandle,
     state: State<'_, AppState>,
-    url: String,
-    ext: String,
-    title: String,
+    ask: online::DownloadAsk,
 ) -> Result<Value, String> {
     let dir = state.data_dir.clone();
-    off_the_pool(move || online::download(&dir, &url, &ext, &title)).await
+    off_the_pool(move || {
+        online::download(&dir, &ask, &|got, total| {
+            let _ = app.emit(
+                "download-progress",
+                json!({ "id": ask.id, "got": got, "total": total }),
+            );
+        })
+    })
+    .await
+}
+
+/// Stops a download that is running.
+#[tauri::command]
+fn online_download_stop(id: String) {
+    online::download_stop(&id);
 }
 
 /// Opens the system's own terminal in its own window: PowerShell on Windows (with `admin`,
@@ -2548,7 +2556,7 @@ fn library_reveal(app: AppHandle, state: State<'_, AppState>, file: String) -> R
 /// Rust takes the drop (Tauri's own drag-and-drop handler is on in their webviews) and tells the
 /// app page what was added. A drop on the app page itself is handled by the page.
 fn site_drop(app: &AppHandle, label: &str, paths: Vec<PathBuf>) {
-    let site = label.starts_with("watch-") || label == reader::LABEL;
+    let site = label.starts_with("watch-");
     if !site || paths.is_empty() {
         return;
     }
@@ -3689,13 +3697,16 @@ fn main() {
                     seq_blast_result,
                     seq_alignments,
                     seq_taxonomy,
-                    reader_open,
                     #[cfg(feature = "watch")]
                     watch_open,
                     #[cfg(feature = "watch")]
                     watch_bounds,
                     #[cfg(feature = "watch")]
                     watch_shown,
+                    #[cfg(feature = "watch")]
+                    watch_go,
+                    #[cfg(feature = "watch")]
+                    watch_step,
                     #[cfg(feature = "watch")]
                     watch_pause,
                     #[cfg(feature = "watch")]
@@ -3806,6 +3817,7 @@ fn main() {
                     search_query,
                     online_search,
                     online_download,
+                    online_download_stop,
                     youtube_titles,
                     online_free_copy,
                     news_feed,
@@ -3895,6 +3907,8 @@ fn main() {
                     test_window_url,
                     #[cfg(feature = "e2e")]
                     test_window_eval,
+                    #[cfg(feature = "e2e")]
+                    test_emit,
                     #[cfg(feature = "e2e")]
                     test_window_close,
                     #[cfg(feature = "e2e")]
@@ -4410,8 +4424,10 @@ async fn test_mcp_talk(
 #[cfg(feature = "e2e")]
 #[tauri::command]
 fn test_window_url(app: AppHandle, label: String) -> Option<String> {
+    // a window, or a webview inside one (a tab)
     app.get_webview_window(&label)
         .and_then(|w| w.url().ok())
+        .or_else(|| app.get_webview(&label).and_then(|w| w.url().ok()))
         .map(|u| u.to_string())
 }
 
@@ -4435,6 +4451,14 @@ fn test_window_eval(app: AppHandle, label: String, js: String) -> Result<(), Str
     app.get_webview(&label)
         .ok_or("no such window")?
         .eval(&js)
+        .map_err(|e| e.to_string())
+}
+
+/// Scripted tests only: an event the app would send the page itself (a pop-up needs a real click).
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn test_emit(app: AppHandle, name: String, payload: Value) -> Result<(), String> {
+    app.emit_to("main", &name, payload)
         .map_err(|e| e.to_string())
 }
 

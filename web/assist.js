@@ -124,7 +124,7 @@
     if (!a.kind) {
       return { kinds: open.map(([name, k]) => ({ kind: name, what: k.one, area: areaName(k.area), you_may: ctx.can(k.area, 'edit') ? 'read, add, change, delete' : ctx.can(k.area, 'write') ? 'read, add' : 'read', fields: Object.keys(k.fields) })),
         how: 'Ask again with one kind to see what each field may hold, including the choices of its drop-down list. Then use find_items, get_item and change_items.',
-        never: 'Watch, the Vault, the lock, Gmail, passwords and tokens, privacy settings, program paths, files, and anything the person marked private cannot be read or changed from here.' };
+        never: 'Internet, the Vault, the lock, Gmail, passwords and tokens, privacy settings, program paths, files, and anything the person marked private cannot be read or changed from here.' };
     }
     const k = kindOf(a.kind); wantRead(ctx, k);
     const fields = {};

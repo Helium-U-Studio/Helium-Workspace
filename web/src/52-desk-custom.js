@@ -5,14 +5,15 @@
   // replace the "Go to" list (it repeated the bar at the top). Both are cleaned on load
   // (cleanDeskLook, cleanDeskPins) and saved in the data file with the rest of the Desktop.
   const DESK_SIZES = [['auto', 'Automatic'], ['s', 'Small'], ['m', 'Medium'], ['l', 'Large'], ['full', 'Full width']];
-  const DESK_STYLES = [['solid', 'Solid'], ['glass', 'Glass (see the background through it)'], ['outline', 'Outline']];
+  const DESK_STYLES = [['frost', 'Frosted'], ['solid', 'Solid'], ['glass', 'Glass (see the background through it)'], ['outline', 'Outline']];
   const DESK_CLOCKS = [['big', 'Big'], ['small', 'Small'], ['off', 'Hidden']];
   const DESK_PIN_MAX = 12;
   const DESK_PIN_KINDS = ['page', 'board', 'deck', 'life', 'lib'];
   const DESK_NAME_MAX = 40;
+  const DESK_LOOK_VERSION = 2; // 2: the frosted look and the Dock (3.3.1)
   const pick = (v, list, d) => (list.some(([k]) => k === v) ? v : d);
   function deskLookDefault() {
-    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'solid', density: 'cozy', clock: 'big', greet: true, name: '', acts: true, web: true };
+    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'frost', density: 'cozy', clock: 'big', greet: true, name: '', acts: true, web: true, dock: true, dockSections: true, dockGrow: true, dockSet: false, v: DESK_LOOK_VERSION };
   }
   function cleanDeskLook(l) {
     const o = l && typeof l === 'object' ? l : {};
@@ -23,8 +24,12 @@
     for (const id of d.order) if (!order.includes(id)) order.push(id);
     const size = {};
     if (o.size && typeof o.size === 'object') for (const id of d.order) { const v = pick(o.size[id], DESK_SIZES, 'auto'); if (v !== 'auto') size[id] = v; }
-    return { order, size, style: pick(o.style, DESK_STYLES, 'solid'), density: o.density === 'compact' ? 'compact' : 'cozy', clock: pick(o.clock, DESK_CLOCKS, 'big'),
-      greet: o.greet !== false, name: typeof o.name === 'string' ? [...o.name].filter((c) => c >= ' ').join('').trim().slice(0, DESK_NAME_MAX) : '', acts: o.acts !== false, web: o.web !== false };
+    // a look saved before 3.3.1 with the plain default gets the new one, once; Glass and Outline were
+    // choices and stay
+    const style = (o.v || 0) < DESK_LOOK_VERSION && o.style === 'solid' ? 'frost' : pick(o.style, DESK_STYLES, 'frost');
+    return { order, size, style, density: o.density === 'compact' ? 'compact' : 'cozy', clock: pick(o.clock, DESK_CLOCKS, 'big'),
+      greet: o.greet !== false, name: typeof o.name === 'string' ? [...o.name].filter((c) => c >= ' ').join('').trim().slice(0, DESK_NAME_MAX) : '', acts: o.acts !== false, web: o.web !== false,
+      dock: o.dock !== false, dockSections: o.dockSections !== false, dockGrow: o.dockGrow !== false, dockSet: o.dockSet === true, v: DESK_LOOK_VERSION };
   }
   function cleanDeskPins(p) {
     const out = [], seen = new Set();
@@ -231,6 +236,10 @@
       body.append(line('Greeting', g, 'Good morning, and your name if you like. Kept on this computer only'),
         line('Quick actions', switchCtl(look.acts, (v) => setDeskLook({ acts: v })), '+ Event, + Task and the rest'),
         line('Web search box', switchCtl(look.web, (v) => setDeskLook({ web: v })), 'Needs internet when you use it'));
+      body.append(el('h3', 'dcu-h', 'Dock'),
+        line('Show the Dock', switchCtl(look.dock, (v) => { setDeskLook({ dock: v }); paint(); }), 'The bar of icons at the bottom. Right-click an icon to keep it there, or drag it in'),
+        ...(look.dock ? [line('Sections in the Dock', switchCtl(look.dockSections, (v) => setDeskLook({ dockSections: v })), 'Calendar, Projects, Notes and the rest'),
+          line('Icons grow under the pointer', switchCtl(look.dockGrow, (v) => setDeskLook({ dockGrow: v })), 'Never while Settings asks for less motion')] : []));
       const foot = el('div', 'dcu-foot');
       const bg = el('button', 'btn', 'Background…'); bg.type = 'button'; bg.onclick = () => { close(); openDeskBg(); };
       const reset = el('button', 'btn ghost', 'Reset to the usual look'); reset.type = 'button'; reset.dataset.dcu = 'reset';

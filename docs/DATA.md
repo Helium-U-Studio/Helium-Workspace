@@ -101,6 +101,23 @@ Added in version 8 (all optional):
 | `settings.prefs` | `ytVolume` (0 to 100), `dockPos` (`{ x, y }` or null) | added in 2.5.0-alpha.5: YouTube volume and where the online player was dragged to |
 | `settings.prefs` | `onlineEmail`, `quickCapture` | the address sent to Unpaywall; whether the Ctrl + Alt + H hotkey is on |
 
+Added in 3.3.1 (all optional; schema stays 9):
+
+| Where | Field | Notes |
+|---|---|---|
+| `settings.downloads` | `[{ id, title, url, others, ext, state "done"\|"failed"\|"stopped", error, at, item, shelf, origin, page }]` | the last 40 downloads. One that was running when Helium closed is read as stopped. Not part of undo |
+| `settings.prefs.popupSites` | `["example.org"]` | sites that may open pop-ups in new tabs; at most 100. Everything else is blocked |
+| `settings.prefs.splits` | `[{ id, name, layout, cols, rows, panes: [{ mode, tab?, open? } or null] }]` | saved layouts, at most 12. `layout`: `halves`, `wide-left`, `wide-right`, `stack`, `thirds`, `left-two`, `two-left`, `quarters`. `cols` and `rows` add up to 1; shares under 0.18 fall back to the layout's own |
+| `settings.prefs.splitLast` | as one of `splits`, without `id` and `name` | what "Back to the last split" opens |
+| `settings.prefs.pdfNotes` | boolean | whether notes are open beside a PDF |
+| `library.items[].noteId` | string | the Life Note beside this PDF; one that has gone is ignored |
+| `library.items[]` | unchanged | a PDF saved from a tab is an ordinary item |
+| `desktop.items[].face` | `{ icon?, colour?, glyph? }` | an icon you chose: a PNG data address up to 200 KB, `#rrggbb`, up to 3 characters |
+| `desktop.items[].dock` | `true` | kept in the Dock; used once `desktop.look.dockSet` is true |
+| `desktop.look` | `dock`, `dockSections`, `dockGrow`, `dockSet` (booleans), `v` (2), `style` may be `"frost"` | a look without `v` whose style is `solid` (the old default) becomes `frost` once |
+
+An older version opens a file with these and ignores them; what it does not know in `desktop` and `settings` is left out when it saves.
+
 ### Project pages (version 9)
 
 `{ id, ws, parent, pos, column, order, title, summary, banner, html, cards, sensitive?, created, updated }`

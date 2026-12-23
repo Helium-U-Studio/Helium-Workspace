@@ -9,7 +9,11 @@
   document.addEventListener('pointermove', (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
   // Space held = "hand" for moving around the notes space
   let spaceDown = false;
-  const isTyping = (t) => !!(t instanceof Element && t.closest('input, textarea, select, [contenteditable]'));
+  // Is this somewhere text goes? The one test every shortcut asks before it acts on a plain key.
+  // The code editor counts by its own class: on Chromium 121 and later it types through EditContext,
+  // whose element is an ordinary <div> with no contenteditable, so W, R and A used to open panels.
+  const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .monaco-editor, .native-edit-context';
+  const isTyping = (t) => !!(t instanceof Element && (t.closest(TYPING) || t.isContentEditable || t.editContext));
   document.addEventListener('keydown', (e) => { if (e.key === ' ' && !isTyping(e.target) && state.mode === 'notes') { spaceDown = true; e.preventDefault(); const w = wallEl(); if (w) w.classList.add('hand'); } });
   document.addEventListener('keyup', (e) => { if (e.key === ' ') { spaceDown = false; const w = wallEl(); if (w) w.classList.remove('hand'); } });
   window.addEventListener('blur', () => { spaceDown = false; });

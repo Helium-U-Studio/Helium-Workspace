@@ -56,6 +56,10 @@
     updates: 'ask', // 'ask' (not answered yet) | 'on' (look once a day) | 'off' (only when asked) (73-updates.js)
     updateSkip: '', updateLooked: 0, // a version not to mention again; when Helium last looked (ms)
   };
+  // A part of a split view is this page in a frame (74-split.js, 75-pane.js): PANE is its id there
+  // and HOST what the outer page lets it ask for. Both null in the ordinary window.
+  const PANE = (() => { const m = /^#pane=(p\d+)$/.exec(location.hash); try { return m && window.parent !== window && window.parent.heliumHost ? m[1] : null; } catch { return null; } })();
+  const HOST = PANE ? window.parent.heliumHost : null;
   const DEFAULT_LISTS = ['To Do', 'In Progress', 'Done'];
 
   const state = {
@@ -81,6 +85,7 @@
     life: { topics: [], posts: [] },
     flash: { decks: [], cards: [] }, // flashcards: decks { id, name }, cards { id, deck, front, back, ease, interval, reps, lapses, due, created }
     focus: { phase: 'idle', running: false, endsAt: 0, left: 0, task: null, project: null }, // the focus timer; phase idle | work | break
+    downloads: [], // files saved from the internet into the Library, the last few (28b-downloads.js)
     lit: { topics: {} }, // hot topics: name -> { at, items, notes }, the last fetch kept for offline reading
     seqRuns: [], // Lab › Sequence ID runs (39-seqid.js)
     lab: { timers: [], plates: [], notebook: [] }, // Lab bench tools (46-lab.js)
@@ -172,6 +177,7 @@
 
   // ---------- storage ----------
   async function load() {
+    if (PANE) { if (api && api.privacyGet) { try { pvApply(await api.privacyGet()); } catch { pvApply({ on: true }); } } return paneLoad(); }
     let data;
     // Stream privacy first, before anything is drawn; if it cannot be read, Private is on
     if (api && api.privacyGet) { try { pvApply(await api.privacyGet()); } catch { pvApply({ on: true }); } }
@@ -239,6 +245,7 @@
     if (s.lit && s.lit.topics && typeof s.lit.topics === 'object') {
       for (const t of state.settings.onlineTopics) { const c = s.lit.topics[t]; if (c && Array.isArray(c.items) && Number.isFinite(c.at)) state.lit.topics[t] = { at: c.at, items: c.items.slice(0, 40), notes: [] }; }
     }
+    state.downloads = cleanDownloads(s.downloads);
     state.boardId = s.boardId || null;
     state.projectId = typeof s.projectId === 'string' ? s.projectId : null;
     if (PR_TABS.some(([id]) => id === s.projTab)) state.projTab = s.projTab;
@@ -273,8 +280,8 @@
     online: state.online,
     library: state.library,
     life: state.life,
-    settings: { view: state.view, tab: state.tab, mode: state.mode === 'settings' ? 'calendar' : state.mode, boardId: state.boardId, projectId: state.projectId, projTab: state.projTab,
-      hideUncat: state.hideUncat, notesView: state.notesView, stopwatch: state.stopwatch, focus: state.focus, lit: state.lit, calc: calcSaved(), prefs: state.settings },
+    settings: { view: state.view, tab: state.tab, mode: state.mode === 'settings' ? 'calendar' : state.mode === 'split' ? 'desktop' : state.mode, boardId: state.boardId, projectId: state.projectId, projTab: state.projTab,
+      hideUncat: state.hideUncat, notesView: state.notesView, stopwatch: state.stopwatch, focus: state.focus, lit: state.lit, downloads: state.downloads, calc: calcSaved(), prefs: state.settings },
   });
   // One write at a time. The backend runs each save on its own worker thread, so two saves sent
   // close together could otherwise land in either order and leave the older copy on disk.
@@ -329,15 +336,18 @@
   // visible pause every time something refreshed in the background, 2.9 test 4).
   function save(opts) {
     if (readOnly) return;
+    if (PANE) return paneSave(opts); // a part of a split view: the host saves
     if (!(opts && opts.quiet)) scheduleHistory();
     dataVersion++;
     memo.clear();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { saveTimer = 0; writeData(); }, SAVE_DELAY);
+    splitPush(opts && opts.from); // the parts of a split view follow
     lockAfterSave(); // the workspace lock keeps the coming reminders readable (47-lock.js)
   }
   // Writes any change still waiting for the timer, now. Used before a backup or restore.
   async function flushSave() {
+    if (PANE) return paneAsk('flushSave');
     if (!saveTimer) return;
     clearTimeout(saveTimer);
     saveTimer = 0;
@@ -709,6 +719,7 @@
     restoring = false;
   }
   function undo() {
+    if (PANE) return paneAsk('undo');
     if (historyTimer) recordHistory();
     if (!past.length) return toast('Nothing to undo.');
     future.push(present);
@@ -718,6 +729,7 @@
     toast('Undone. Ctrl + Y redoes it.');
   }
   function redo() {
+    if (PANE) return paneAsk('redo');
     if (historyTimer) recordHistory();
     if (!future.length) return toast('Nothing to redo.');
     pushPast(present);
@@ -790,6 +802,8 @@
   function setMode(m) {
     if (m !== state.mode) raStop(); // reading aloud belongs to the section it started in
     if (state.mode === m) return;
+    if (PANE && !HOST.mode(PANE, m)) return toast('Internet is already open in another part. It can be in one at a time.', null, { safe: true });
+    if (state.mode === 'split') splitLeave(); // the parts close; the split button brings them back
     if (state.mode === 'boards') pgLeave(); // Projects › Documentation lets its editor's timer go
     if (state.mode === 'library' && typeof codeLeave === 'function') codeLeave(); // Library › Code lets its editor go
     state.mode = m;
@@ -803,13 +817,22 @@
     }
     save();
     render({ resetScroll: true });
+    viewIn();
+  }
+  // a section fades in when you go to it (styles.css; never with less motion, nor over a web page)
+  function viewIn() {
+    if (calmMotion() || watchIsShown()) return;
+    for (const n of [$('#view'), $('.sidebar')]) { n.classList.remove('view-in'); void n.offsetWidth; n.classList.add('view-in'); }
+    clearTimeout(viewIn.t);
+    viewIn.t = setTimeout(() => document.querySelectorAll('.view-in').forEach((n) => n.classList.remove('view-in')), 260);
   }
 
   function goto(date, view) {
     state.cursor = R.startOfDay(date);
     state.miniCursor = null;
     let reset = false;
-    if (state.mode !== 'calendar') { state.mode = 'calendar'; reset = true; }
+    if (state.mode === 'split') splitLeave();
+    if (state.mode !== 'calendar') { if (PANE) HOST.mode(PANE, 'calendar'); state.mode = 'calendar'; reset = true; }
     if (view && view !== state.view) { state.view = view; reset = true; }
     if (reset) save();
     render({ resetScroll: reset });
@@ -866,6 +889,7 @@
     $('#library-nav').hidden = m !== 'library';
     if (m !== 'library') libSel.clear();
     $('#side-boards').hidden = m !== 'boards';
+    if (m === 'split') return splitPaint(); // up to four sections side by side (74-split.js)
     if (m === 'boards') return renderBoards();
     if (m === 'library') { document.title = `${libUI.tab === 'life' ? 'Life Notes' : libUI.tab === 'cards' ? 'Flashcards' : libUI.tab === 'sheets' ? 'Sheets' : libUI.tab === 'code' ? 'Code' : libUI.tab === 'vault' ? 'Vault' : libUI.tab === 'online' ? 'Online library' : 'Library'} — Helium Workspace`; return renderLibrary(); }
     if (m === 'desktop') { document.title = 'Desktop — Helium Workspace'; return renderDesktop(); }
@@ -3379,7 +3403,7 @@
       reach.checked = m.done;
       reach.title = 'Reached';
       reach.setAttribute('aria-label', `${m.title.includes(PV_BAR) ? PV_SPOKEN : m.title}: reached`);
-      reach.onchange = () => { const before = snapshot(); state.events = state.events.map((x) => { if (x.id !== m.id) return x; const n = { ...x, updated: new Date().toISOString() }; if (reach.checked) n.reached = true; else delete n.reached; return n; }); save(); render(); undoable(reach.checked ? `Reached ${m.title}` : `${m.title} is open again`, before); };
+      reach.onchange = () => { const before = snapshot(); state.events = state.events.map((x) => { if (x.id !== m.id) return x; const n = { ...x, updated: new Date().toISOString() }; if (reach.checked) n.reached = true; else delete n.reached; return n; }); save(); render(); undoable(reach.checked ? `Reached “${m.title}”` : `“${m.title}” is open again`, before); };
       label.append(reach, t, el('span', m.end < today && !m.done ? 'over' : 'set-hint', prDay(m.end)), prMeter(p.done, p.total), el('span', 'set-hint', p.total ? `${p.done}/${p.total}` : ''));
       if (m.start >= sp.from && m.end <= sp.to) {
         const long = m.start !== m.end;
@@ -4205,11 +4229,12 @@
 
   // ---------- toast ----------
   let toastTimer;
-  // While Stream privacy is on a toast says only "Notification" unless the caller marks its words
-  // as safe (fixed app wording with nothing of yours in it): { safe: true }.
+  // While Stream privacy is on, names in “quotes”, addresses, folders and file names are covered
+  // (cover.js) and the rest still says what happened; at Strict a toast says only "Notification".
+  // { safe: true }: fixed app wording with nothing of yours in it, shown as it is.
   function toast(msg, action, opts) {
     const t = $('#toast');
-    t.replaceChildren(el('span', null, PV.on && !(opts && opts.safe) ? PV_GENERIC : msg));
+    t.replaceChildren(el('span', null, !PV.on || (opts && opts.safe) ? msg : PV.level === 'strict' ? PV_GENERIC : Cover.message(msg)));
     if (action) {
       const b = el('button', 'link', action.label);
       b.style.marginLeft = '14px';
@@ -4351,6 +4376,8 @@
     if (bg) root.setProperty('--notes-bg', bg); else root.removeProperty('--notes-bg');
     document.body.classList.toggle('notes-bg', !!bg);
     document.body.classList.toggle('notes-bg-light', !!bg && inkFor(bg) !== '#fff' && inkFor(bg) !== '#ffffff');
+    if (PANE) return; // the window, the sound and the clock are the host's
+    splitTellParts('settings');
     if (api) api.applySettings({ theme: s.theme, zoom: s.zoom, closeToTray: s.closeToTray, spellcheck: s.spellcheck });
     if (api && api.musicOutput) api.musicOutput(typeof s.soundOut === 'string' ? s.soundOut : '').catch(() => {});
     tickClock();
@@ -4365,6 +4392,7 @@
     if (key === 'quickCapture') return applyQuickHotkey().then(render);
     if (key === 'ytReroute') return applyReroute().then(render);
     applySettings();
+    if (PANE) paneAsk('applySettings');
     render();
   }
 
@@ -5240,7 +5268,11 @@
   document.addEventListener('pointermove', (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
   // Space held = "hand" for moving around the notes space
   let spaceDown = false;
-  const isTyping = (t) => !!(t instanceof Element && t.closest('input, textarea, select, [contenteditable]'));
+  // Is this somewhere text goes? The one test every shortcut asks before it acts on a plain key.
+  // The code editor counts by its own class: on Chromium 121 and later it types through EditContext,
+  // whose element is an ordinary <div> with no contenteditable, so W, R and A used to open panels.
+  const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .monaco-editor, .native-edit-context';
+  const isTyping = (t) => !!(t instanceof Element && (t.closest(TYPING) || t.isContentEditable || t.editContext));
   document.addEventListener('keydown', (e) => { if (e.key === ' ' && !isTyping(e.target) && state.mode === 'notes') { spaceDown = true; e.preventDefault(); const w = wallEl(); if (w) w.classList.add('hand'); } });
   document.addEventListener('keyup', (e) => { if (e.key === ' ') { spaceDown = false; const w = wallEl(); if (w) w.classList.remove('hand'); } });
   window.addEventListener('blur', () => { spaceDown = false; });
@@ -5861,6 +5893,7 @@
   }
 
   function openAlarms(show, tab) {
+    if (PANE) return paneAsk('openAlarms', show, tab);
     if (tab) clockTab = tab;
     const pop = $('#alarm-pop');
     pop.hidden = show === undefined ? !pop.hidden : !show;
@@ -6338,6 +6371,7 @@
   }
 
   function paintWidgets() {
+    if (PANE) return undefined; // Widgets are the host's
     return slow('draw widgets', () => keepPlace(() => paintWidgetsNow(), $('#widgets-body')));
   }
   function paintWidgetsNow() {
@@ -6350,12 +6384,14 @@
     body.replaceChildren(...[webSearchCard(), noteToSelfCard(), habitsCard(), weatherCard(), remindersCard(), calcCard(), newsCard(), gmailCard(), sttCard(), fidgetCard(), petCard(), gamesCard(), ambientCard(), toolsCard(), clockToolsCard(), worldCardSmall(), todayCard(), musicCard()].filter(Boolean));
   }
   function openWidgets() {
+    if (PANE) return paneAsk('openWidgets');
     $('#widgets').hidden = false;
     requestAnimationFrame(() => $('#widgets').classList.add('open'));
     paintWidgets();
     refreshWeather();
   }
   function closeWidgets() {
+    if (PANE) return paneAsk('closeWidgets');
     const p = $('#widgets');
     p.classList.remove('open');
     chessEndWorker(); // the computer stops thinking with the panel shut; it picks up when the Games card is shown again
@@ -8078,7 +8114,7 @@
       if (libUI.tab === 'code') cl.stale = true; // as a click on the tab does
       renderLibrary();
     }), { passive: false });
-    if (!api) return;
+    if (!api || PANE) return;
     // files removed last time are really deleted now (until then Ctrl + Z could bring them back)
     const used = new Set(LIB().items.map((x) => x.file).filter(Boolean));
     const trash = (LIB().trash || []).filter((f) => !used.has(f));
@@ -8204,7 +8240,7 @@
     dropToLibrary(files, { folders, desktop: state.mode === 'desktop' ? deskUI.folder || null : undefined });
   });
   // a drop on a site page: Rust kept the files (it had their paths); file them here
-  if (api && api.onLibraryDropped) api.onLibraryDropped((got) => {
+  if (api && !PANE && api.onLibraryDropped) api.onLibraryDropped((got) => {
     const added = [];
     addLibraryFiles((got && got.items) || [], { shelfFor: dropShelf, added });
     dropSaid(added, got && got.error ? [got.error] : got && got.skipped ? [`${plural(got.skipped, 'item')} (folders, or files that could not be read)`] : [], 0, false);
@@ -8220,6 +8256,7 @@
     if (!$('#music-pop').hidden) renderMusic();
   }
   function musicToggle() {
+    if (PANE) return paneAsk('musicToggle');
     if (onlineNow && toggleOnline()) return;
     Music.toggle().catch(() => toast('Could not play that.'));
   }
@@ -8330,6 +8367,7 @@
     onlineSection(pop);
   }
   function openMusic(show) {
+    if (PANE) return paneAsk('openMusic', show);
     const pop = $('#music-pop');
     pop.hidden = show === undefined ? !pop.hidden : !show;
     if (!pop.hidden) {
@@ -8617,6 +8655,7 @@
   }
 
   function openPalette(show, preset) {
+    if (PANE) return paneAsk('openPalette', show, preset);
     const o = $('#palette');
     const open = show === undefined ? o.hidden : !!show;
     clearTimeout(palTimer);
@@ -8656,14 +8695,14 @@
   // ---------- web searches offered in Ctrl+K, the Widgets card and the Desktop (they open the browser; nothing is fetched here) ----------
   const SEARCH_SCOPES_MAX_SITES = 10;
   const WEB_PREFIX = /^\?\s*/;
-  // where results open: the browser, or (Show results here) the Helium Reader window
-  const webInApp = () => !!(api && api.readerOpen && state.settings.webInApp);
+  // where results open: your browser, or (Show results here) a tab in Internet
+  const webInApp = () => !!(watchHas() && state.settings.webInApp);
   function webSearch(scope, text) {
     const words = String(text || '').trim().slice(0, 500);
     if (!words) return toast('Type what to search for first.');
     if (!api) return toast('This needs the desktop app.');
-    const open = webInApp() ? api.readerOpen(scope.url(words)) : api.openExternal(scope.url(words));
-    open.then(() => { if (!$('#palette').hidden) openPalette(false); }).catch(() => toast(webInApp() ? 'Could not open the reader window.' : 'Could not open the browser.'));
+    if (webInApp()) { if (!$('#palette').hidden) openPalette(false); return browseHere(scope.url(words), 'watch', words); }
+    api.openExternal(scope.url(words)).then(() => { if (!$('#palette').hidden) openPalette(false); }).catch(() => toast('Could not open the browser.'));
   }
   const webRows = (text) => searchScopes().map((sc) => ({ kind: 'action', title: `${sc.label} for “${text.slice(0, 60)}”`, hint: webInApp() ? 'opens here' : 'opens browser', fn: () => webSearch(sc, text) }));
   // A search box for the web: words, which site, and Search. Used by the Widgets card and the Desktop.
@@ -8687,10 +8726,10 @@
     const opts = el('div', 'web-opts');
     const here = el('label', 'web-here');
     const tick = el('input');
-    tick.type = 'checkbox'; tick.checked = webInApp(); tick.disabled = !(api && api.readerOpen);
+    tick.type = 'checkbox'; tick.checked = webInApp(); tick.disabled = !watchHas();
     tick.onchange = () => { state.settings.webInApp = tick.checked; save(); document.querySelectorAll('.web-here input').forEach((t) => { t.checked = tick.checked; }); };
     here.append(tick, document.createTextNode(' Show results here'));
-    here.title = 'Open results in Helium’s own reader window instead of your browser';
+    here.title = 'Open results in a tab in Internet, inside Helium, instead of your browser';
     const more = el('button', 'web-more', 'Sites…');
     more.type = 'button'; more.title = 'Choose the sites listed here'; more.setAttribute('aria-label', 'Choose the sites listed here');
     more.onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); searchScopesMenu(r.left, r.bottom + 4); };
@@ -8851,6 +8890,7 @@
   }
   // Opens the clock panel on Reminders; with a reminder, straight into editing it.
   function openReminders(r) {
+    if (PANE) return paneAsk('openReminders', r);
     openAlarms(true, 'reminders');
     if (r) { remindEdit = { ...r }; renderAlarms(); }
   }
@@ -9564,7 +9604,7 @@
   }
   async function calcCopy(value) {
     const plain = Calc.format(value, { sci: calc.sci }); // no thin spaces, so it pastes as a number
-    try { if (api) await api.copyText(plain); else await navigator.clipboard.writeText(plain); toast(`Copied ${plain}`); } catch { toast('Could not copy.'); }
+    try { if (api) await api.copyText(plain); else await navigator.clipboard.writeText(plain); toast(`Copied “${plain}”`); } catch { toast('Could not copy.'); }
   }
   // Behaviour shared by the panel's input and the widget's: live answer, Enter, history with
   // the arrow keys, and "ans" filled in when a line starts with an operator.
@@ -9726,6 +9766,7 @@
     pop.append(head, input, outRow, pickers, keys, vars, hist, foot);
   }
   function openCalc(show) {
+    if (PANE) return paneAsk('openCalc', show);
     const pop = $('#calc-pop');
     pop.hidden = show === undefined ? !pop.hidden : !show;
     if (pop.hidden) return;
@@ -9917,7 +9958,7 @@
     if (bc) bc.shelves.push(shelf);
     save();
     renderLibrary();
-    undoable(bc ? `Moved “${shelf}” into ${bc.name}` : `Took “${shelf}” out of its bookcase`, before);
+    undoable(bc ? `Moved “${shelf}” into “${bc.name}”` : `Took “${shelf}” out of its bookcase`, before);
   }
   function newShelfIn(bc) {
     askName({ heading: `New shelf in ${bc.name}`, name: '', onSave: (n) => {
@@ -10687,6 +10728,8 @@
       const [keep, other] = better ? [{ ...it, also: had.also }, had] : [had, it];
       for (const k of ['summary', 'authors', 'year', 'venue', 'pageUrl']) if (!keep[k] && other[k]) keep[k] = other[k];
       keep.also = [...new Set([...keep.also, other.source].filter((x) => x !== keep.source))];
+      // every free copy any source knew of: the download tries them in turn (28b-downloads.js)
+      keep.otherUrls = [...new Set([...(keep.otherUrls || []), ...(other.fileExt === keep.fileExt ? [other.fileUrl, ...(other.otherUrls || [])] : [])])].filter((u) => u && u !== keep.fileUrl).slice(0, 5);
       if (better) { out[out.indexOf(had)] = keep; byDoi.set(doi, keep); }
     }
     return out;
@@ -10701,7 +10744,7 @@
   // a search result is data from the internet: keep only the fields we know, as text
   const litClean = (it) => (it && typeof it.id === 'string' && typeof it.title === 'string' && LIT_ACCESS[it.access]
     ? { source: String(it.source), id: it.id, title: it.title, authors: String(it.authors || ''), year: String(it.year || ''), venue: String(it.venue || ''), summary: String(it.summary || ''),
-      access: it.access, fileUrl: safeLink(it.fileUrl), fileExt: ['pdf', 'epub', 'txt'].includes(it.fileExt) ? it.fileExt : '', pageUrl: safeLink(it.pageUrl), doi: String(it.doi || '') } : null);
+      access: it.access, fileUrl: safeLink(it.fileUrl), fileExt: ['pdf', 'epub', 'txt'].includes(it.fileExt) ? it.fileExt : '', otherUrls: (Array.isArray(it.otherUrls) ? it.otherUrls : []).map(safeLink).filter(Boolean).slice(0, 5), pageUrl: safeLink(it.pageUrl), doi: String(it.doi || '') } : null);
   const litError = (e) => { const m = String(e && e.message || e); return m === 'offline' ? 'no internet connection' : m; };
 
   async function litFetch(query, newest) {
@@ -10777,19 +10820,11 @@
     renderLibrary();
     toast('Saved to your Library as a citation you can add notes to.');
   }
-  async function litDownload(it, btn) {
+  function litDownload(it) {
     if (!it.fileUrl || !it.fileExt) return;
-    btn.disabled = true;
-    btn.textContent = 'Downloading…';
-    try {
-      const f = await api.onlineDownload(it.fileUrl, it.fileExt, it.title);
-      LIB().items.push({ id: uid(), file: f.file, title: it.title, ext: f.ext || it.fileExt, size: f.size || 0, shelf: allShelves().includes(litShelf(it)) ? litShelf(it) : allShelves()[0], tags: ['downloaded'], added: new Date().toISOString(), pos: null, origin: litOrigin(it) });
-      save();
-      toast(`Saved “${it.title.slice(0, 60)}” to your Library. It now works offline.`);
-    } catch (e) {
-      toast('Could not download: ' + litError(e));
-    }
-    if (state.mode === 'library' && libUI.tab === 'online') renderLibrary();
+    const p = dlStart({ url: it.fileUrl, others: it.otherUrls, ext: it.fileExt, title: it.title, shelf: litShelf(it), origin: litOrigin(it), page: it.pageUrl });
+    if (state.mode === 'library' && libUI.tab === 'online') renderLibrary(); // its row now shows how far it is
+    return p;
   }
 
   // Unpaywall looks a DOI up and says whether a free copy exists. It asks for an email address.
@@ -10830,19 +10865,16 @@
     toast(found ? `Free copies found for ${found} of ${todo.length}.` : `No free copies are known for these ${todo.length}.`);
     if (state.mode === 'library' && libUI.tab === 'online') renderLibrary();
   }
-  // "View in Library": the page in the app's reader window (src-tauri/src/reader.rs)
-  function readerOpen(url) {
-    if (!api || !api.readerOpen) return toast('This needs the desktop app.');
-    api.readerOpen(url).catch((e) => toast(String(e && e.message || e)));
-  }
+  // a download that a tab, or a web app's window, put into the Library
   function readerSaved(m) {
     if (!m || typeof m !== 'object') return;
     if (Array.isArray(m.library) && m.library.length) {
       addLibraryFiles(m.library);
       const item = LIB().items.find((x) => x.file === m.library[0].file);
-      toast(`Saved to your Library: ${m.library.map((x) => x.name || x.file).join(', ')}`, item ? { label: 'Open', fn: () => openLibrary(item.id) } : undefined);
+      if (item) dlNote(item.title, item.id);
+      toast(`Saved to your Library: ${m.library.map((x) => `“${x.name || x.file}”`).join(', ')}`, item ? { label: 'Open', fn: () => openLibrary(item.id) } : undefined);
     }
-    else if (m.downloads) toast(m.ok === false ? `Could not save ${m.downloads}.` : `Saved to your Downloads folder: ${m.downloads}`);
+    else if (m.downloads) toast(m.ok === false ? `Could not save “${m.downloads}”.` : `Saved to your Downloads folder: “${m.downloads}”`);
     else if (m.error) toast('Could not add the download to the Library: ' + m.error);
   }
   // one small search per ticked source, to see which answer from this computer's network
@@ -10885,11 +10917,14 @@
     const mine = litInLibrary(it);
     const act = (label, cls, fn, tip) => { const b = el('button', 'btn ' + cls, label); b.type = 'button'; if (tip) b.title = tip; b.onclick = () => fn(b); acts.append(b); };
     if (mine) act('Open', 'primary', () => openLibrary(mine.id), 'It is in your Library');
-    else if (it.access === 'download') act('Download', 'primary', (b) => litDownload(it, b), 'Save it into your Library for offline reading');
-    if (it.pageUrl) act('View in Library', 'ghost', () => readerOpen(it.pageUrl), 'Shows the page in the app’s own reader; links you follow stay there, and PDFs you open go into your Library');
+    else if (it.access === 'download' && !(dlFor(litKey(it)) && dlFor(litKey(it)).state !== 'done')) // else its row has Stop or Try again
+      act('Download', 'primary', () => litDownload(it), 'Save it into your Library for offline reading');
+    if (it.pageUrl) act('View in Library', 'ghost', () => browseHere(it.pageUrl, 'library', it.title), 'Shows the page here, in Library › Browser. A PDF you save there goes into your Library');
     if (it.pageUrl) act(it.access === 'paid' ? 'Publisher’s page' : it.access === 'online' ? 'Read online' : 'Open page', 'ghost', () => api.openExternal(it.pageUrl).catch(() => toast('Could not open the page.')), 'Opens in your web browser');
     if (!mine && it.access === 'paid' && it.doi) act('Find a free copy', 'ghost', (b) => litFreeCopy(it, b), 'Asks Unpaywall whether a free, legal copy exists anywhere');
     if (!mine) act('Save citation', 'ghost', () => litSaveCitation(it), 'Keep the details and summary in your Library, with room for your notes');
+    const dl = !mine && dlFor(litKey(it));
+    if (dl) { const box = el('div'); box.dataset.litDl = litKey(it); litDlFill(box, dl); main.append(box); }
     row.append(badge, main, acts);
     return row;
   }
@@ -10964,7 +10999,8 @@
     go.type = 'submit';
     go.disabled = litUI.busy;
     bar.onsubmit = (e) => { e.preventDefault(); litSearch(); };
-    bar.append(input, el('span', 'lit-net', 'needs internet'), go);
+    const dls = el('button', 'tab-btn'); dls.type = 'button'; dls.id = 'lit-downloads'; dls.setAttribute('aria-label', 'Downloads'); dls.append(tabIcon('down')); dls.onclick = () => dlOpen();
+    bar.append(input, el('span', 'lit-net', 'needs internet'), go, dls);
     main.append(bar);
     const subjects = el('div', 'lit-subjects');
     subjects.setAttribute('role', 'group');
@@ -11053,6 +11089,173 @@
     setInterval(litAutoRefresh, LIT_AUTO_MS);
     setTimeout(litAutoRefresh, 20000); // shortly after start, once the app has settled
   }
+  // ---------- downloads (3.3.1): one list of everything being saved into the Library ----------
+  // Where it is drawn: the Downloads box (the arrow in the browser bar, the button in Library ›
+  // Online) and, for a search result, its own row. The files themselves are fetched and checked by
+  // Rust (online.rs `download`), which reports progress. The list keeps the last DL_KEEP; it is in
+  // the data file so a failed one can be tried again another day, and it is not an undo step.
+  const DL_KEEP = 40;
+  const DL_AT_ONCE = 3; // the rest wait their turn, to be polite to the sites
+  const DL_STATES = ['running', 'waiting', 'done', 'failed', 'stopped'];
+  const dlUI = { got: {}, listening: false };
+
+  const cleanDownloads = (list) => (Array.isArray(list) ? list : []).filter((d) => d && typeof d.id === 'string' && typeof d.title === 'string' && DL_STATES.includes(d.state)).slice(-DL_KEEP).map((d) => ({
+    id: d.id, title: d.title.slice(0, 200), url: safeLink(d.url), others: (Array.isArray(d.others) ? d.others : []).map(safeLink).filter(Boolean).slice(0, 5), ext: ['pdf', 'epub', 'txt'].includes(d.ext) ? d.ext : 'pdf',
+    // one that was running when Helium closed did not finish
+    state: d.state === 'running' || d.state === 'waiting' ? 'stopped' : d.state, error: String(d.error || '').slice(0, 300), at: Number.isFinite(d.at) ? d.at : 0, item: typeof d.item === 'string' ? d.item : null,
+    shelf: typeof d.shelf === 'string' ? d.shelf : '', origin: d.origin && typeof d.origin === 'object' ? d.origin : null, page: safeLink(d.page) }));
+  const dlFind = (id) => state.downloads.find((d) => d.id === id) || null;
+  const dlFor = (key) => [...state.downloads].reverse().find((d) => d.origin && d.origin.key === key) || null;
+  const dlLive = () => state.downloads.filter((d) => d.state === 'running' || d.state === 'waiting');
+
+  function dlListen() {
+    if (dlUI.listening || !api || !api.onDownloadProgress) return;
+    dlUI.listening = true;
+    api.onDownloadProgress(({ id, got, total }) => { if (!dlFind(id)) return; dlUI.got[id] = { got, total }; dlPaint(); });
+  }
+  // Starts one. { url, ext, title, others?, shelf?, origin?, page? }. Resolves to the Library item, or null.
+  function dlStart(o) {
+    if (!api || !api.onlineDownload) { toast('This needs the desktop app.'); return Promise.resolve(null); }
+    const url = safeLink(o.url);
+    if (!url) { toast('That file has no address to download from.'); return Promise.resolve(null); }
+    const same = state.downloads.find((d) => d.url === url && (d.state === 'running' || d.state === 'waiting'));
+    if (same) { dlOpen(); return Promise.resolve(null); }
+    const d = cleanDownloads([{ ...o, url, id: uid(), title: String(o.title || 'Download'), state: 'done', at: Date.now() }])[0];
+    d.state = 'waiting';
+    state.downloads = [...state.downloads, d].slice(-DL_KEEP);
+    return dlRun(d);
+  }
+  async function dlRun(d) {
+    dlListen();
+    d.error = '';
+    d.state = 'waiting';
+    d.at = Date.now();
+    state.downloads = [...state.downloads.filter((x) => x !== d), d]; // tried again: at the top of the list
+    dlPaint();
+    while (state.downloads.filter((x) => x.state === 'running').length >= DL_AT_ONCE) {
+      await new Promise((r) => setTimeout(r, 300));
+      if (d.state !== 'waiting') return null; // stopped while it waited
+    }
+    d.state = 'running';
+    dlPaint();
+    let item = null;
+    try {
+      const f = await api.onlineDownload({ id: d.id, url: d.url, others: d.others, ext: d.ext, title: d.title });
+      item = { id: uid(), file: f.file, title: d.title, ext: f.ext || d.ext, size: f.size || 0, shelf: allShelves().includes(d.shelf) ? d.shelf : allShelves()[0], tags: ['downloaded'], added: new Date().toISOString(), pos: null };
+      if (d.origin) item.origin = d.origin;
+      LIB().items.push(item);
+      d.state = 'done';
+      d.item = item.id;
+      const done = item.id;
+      toast(`Saved “${d.title.slice(0, 60)}” to your Library. It now works offline.`, { label: 'Open', fn: () => openLibrary(done) });
+    } catch (e) {
+      const why = litError(e);
+      d.state = why === 'stopped' ? 'stopped' : 'failed';
+      d.error = why === 'stopped' ? '' : why;
+      if (d.state === 'failed') toast(`Could not download: ${why}`, { label: 'Details', fn: () => dlOpen() });
+    }
+    delete dlUI.got[d.id];
+    save(item ? undefined : { quiet: true });
+    dlPaint();
+    if (state.mode === 'library' && (libUI.tab === 'online' || libUI.tab === 'shelves') && !libUI.open) renderLibrary();
+    return item;
+  }
+  function dlStop(id) {
+    const d = dlFind(id);
+    if (!d) return;
+    if (d.state === 'waiting') { d.state = 'stopped'; return dlPaint(); }
+    if (d.state === 'running' && api.onlineDownloadStop) api.onlineDownloadStop(id).catch(() => {});
+  }
+  // a file saved by the browser itself (a tab): it is already in the Library
+  function dlNote(title, item) {
+    state.downloads = [...state.downloads, { id: uid(), title: String(title).slice(0, 200), url: '', others: [], ext: 'pdf', state: 'done', error: '', at: Date.now(), item, shelf: '', origin: null, page: '' }].slice(-DL_KEEP);
+    save({ quiet: true });
+    dlPaint();
+  }
+
+  const dlHidden = (d) => (d.item && libItem(d.item) ? pvItemHidden(libItem(d.item)) || pvGoneLib(libItem(d.item)) : pvHides('title') || pvWordHit(d.title));
+  function dlWords(d) {
+    if (d.state === 'waiting') return 'Waiting for its turn';
+    if (d.state === 'done') return d.item && libItem(d.item) ? 'In your Library' : 'Saved, and removed since';
+    if (d.state === 'stopped') return 'Stopped';
+    if (d.state === 'failed') return d.error || 'Failed';
+    const p = dlUI.got[d.id];
+    if (!p || !p.got) return 'Starting…';
+    return p.total ? `${Math.min(99, Math.floor((p.got / p.total) * 100))}% of ${fmtBytes(p.total)}` : fmtBytes(p.got);
+  }
+  function dlActs(d, small) {
+    const acts = el('div', 'dl-acts');
+    const act = (label, cls, fn, tip) => { const b = el('button', `btn ${cls}${small ? ' wg-mini' : ''}`, label); b.type = 'button'; if (tip) b.title = tip; b.onclick = fn; acts.append(b); };
+    if (d.state === 'running' || d.state === 'waiting') act('Stop', 'ghost', () => dlStop(d.id));
+    else if (d.state === 'done' && d.item && libItem(d.item)) act('Open', 'primary', () => { dlClose(); openLibrary(d.item); });
+    else {
+      if (d.url) act('Try again', 'primary', () => dlRun(d));
+      if (d.page) act('Open its page', 'ghost', () => { dlClose(); browseHere(d.page, 'library', d.title); }, 'Opens the page here, in Library › Browser. A PDF you save there goes into your Library too.');
+    }
+    return acts;
+  }
+  function dlRow(d) {
+    const row = el('div', `dl-row dl-${d.state}`);
+    row.dataset.dl = d.id;
+    const main = el('div', 'dl-main');
+    const p = dlUI.got[d.id];
+    main.append(el('div', 'dl-title', dlHidden(d) ? PV_BAR : d.title), el('div', 'set-hint', dlWords(d)));
+    if (d.state === 'running') {
+      const bar = el('progress', 'dl-bar');
+      if (p && p.total) { bar.max = p.total; bar.value = p.got; }
+      bar.setAttribute('aria-label', 'Download progress');
+      main.append(bar);
+    }
+    row.append(main, dlActs(d));
+    return row;
+  }
+  // The Downloads box. Built when opened and emptied when closed, so nothing of it stays behind.
+  function dlOpen() {
+    const o = $('#dl-overlay');
+    o.hidden = false;
+    dlPaint();
+    const x = $('#dl-close');
+    x.onclick = dlClose;
+    o.onmousedown = (e) => { if (e.target === o) dlClose(); };
+    o.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dlClose(); } };
+    $('#dl-clear').onclick = () => { state.downloads = dlLive(); save({ quiet: true }); dlPaint(); };
+    x.focus();
+  }
+  function dlClose() {
+    const o = $('#dl-overlay');
+    if (o.hidden) return;
+    o.hidden = true;
+    $('#dl-list').replaceChildren();
+    o.onmousedown = o.onkeydown = null;
+  }
+  // everything on screen that shows a download, painted where it is
+  function dlPaint() {
+    if (!$('#dl-overlay').hidden) {
+      const list = [...state.downloads].reverse();
+      const box = $('#dl-list');
+      const focus = document.activeElement && box.contains(document.activeElement);
+      box.replaceChildren(...(list.length ? list.map(dlRow) : [el('p', 'set-hint dl-none', 'Nothing yet. Papers and books you download from Library › Online or from a web page show here.')]));
+      $('#dl-clear').hidden = list.length === dlLive().length;
+      if (focus) $('#dl-close').focus();
+    }
+    for (const n of document.querySelectorAll('.lit-dl[data-lit-dl]')) { const d = dlFor(n.dataset.litDl); if (d) litDlFill(n, d); }
+    dlBadge();
+  }
+  function dlBadge() {
+    const n = dlLive().length;
+    for (const b of document.querySelectorAll('#tab-downloads, #lit-downloads')) { b.classList.toggle('busy', n > 0); b.title = n ? `Downloads (${n} running)` : 'Downloads'; }
+  }
+  // the line under a search result while its file is being fetched, or when it could not be
+  function litDlFill(box, d) {
+    const p = dlUI.got[d.id];
+    box.className = `lit-dl dl-${d.state}`;
+    box.replaceChildren();
+    if (d.state === 'done') return;
+    box.append(el('span', 'set-hint', d.state === 'failed' ? `Could not download it: ${d.error}` : dlWords(d)));
+    if (d.state === 'running') { const bar = el('progress', 'dl-bar'); if (p && p.total) { bar.max = p.total; bar.value = p.got; } bar.setAttribute('aria-label', 'Download progress'); box.append(bar); }
+    box.append(dlActs(d, true));
+  }
+  window.heliumDiagnostics.downloads = () => state.downloads.map((d) => ({ ...d }));
   // ---------- Library: templates, links between items, notes on items, citation export ----------
   // The pure parts (citation text, finding links) live in refs.js. This part is the buttons and panels.
   const TEMPLATE_MAX = 50; // saved templates; the built-in ones do not count
@@ -11204,6 +11407,7 @@
 
   const quickRead = () => Remind.parse($('#qc-input').value, new Date());
   function openQuick(restore) {
+    if (PANE) return paneAsk('openQuick', restore);
     quickRestore = restore === 'hide' || restore === 'minimize' ? restore : '';
     $('#qc-input').value = '';
     $('#qc-hint').textContent = QUICK_HINT;
@@ -11678,6 +11882,7 @@
   }
   // something good happened in the app: wake up, look pleased, say it
   function petReact(text) {
+    if (PANE) return paneAsk('petReact', text);
     if (!pet.el) return;
     pet.lastTouch = Date.now();
     pet.happyUntil = Date.now() + Pet.HAPPY_MS;
@@ -11813,6 +12018,7 @@
   }
   // (re)creates or removes the character to match the setting; safe to call at any time
   function petApply() {
+    if (PANE) return paneAsk('petApply');
     const p = petPrefs();
     petVrmDrop();
     if (pet.el) { pet.el.remove(); pet.el = null; }
@@ -11836,10 +12042,13 @@
   function petCard() {
     const p = petPrefs();
     const card = el('section', 'wg');
+    const turn = (v) => { p.on = v; save(); petApply(); paintWidgets(); if (v) petSay('Hello!'); };
+    // picking a character is asking to see it: the choices are always here, and picking one turns it on
+    const picked = () => { if (!p.on) return turn(true); save(); petApply(); paintWidgets(); };
     const head = el('div', 'wg-head');
-    head.append(el('h3', null, 'Character'), switchCtl(!!p.on, (v) => { p.on = v; save(); petApply(); paintWidgets(); if (v) petSay('Hello!'); }));
+    head.append(el('h3', null, 'Character'), switchCtl(!!p.on, turn));
     card.append(head);
-    if (!p.on) { card.append(el('div', 'set-hint', 'A little companion that lives on the window. Pet it, carry it, throw it.')); return card; }
+    if (!p.on) card.append(el('div', 'set-hint', 'A little companion that lives on the window. Pet it, carry it, throw it. Pick one, or use your own picture or model.'));
     const row = el('div', 'wg-row');
     const pick = el('select', 'lib-sort');
     pick.id = 'pet-kind';
@@ -11852,7 +12061,7 @@
       const f = file.files[0];
       file.value = '';
       if (!f) return;
-      try { p.img = await shrinkImage(f); p.kind = 'own'; save(); petApply(); paintWidgets(); } catch { toast('Could not use that picture.'); }
+      try { p.img = await shrinkImage(f); p.kind = 'own'; picked(); } catch { toast('Could not use that picture.'); }
     };
     const vfile = el('input');
     vfile.type = 'file'; vfile.accept = '.vrm'; vfile.hidden = true;
@@ -11861,13 +12070,24 @@
       if (pick.value === 'own' && !p.img) { pick.value = p.kind; return file.click(); }
       if (pick.value === 'vrm' && !petVrmOk(p.vrm)) { pick.value = p.kind; return vfile.click(); }
       if (pick.value === 'l2d' && !petL2dOk(p.l2d)) { pick.value = p.kind; return petL2dPick(); }
-      p.kind = pick.value; save(); petApply();
+      p.kind = pick.value; picked();
     };
     const call = el('button', 'btn ghost wg-mini', 'Call it over');
     call.id = 'pet-call';
     call.onclick = () => { pet.walkTo = null; pet.fly = null; pet.x = Math.max(0, Math.min(innerWidth - petW(), innerWidth / 2 - petW() / 2)); pet.y = petFloor(); petPlace(); petReact('Here!'); };
-    row.append(pick, call, file, vfile);
-    card.append(row, petSizeSlider());
+    row.append(pick, file, vfile);
+    if (p.on) row.append(call);
+    // the two things people look for first, as buttons rather than lines in a list
+    const own = el('div', 'wg-row');
+    for (const [label, tip, fn] of [['Add a picture…', 'A PNG, JPEG, GIF or WebP of your own', () => file.click()], ['Add a VRM model…', 'A 3D character of your own (.vrm)', () => vfile.click()], ['Add a Live2D model…', 'A Cubism 3 or newer model of your own', () => petL2dPick()]]) {
+      const b = el('button', 'btn ghost wg-mini', label);
+      b.type = 'button';
+      b.title = tip;
+      b.onclick = fn;
+      own.append(b);
+    }
+    own.id = 'pet-own';
+    card.append(row, own, petSizeSlider());
     if (p.kind === 'own') { const change = el('button', 'link', 'Choose another picture'); change.onclick = () => file.click(); card.append(change); }
     if (p.kind === 'l2d') {
       const change = el('button', 'link', 'Choose another Live2D model'); change.onclick = () => petL2dPick();
@@ -12699,7 +12919,9 @@
       items.push({ id: x.id, kind: x.kind, name: String(x.name || (x.kind === 'folder' ? 'Folder' : x.kind === 'web' ? 'Web app' : 'Program')).slice(0, 80),
         ...(x.kind === 'app' ? { path: x.path, icon: validIcon(x.icon) ? x.icon : '' } : {}),
         ...(x.kind === 'web' ? { url: webAppUrl(x.url) } : {}),
-        ...(x.kind === 'file' ? { libFile: x.libFile, ext: String(x.ext || '').slice(0, 12) } : {}), parent: typeof x.parent === 'string' ? x.parent : null });
+        ...(x.kind === 'file' ? { libFile: x.libFile, ext: String(x.ext || '').slice(0, 12) } : {}), parent: typeof x.parent === 'string' ? x.parent : null,
+        // 3.3.1: an icon you chose, and whether it is kept in the Dock
+        ...(cleanDeskFace(x.face) ? { face: cleanDeskFace(x.face) } : {}), ...(x.dock === true ? { dock: true } : {}) });
     }
     // an item whose folder has gone (or a folder inside a folder) goes back on the Desktop
     const folders = new Set(items.filter((x) => x.kind === 'folder').map((x) => x.id));
@@ -12817,11 +13039,11 @@
     }
     if (it.kind === 'web') {
       if (!api || !api.webappOpen) return toast('Web apps need the desktop app.');
-      try { await api.webappOpen(webAppWin(it), it.name, it.url); } catch (e) { toast(`${it.name} could not open: ${String(e && e.message || e)}`); }
+      try { await api.webappOpen(webAppWin(it), it.name, it.url); } catch (e) { toast(`“${it.name}” could not open: ${String(e && e.message || e)}`); }
       return;
     }
     if (!api || !api.launcherOpen) return toast('Starting programs needs the desktop app.');
-    try { await api.launcherOpen(it.path); toast(`Starting ${it.name}…`); petReact('Have fun!'); } catch (e) { toast(String(e && e.message || e)); }
+    try { await api.launcherOpen(it.path); toast(`Starting “${it.name}”…`); petReact('Have fun!'); } catch (e) { toast(String(e && e.message || e)); }
   }
   async function deskPick() {
     if (!api || !api.launcherPick) return toast('This needs the desktop app.');
@@ -12866,6 +13088,8 @@
       it.kind === 'file' && deskLibItem(it) ? { label: 'Show in folder', fn: () => api.libraryReveal(it.libFile).catch((e) => toast('Could not show it: ' + (e && e.message || e))) } : false,
       it.kind === 'web' ? { label: 'Open in my browser', fn: () => api && api.openExternal(it.url).catch(() => toast('Could not open the browser.')) } : false,
       it.kind === 'web' ? { label: 'Edit name and address…', fn: () => deskWebForm(it) } : false,
+      { label: 'Change icon…', fn: () => deskFaceForm(it) },
+      deskLook().dock && (deskDockItems().some((d) => d.id === it.id) ? { label: 'Take off the Dock', fn: () => deskDockKeep(it, false) } : { label: 'Keep in the Dock', fn: () => deskDockKeep(it, true) }),
       { label: 'Rename', fn: () => askName({ heading: 'Rename', name: it.name, maxLength: 80, onSave: (n) => { it.name = n.trim() || it.name; save(); renderDesktop(); } }) },
       it.kind !== 'folder' && it.parent ? { label: 'Move to the Desktop', fn: () => deskMove(it.id, null) } : false,
       ...(it.kind !== 'folder' ? folders.filter((f) => f.id !== it.parent).map((f) => ({ label: `Move to “${f.name}”`, fn: () => deskMove(it.id, f.id) })) : []),
@@ -12883,23 +13107,7 @@
     tile.title = it.kind === 'folder' ? `${it.name} (folder)` : it.kind === 'web' ? `${it.name}\n${webHost(it.url)} · needs internet\nDouble-click to open` : it.kind === 'file' ? `${it.name}${it.ext ? `.${it.ext}` : ''}\nKept in your Library · double-click to open` : `${it.name}\nDouble-click to start`;
     if (it.kind === 'web') tile.classList.add('web');
     if (it.kind === 'file') tile.classList.add('file');
-    const pic = el('span', 'dt-icon');
-    if (it.kind === 'folder') {
-      pic.classList.add('dt-folder');
-      const inside = deskIn(it.id).slice(0, 4);
-      for (const x of inside) { const m = el('span', 'dt-mini'); if (x.icon) { const img = el('img'); img.src = x.icon; img.alt = ''; m.append(img); } else m.textContent = x.name[0] || '?'; pic.append(m); }
-    } else if (it.icon) {
-      const img = el('img'); img.src = it.icon; img.alt = ''; img.draggable = false; pic.append(img);
-    } else if (it.kind === 'file') {
-      // a file: a page with its kind on it (PDF, FASTA…)
-      pic.classList.add('dt-file');
-      pic.textContent = (it.ext || 'file').slice(0, 5).toUpperCase();
-    } else {
-      pic.classList.add('dt-letter');
-      pic.textContent = (it.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase();
-      let h = 0; for (const ch of it.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-      pic.style.background = DESKTOP_TILE_COLOURS[h % DESKTOP_TILE_COLOURS.length];
-    }
+    const pic = deskFace(it); // yours if you chose one (44b-desk-dock.js)
     tile.append(pic, el('span', 'dt-name', it.name));
     tile.onclick = () => { deskUI.sel = it.id; document.querySelectorAll('.dt-tile.sel').forEach((t) => t.classList.remove('sel')); tile.classList.add('sel'); };
     tile.ondblclick = () => deskOpen(it);
@@ -13021,7 +13229,9 @@
     };
     grid.onclick = (e) => { if (e.target === grid) { deskUI.sel = null; grid.querySelectorAll('.dt-tile.sel').forEach((t) => t.classList.remove('sel')); } };
     wrap.append(grid);
-    view.replaceChildren(wrap);
+    const dock = deskDock();
+    wrap.classList.toggle('with-dock', !!dock);
+    view.replaceChildren(...[wrap, dock].filter(Boolean));
     renderDesktopGrid();
     renderDeskSide();
     applyDeskBg();
@@ -13221,7 +13431,7 @@
     try {
       const saved = await api.librarySave(new File([blob], name, { type: blob.type }));
       addLibraryFiles([saved]);
-      toast(`Saved to your Library: ${name}`, { label: 'Open', fn: () => { setMode('library'); libUI.tab = 'shelves'; renderLibrary(); } });
+      toast(`Saved to your Library: “${name}”`, { label: 'Open', fn: () => { setMode('library'); libUI.tab = 'shelves'; renderLibrary(); } });
       return true;
     } catch (e) { toast('Could not save it: ' + (e && e.message || e)); return false; }
   }
@@ -13699,6 +13909,7 @@
     save({ quiet: true });
   }
   function gmailSchedule() {
+    if (PANE) return paneAsk('gmailSchedule');
     clearInterval(gmail.timer);
     gmail.timer = 0;
     if (!gmailOn()) return;
@@ -13913,6 +14124,7 @@
   const seqError = (e) => { const m = String(e && e.message || e); return m === 'offline' ? 'No internet connection. Try again when you are online.' : m; };
   // looks at every waiting run; each one asks NCBI only when its time has come
   function seqSchedule() {
+    if (PANE) return paneAsk('seqSchedule');
     clearTimeout(seqUI.timer);
     seqUI.timer = 0;
     if (!seqRuns().some((r) => r.status === 'waiting' || (r.chim && r.chim.status === 'running') || (r.marker && r.marker.status === 'waiting'))) return;
@@ -15349,12 +15561,13 @@
       if (!text.trim()) return toast('This PDF has no text to read (it may be scanned pictures).');
       raStart(text, `${it.title}, from page ${from + 1}`);
     };
-    bar.append(info, zoomOut, zoomTxt, zoomIn, find, findNote, say, ...(it.vault ? [] : [hlBtn, color, list]));
+    bar.append(info, zoomOut, zoomTxt, zoomIn, find, findNote, say, ...(it.vault ? [] : [hlBtn, color, list, ...pdfNoteWire(p, pages)]));
     const side = el('div', 'pdf-side'); side.hidden = true;
     const main = el('div', 'pdf-body');
-    main.append(pages, side);
+    main.append(pages, side, ...(p.notes ? [p.notes] : [])); // a vault PDF has no notes beside it: a note is not in the vault
     wrap.append(bar, main);
     body.append(wrap);
+    if (p.notes && state.settings.pdfNotes === true) pdfNoteOpen(p, true);
     const setZoom = (z) => { p.zoom = z; zoomTxt.textContent = `${Math.round(z * 100)}%`; pdfLayout(p); };
     zoomIn.onclick = () => setZoom(PDF_ZOOMS.find((z) => z > p.zoom + 0.01) || p.zoom);
     zoomOut.onclick = () => setZoom([...PDF_ZOOMS].reverse().find((z) => z < p.zoom - 0.01) || p.zoom);
@@ -15374,6 +15587,7 @@
       const s = document.getSelection();
       const ok = s && !s.isCollapsed && s.rangeCount && pages.contains(s.anchorNode) && pages.contains(s.focusNode);
       hlBtn.disabled = !ok;
+      if (p.sendBtn) p.sendBtn.disabled = !ok;
       hlBtn.title = ok ? 'Highlight the selected text' : 'Select some text first';
     };
     document.addEventListener('selectionchange', p.onSel);
@@ -15536,6 +15750,7 @@
     const side = p.wrap.querySelector('.pdf-side');
     const redraw = () => { save(); pdfMarks(p, pg); if (!side.hidden) pdfSide(p, side); };
     showMenu(x, y, [
+      p.notes && { label: 'Add to the note beside', fn: () => pdfNoteSend(p, h.text, h.page, h.note) },
       { label: h.note ? 'Change the note…' : 'Add a note…', fn: () => askName({ heading: 'Note on this highlight', name: h.note || '', maxLength: 1000, placeholder: 'Your note', onSave: (t) => { h.note = t.trim(); redraw(); } }) },
       ...PDF_COLORS.map(([c, n]) => ({ label: `${h.color === c ? '✓' : '  '} ${n}`, fn: () => { h.color = c; redraw(); } })),
       null,
@@ -15657,6 +15872,102 @@
     });
   }
 
+  // ---------- notes beside a PDF (3.3.1) ----------
+  // A Life Note open next to the pages: pick one or start one, write in it, and send the text you
+  // select (or a highlight) into it with its page number. Which note goes with which PDF is kept on
+  // the Library item (`noteId`). Locked and covered notes are not offered: they open in Life Notes.
+  // The column is part of the reader's element, so closing the PDF lets it go too.
+  const pdfNotePosts = () => vPosts().filter((x) => !x.locked && !pvItemHidden(x, 'body')).sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || '')));
+  const pdfNotePost = (it) => pdfNotePosts().find((x) => x.id === it.noteId) || null;
+  function pdfNoteNew(it) {
+    const topic = lifeUI.topic !== 'all' && LIFE().topics.some((t) => t.id === lifeUI.topic) ? lifeUI.topic : (LIFE().topics[0] || {}).id;
+    if (!topic) { toast('Make a topic in Life Notes first.'); return null; }
+    const now = new Date().toISOString();
+    const post = { id: uid(), topic, title: `Notes: ${it.title}`.slice(0, 140), html: '', tags: ['reading'], pinned: false, created: now, updated: now };
+    LIFE().posts.push(post);
+    it.noteId = post.id;
+    save();
+    return post;
+  }
+  function pdfNoteOpen(p, on) {
+    p.notes.hidden = !on;
+    p.notesBtn.classList.toggle('on', on);
+    p.notesBtn.setAttribute('aria-pressed', String(on));
+    if (state.settings.pdfNotes !== on) { state.settings.pdfNotes = on; save({ quiet: true }); }
+    if (on) pdfNotePaint(p); else p.notes.replaceChildren();
+  }
+  function pdfNotePaint(p) {
+    const it = p.it, box = p.notes, post = pdfNotePost(it);
+    box.replaceChildren();
+    const head = el('div', 'pdf-notes-head');
+    const pick = el('select', 'lib-sort');
+    pick.setAttribute('aria-label', 'Which Life Note is beside this PDF');
+    pick.append(new Option('Choose a Life Note…', ''));
+    for (const x of pdfNotePosts().slice(0, 300)) pick.append(new Option(pvItem(x, x.title || 'Untitled note'), x.id));
+    pick.value = post ? post.id : '';
+    pick.onchange = () => { if (pick.value) it.noteId = pick.value; else delete it.noteId; save(); pdfNotePaint(p); };
+    const fresh = el('button', 'btn ghost wg-mini', '+ New'); fresh.type = 'button'; fresh.title = 'A new Life Note for this PDF';
+    fresh.onclick = () => { if (pdfNoteNew(it)) { pdfNotePaint(p); const b = box.querySelector('.life-body'); if (b) b.focus(); } };
+    const x = el('button', 'icon-btn', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close the notes'); x.onclick = () => pdfNoteOpen(p, false);
+    head.append(pick, fresh, x);
+    box.append(head);
+    if (!post) {
+      const none = el('div', 'pdf-notes-none');
+      const go = el('button', 'btn primary', 'Start a note for this PDF'); go.type = 'button'; go.onclick = fresh.onclick;
+      none.append(el('p', null, 'Write while you read. Select text in the PDF and press “To notes” to bring it here with its page number.'), go);
+      box.append(none);
+      return;
+    }
+    const touch = () => { post.updated = new Date().toISOString(); save(); };
+    const title = el('input', 'life-title'); title.value = post.title; title.maxLength = 140; title.placeholder = 'Title'; title.setAttribute('aria-label', 'Title of the note');
+    title.oninput = () => { post.title = title.value; touch(); const o = pick.selectedOptions[0]; if (o) o.textContent = title.value || 'Untitled note'; };
+    const body = el('div', 'life-body');
+    body.contentEditable = 'true';
+    body.setAttribute('aria-label', 'The note');
+    body.dataset.placeholder = 'Your notes…';
+    body.innerHTML = sanitize(post.html);
+    body.addEventListener('input', () => { post.html = sanitize(body.innerHTML); touch(); });
+    body.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); });
+    // a page number in the note goes to that page of this PDF
+    body.addEventListener('click', (e) => { const m = e.target.closest && e.target.closest('i') && /\(p\. (\d{1,5})\)/.exec(e.target.closest('i').textContent); if (m) pdfGoTo(p, Number(m[1])); });
+    const tools = el('div', 'rt-bar life-tools');
+    tools.append(...rtControls(() => body), dictateButton(() => body));
+    box.append(title, tools, body);
+  }
+  // Puts a passage at the end of the note, with its page; starts a note when there is none
+  function pdfNoteSend(p, text, page, words) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 4000);
+    if (!clean) return toast('Select some text in the PDF first.');
+    const post = pdfNotePost(p.it) || pdfNoteNew(p.it);
+    if (!post) return undefined;
+    const before = post.html;
+    post.html = sanitize(`${before && !/^(<p><br><\/p>|\s)*$/.test(before) ? before : ''}<p>“${escH(clean)}” <i>(p. ${page})</i></p>${words ? `<p>${escH(words)}</p>` : ''}<p><br></p>`);
+    post.updated = new Date().toISOString();
+    save();
+    if (p.notes.hidden) pdfNoteOpen(p, true); else pdfNotePaint(p);
+    const body = p.notes.querySelector('.life-body');
+    if (body) body.scrollTop = body.scrollHeight;
+    toast('Added to your note.', { label: 'Undo', fn: () => { post.html = before; save(); if (!p.notes.hidden) pdfNotePaint(p); } });
+    return undefined;
+  }
+  // the two buttons and the column, added to the reader as it is built (40-pdf.js)
+  function pdfNoteWire(p, pages) {
+    const btn = el('button', 'btn ghost wg-mini', 'Notes beside'); btn.id = 'pdf-notes'; btn.type = 'button';
+    btn.title = 'A Life Note next to the pages';
+    btn.onclick = () => pdfNoteOpen(p, p.notes.hidden);
+    const send = el('button', 'btn ghost wg-mini', 'To notes'); send.id = 'pdf-send'; send.type = 'button'; send.disabled = true;
+    send.title = 'Add the selected text to the note, with its page number';
+    send.onmousedown = (e) => e.preventDefault(); // keep the selection
+    send.onclick = () => {
+      const s = document.getSelection();
+      const at = s && s.rangeCount ? (s.getRangeAt(0).startContainer.parentElement || pages).closest('.pdf-page') : null;
+      pdfNoteSend(p, s ? s.toString() : '', at ? Number(at.dataset.page) : pdfPageAt(p));
+    };
+    p.notesBtn = btn; p.sendBtn = send;
+    p.notes = el('aside', 'pdf-notes'); p.notes.hidden = true; p.notes.setAttribute('aria-label', 'Notes beside the PDF');
+    return [btn, send];
+  }
+  window.heliumDiagnostics.lifeOf = (id) => { const it = libItem(id); const p = it && LIFE().posts.find((x) => x.id === it.noteId); return p ? { title: p.title, html: p.html } : null; };
   // ---------- Library › Vault: files encrypted on this computer (vault.rs, docs/VAULT.md) ----------
   // The page never holds a key or keeps a password: password boxes are emptied as soon as their
   // value is sent. Decrypted bytes live only while a file is shown, and go when it is closed, when
@@ -16256,7 +16567,7 @@
   }
   async function sttImport() {
     if (sttUI.job) return;
-    try { const name = await api.sttImport(); if (name) toast(`Using ${name} for speech-to-text.`); } catch (e) { toast('That model could not be used: ' + e); }
+    try { const name = await api.sttImport(); if (name) toast(`Using “${name}” for speech-to-text.`); } catch (e) { toast('That model could not be used: ' + e); }
     await sttRefresh();
     sttRepaint();
   }
@@ -16696,7 +17007,7 @@
     const c = el('section', `hd-card hd-${id}`);
     c.dataset.card = id;
     const head = el('div', 'hd-head');
-    head.append(el('span', 'hd-ic', icon), el('h3', null, title));
+    head.append(APP_ICONS[id] ? appIcon(id, 'hd-ic') : el('span', 'hd-ic', icon), el('h3', null, title));
     if (open) {
       const b = el('button', 'btn ghost wg-mini hd-open', open[0]);
       b.onclick = open[1];
@@ -16740,14 +17051,14 @@
     app.append(el('span', null, '⌕'), el('span', null, 'Search everything in the app'), el('kbd', null, 'Ctrl K'));
     app.onclick = () => openPalette(true);
     const acts = el('div', 'hd-acts');
-    const act = (label, fn, tip) => { const b = el('button', 'hd-act', label); b.title = tip || label; b.onclick = fn; acts.append(b); };
-    act('+ Event', () => openEditor(null, { type: 'event' }), 'New event (N)');
-    act('+ Task', () => openEditor(null, { type: 'task' }), 'New task (K)');
-    act('+ Note', () => newNote(), 'New sticky note');
-    act('+ Document', () => { goLibrary('shelves'); newDocument(); }, 'New document in the Library');
-    act('Day agenda', () => agendaOpen(), 'Today on one full screen (G)');
-    act('Quick capture', () => openQuick(), 'Jot something down (Ctrl + Alt + H from anywhere)');
-    act('Widgets', () => openWidgets(), 'Widgets (W)');
+    const act = (label, fn, tip, icon) => { const b = el('button', 'hd-act'); b.type = 'button'; if (icon) b.append(appIcon(icon, 'hd-act-ic')); b.append(el('span', null, label)); b.title = tip || label; b.onclick = fn; acts.append(b); };
+    act('+ Event', () => openEditor(null, { type: 'event' }), 'New event (N)', 'calendar');
+    act('+ Task', () => openEditor(null, { type: 'task' }), 'New task (K)', 'tasks');
+    act('+ Note', () => newNote(), 'New sticky note', 'notes');
+    act('+ Document', () => { goLibrary('shelves'); newDocument(); }, 'New document in the Library', 'library');
+    act('Day agenda', () => agendaOpen(), 'Today on one full screen (G)', 'today');
+    act('Quick capture', () => openQuick(), 'Jot something down (Ctrl + Alt + H from anywhere)', 'life');
+    act('Widgets', () => openWidgets(), 'Widgets (W)', 'status');
     const custom = el('button', 'hd-act ghost', 'Customise');
     custom.id = 'hd-customise';
     custom.title = 'Cards, their order and size, card style, the clock and more';
@@ -16938,6 +17249,222 @@
     return dash;
   }
   window.heliumDiagnostics.dashboard = () => ({ cards: [...document.querySelectorAll('.hd-card')].map((c) => c.dataset.card), hidden: [...hdHidden()], clock: !!hd.clock });
+  // ---------- the Dock, the section icons, and icons you choose (3.3.1) ----------
+  // The Dock is a frosted bar at the bottom of the Desktop: the sections of Helium, then the
+  // programs, web apps, files and folders you keep there. Icons grow under the pointer. Everything
+  // it opens can also be opened elsewhere (the bar at the top, "Your programs"), so hiding it in
+  // Customise loses nothing.
+  // Ownership: one element, rebuilt with the page; one animation frame at most, dropped with it.
+  const DOCK_MAX = 14; // your own things in the Dock
+  const DOCK_FIRST = 7; // how many of your programs it starts with
+  const DOCK_REACH = 130; // pixels each side of the pointer that grow
+  const DOCK_GROW = 0.55; // how much the icon under the pointer grows
+  // name, colours, and the drawing (24 × 24, one stroke), for every section and Desktop card
+  const APP_ICONS = {
+    desktop: ['Desktop', '#6f8cff', '#4059d8', 'M4 5h16v11H4zM9 20h6M12 16v4'],
+    calendar: ['Calendar', '#ff7a70', '#e0403a', 'M5 6h14v14H5zM5 10h14M9 4v4M15 4v4M9 14h2M13 14h2'],
+    boards: ['Projects', '#5aa9ff', '#2468d6', 'M4 5h5v14H4zM10.5 5h5v9h-5zM17 5h3v12h-3z'],
+    notes: ['Notes', '#ffd75e', '#eda81f', 'M5 4h14v11l-5 5H5zM14 20v-5h5M8.5 9h7M8.5 12.5h4'],
+    library: ['Library', '#c99563', '#8d5a31', 'M5 4h4v16H5zM10.5 4h4v16h-4zM16 5l3.6-.8 2 14.8-3.6.8z'],
+    lab: ['Lab', '#4fd0a5', '#17896a', 'M10 4h4M11 4v6l-5.5 8.5A1.3 1.3 0 0 0 6.6 20h10.8a1.3 1.3 0 0 0 1.1-1.5L13 10V4M8.5 15h7'],
+    watch: ['Internet', '#58c7f3', '#1f7fd1', 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM4 12h16M12 4c2.6 2.4 3.6 5 3.6 8s-1 5.6-3.6 8c-2.6-2.4-3.6-5-3.6-8s1-5.6 3.6-8z'],
+    settings: ['Settings', '#a6adba', '#626b7c', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 4v2.5M12 17.5V20M4 12h2.5M17.5 12H20M6.4 6.4l1.7 1.7M15.9 15.9l1.7 1.7M17.6 6.4l-1.7 1.7M8.1 15.9l-1.7 1.7'],
+    today: ['Today', '#ff7a70', '#e0403a', 'M12 5v7l4.5 2.5M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z'],
+    tasks: ['Tasks', '#ffab5c', '#ea7317', 'M5 7l1.7 1.7L9.5 6M5 15l1.7 1.7L9.5 14M13 7.5h6.5M13 15.5h6.5'],
+    focus: ['Focus', '#8f86ff', '#5546d6', 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z'],
+    reading: ['Continue reading', '#c99563', '#8d5a31', 'M12 7c-2-1.6-4.6-2-8-2v13c3.4 0 6 .4 8 2 2-1.6 4.6-2 8-2V5c-3.4 0-6 .4-8 2zM12 7v13'],
+    flash: ['Flashcards', '#c58bff', '#8644d9', 'M7 8h12v11H7zM5 16V5h11'],
+    life: ['Life Notes', '#6fd58a', '#2b9a55', 'M12 20c0-6 1-10 7.5-14.5C20 12 17.5 16.5 12 17M12 17C8 17 5.5 14.5 5 10c4 0 6.300 2.500 7 7z'],
+    habits: ['Habits', '#4ccfc6', '#168f92', 'M19 8a8 8 0 1 0 1 4M20 4v4.500h-4.500M8.500 12l2.500 2.500 4.500-5'],
+    news: ['News', '#ff8f9f', '#d83a5b', 'M5 5h11v14H6.500A1.500 1.500 0 0 1 5 17.500zM16 9h3v8.500a1.500 1.500 0 0 1-3 0M8 9h5M8 12.500h5M8 16h3'],
+    status: ['At a glance', '#8aa0c4', '#4d6187', 'M5 16a7 7 0 1 1 14 0M12 16l3.500-4.500M8 19h8'],
+  };
+  function appIcon(id, cls = '') {
+    const [, a, b, d] = APP_ICONS[id] || APP_ICONS.desktop;
+    const box = el('span', `app-ic ${cls}`.trim());
+    box.style.setProperty('--ia', a);
+    box.style.setProperty('--ib', b);
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', d);
+    s.append(p);
+    box.append(s);
+    return box;
+  }
+
+  // ----- the picture of one Desktop icon: yours if you chose one, else its own -----
+  const DESK_GLYPH_MAX = 3; // letters or one emoji
+  function cleanDeskFace(f) {
+    if (!f || typeof f !== 'object') return null;
+    const out = {};
+    if (validIcon(f.icon)) out.icon = f.icon;
+    if (typeof f.colour === 'string' && /^#[0-9a-f]{6}$/i.test(f.colour)) out.colour = f.colour.toLowerCase();
+    if (typeof f.glyph === 'string') { const g = [...f.glyph.trim()].filter((c) => c > ' ').slice(0, DESK_GLYPH_MAX).join(''); if (g) out.glyph = g; }
+    return Object.keys(out).length ? out : null;
+  }
+  const deskColour = (it) => { let h = 0; for (const ch of it.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return DESKTOP_TILE_COLOURS[h % DESKTOP_TILE_COLOURS.length]; };
+  function deskFace(it) {
+    const face = it.face || {};
+    const pic = el('span', 'dt-icon');
+    const image = (src) => { const img = el('img'); img.src = src; img.alt = ''; img.draggable = false; pic.append(img); };
+    if (face.icon) { pic.classList.add('dt-own'); image(face.icon); return pic; }
+    if (it.kind === 'folder') {
+      pic.classList.add('dt-folder');
+      if (face.colour) pic.style.setProperty('--folder', face.colour);
+      if (face.glyph) { pic.classList.add('dt-folder-glyph'); pic.append(el('b', null, face.glyph)); return pic; }
+      for (const x of deskIn(it.id).slice(0, 4)) {
+        const m = el('span', 'dt-mini');
+        const src = (x.face && x.face.icon) || x.icon;
+        if (src) { const img = el('img'); img.src = src; img.alt = ''; m.append(img); } else m.textContent = (x.face && x.face.glyph) || x.name[0] || '?';
+        pic.append(m);
+      }
+      return pic;
+    }
+    if (!face.colour && !face.glyph && it.icon) { image(it.icon); return pic; }
+    if (!face.colour && !face.glyph && it.kind === 'file') { pic.classList.add('dt-file'); pic.textContent = (it.ext || 'file').slice(0, 5).toUpperCase(); return pic; }
+    pic.classList.add('dt-letter');
+    pic.style.background = face.colour || deskColour(it);
+    // a colour behind the program's own picture, or a letter or emoji of yours
+    if (!face.glyph && it.icon) { pic.classList.add('dt-tint'); image(it.icon); } else pic.textContent = face.glyph || (it.name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
+    return pic;
+  }
+  // any picture as a small PNG, the only kind a Desktop icon may be
+  const DESK_FACE_PX = 128;
+  async function deskPicture(file) {
+    if (!/^image\/(png|jpeg|webp|gif|bmp|x-icon|vnd\.microsoft\.icon)$/.test(file.type) || file.size > 20 * 1024 * 1024) throw new Error('That is not a picture Helium can use.');
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      for (let px = DESK_FACE_PX; px >= 48; px -= 16) {
+        const c = document.createElement('canvas');
+        c.width = c.height = px;
+        const k = Math.max(px / img.naturalWidth, px / img.naturalHeight); // fills the square, cut evenly
+        c.getContext('2d').drawImage(img, (px - img.naturalWidth * k) / 2, (px - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
+        const out = c.toDataURL('image/png');
+        if (validIcon(out)) return out;
+      }
+      throw new Error('That picture is too detailed for an icon.');
+    } finally { URL.revokeObjectURL(url); }
+  }
+  // Right-click › Change icon…
+  function deskFaceForm(it) {
+    let face = { ...(it.face || {}) };
+    const over = el('div', 'overlay');
+    const form = el('form', 'modal small dfc');
+    form.setAttribute('role', 'dialog'); form.setAttribute('aria-modal', 'true'); form.setAttribute('aria-labelledby', 'dfc-title');
+    const h = el('h2', null, `Icon for “${it.name}”`); h.id = 'dfc-title';
+    const show = el('div', 'dfc-show');
+    const file = el('input'); file.type = 'file'; file.accept = 'image/*'; file.hidden = true;
+    const err = el('p', 'set-hint dwa-err'); err.setAttribute('aria-live', 'polite');
+    const paint = () => { show.replaceChildren(deskFace({ ...it, face: cleanDeskFace(face) })); for (const b of sw.children) b.classList.toggle('on', b.dataset.colour === face.colour); };
+    file.onchange = async () => { const f = file.files[0]; file.value = ''; if (!f) return; try { face = { icon: await deskPicture(f) }; glyph.value = ''; err.textContent = ''; paint(); } catch (e) { err.textContent = String(e && e.message || e); } };
+    const pickBtn = el('button', 'btn', 'Choose a picture…'); pickBtn.type = 'button'; pickBtn.onclick = () => file.click();
+    const own = el('button', 'btn ghost', it.kind === 'folder' ? 'Usual folder' : 'Its own icon'); own.type = 'button'; own.onclick = () => { face = {}; glyph.value = ''; paint(); };
+    const row = el('div', 'dfc-row'); row.append(pickBtn, own, file);
+    const sw = el('div', 'dfc-colours'); sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', 'Colour');
+    for (const c of [...COLORS.slice(0, 12), '#2b2f3a', '#e9ecf3']) { const b = el('button', 'swatch'); b.type = 'button'; b.style.background = c; b.dataset.colour = String(c).toLowerCase(); b.setAttribute('aria-label', `Colour ${c}`); b.onclick = () => { delete face.icon; face.colour = String(c).toLowerCase(); paint(); }; sw.append(b); }
+    const any = el('input'); any.type = 'color'; any.value = face.colour || '#5b7cfa'; any.setAttribute('aria-label', 'Any colour'); any.oninput = () => { delete face.icon; face.colour = any.value; paint(); };
+    const glyph = el('input', 'plain-input'); glyph.maxLength = 8; glyph.placeholder = 'Letters or an emoji (optional)'; glyph.value = face.glyph || ''; glyph.setAttribute('aria-label', 'Letters or an emoji');
+    glyph.oninput = () => { delete face.icon; if (glyph.value.trim()) face.glyph = glyph.value; else delete face.glyph; paint(); };
+    const foot = el('div', 'modal-foot');
+    const cancel = el('button', 'btn ghost', 'Cancel'); cancel.type = 'button';
+    const ok = el('button', 'btn primary', 'Save'); ok.type = 'submit';
+    foot.append(el('div', 'spacer'), cancel, ok);
+    const cols = el('div', 'dfc-row'); cols.append(sw, any);
+    form.append(h, show, row, cols, glyph, err, foot);
+    over.append(form);
+    const close = () => over.remove();
+    cancel.onclick = close;
+    over.addEventListener('mousedown', (e) => { if (e.target === over) close(); });
+    over.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const live = deskItems().find((x) => x.id === it.id);
+      const f = cleanDeskFace(face);
+      if (live) { if (f) live.face = f; else delete live.face; }
+      save(); close(); renderDesktop();
+    };
+    document.body.append(over);
+    paint();
+    pickBtn.focus();
+  }
+
+  // ----- the Dock -----
+  // What is in it: what you put there, or until you choose, the first few of your programs
+  function deskDockItems() {
+    const all = vDeskItems();
+    return (deskLook().dockSet ? all.filter((x) => x.dock) : all.filter((x) => x.kind !== 'folder').slice(0, DOCK_FIRST)).slice(0, DOCK_MAX);
+  }
+  function deskDockKeep(it, on) {
+    const now = new Set(deskDockItems().map((x) => x.id));
+    if (on && now.size >= DOCK_MAX) return toast(`The Dock holds ${DOCK_MAX} of your own things. Take one off first.`);
+    if (on) now.add(it.id); else now.delete(it.id);
+    // the first choice settles what was only a suggestion until then
+    for (const x of deskItems()) { if (now.has(x.id)) x.dock = true; else delete x.dock; }
+    setDeskLook({ dockSet: true });
+  }
+  function deskDock() {
+    const look = deskLook();
+    if (!look.dock) return null;
+    const dock = el('nav', 'dock');
+    dock.setAttribute('aria-label', 'Dock');
+    const bar = el('div', 'dock-bar');
+    const put = (face, label, fn, more) => {
+      const b = el('button', 'dock-it');
+      b.type = 'button';
+      b.setAttribute('aria-label', label);
+      b.append(face, el('span', 'dock-tip', label));
+      b.onclick = () => { if (!calmMotion()) { b.classList.add('hop'); setTimeout(() => b.classList.remove('hop'), 600); } fn(); };
+      if (more) more(b);
+      bar.append(b);
+    };
+    if (look.dockSections) {
+      for (const m of ['calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings']) {
+        put(appIcon(m), APP_ICONS[m][0], () => setMode(m), (b) => { b.dataset.goto = m; splitDragSource(b, m); });
+      }
+    }
+    const mine = deskDockItems();
+    if (mine.length && look.dockSections) bar.append(el('span', 'dock-line'));
+    for (const it of mine) {
+      put(deskFace(it), it.name, () => deskOpen(it), (b) => {
+        b.dataset.dock = it.id;
+        b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); deskMenu(it, e.clientX, e.clientY); };
+      });
+    }
+    if (!bar.childElementCount) return null;
+    dock.append(bar);
+    // an icon of the Desktop dropped here is kept here
+    dock.ondragover = (e) => { if (deskUI.drag) { e.preventDefault(); dock.classList.add('over'); } };
+    dock.ondragleave = (e) => { if (!dock.contains(e.relatedTarget)) dock.classList.remove('over'); };
+    dock.ondrop = (e) => { const id = deskUI.drag; if (!id) return; e.preventDefault(); e.stopPropagation(); deskUI.drag = null; dock.classList.remove('over'); const it = deskItems().find((x) => x.id === id); if (it) deskDockKeep(it, true); };
+    // arrow keys walk along it
+    dock.onkeydown = (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const list = [...bar.querySelectorAll('.dock-it')], i = list.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      list[(i + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length].focus();
+    };
+    if (look.dockGrow && !calmMotion()) dockGrow(bar);
+    return dock;
+  }
+  // The icons near the pointer grow, most under it. Widths are worked out from where the icons rest,
+  // so the bar does not chase itself as it widens.
+  function dockGrow(bar) {
+    let frame = 0, x = 0, rest = null;
+    const apply = () => {
+      frame = 0;
+      if (!bar.isConnected || !rest) return;
+      rest.forEach(({ n, mid }) => { const d = Math.abs(x - mid); n.style.setProperty('--grow', d < DOCK_REACH ? (1 + DOCK_GROW * Math.cos((d / DOCK_REACH) * (Math.PI / 2)) ** 2).toFixed(3) : '1'); });
+    };
+    bar.onpointerenter = () => { rest = [...bar.querySelectorAll('.dock-it')].map((n) => { const r = n.getBoundingClientRect(); return { n, mid: r.left + r.width / 2 }; }); bar.classList.add('live'); };
+    bar.onpointermove = (e) => { if (e.pointerType === 'touch') return; x = e.clientX; if (!frame) frame = requestAnimationFrame(apply); };
+    bar.onpointerleave = () => { if (frame) cancelAnimationFrame(frame); frame = 0; rest = null; bar.classList.remove('live'); bar.querySelectorAll('.dock-it').forEach((n) => n.style.removeProperty('--grow')); };
+  }
+  window.heliumDiagnostics.dock = () => ({ mine: deskDockItems().map((x) => x.name), shown: document.querySelectorAll('.dock .dock-it').length });
   // ---------- the third set of games (2.7): X and O, Dice, Solitaire, Snap, Hearts ----------
   // Rules are in games3.js. Each is a pane of the Games card, built once with it. Results are kept
   // in settings.games (xo, pig, sol, snap, hearts). The computer's moves and Snap's turning wait on
@@ -18305,7 +18832,7 @@
   function labSchedule() {
     clearTimeout(labUI.tick); labUI.tick = 0;
     const now = Date.now();
-    for (const t of lab().timers) if (t.endsAt && !t.done && t.endsAt <= now) labRing(t, false);
+    if (!PANE) for (const t of lab().timers) if (t.endsAt && !t.done && t.endsAt <= now) labRing(t, false); // only the window rings
     const running = lab().timers.filter((t) => t.endsAt && !t.done);
     if (!running.length) return;
     const visible = state.mode === 'lab' && !document.hidden;
@@ -18326,7 +18853,7 @@
     save();
     const body = missed ? `It finished at ${new Date(t.doneAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, while Helium was closed.` : 'Your lab timer is done.';
     if (api) api.notify({ title: `${t.name} done`, body }).catch(() => {});
-    toast(`⏰ ${t.name} done`);
+    toast(`⏰ “${t.name}” done`);
     if (!missed) { sfx('win'); clearTimeout(labUI.ring); labUI.ring = setTimeout(() => { labUI.ring = 0; sfx('win'); }, 900); }
     if (!missed) { ambHold('lab', true); setTimeout(() => ambHold('lab', false), AMB_LAB_PAUSE_MS); }
     labRingCount++;
@@ -18335,6 +18862,7 @@
   let labRingCount = 0;
   // started with the app: timers that ended while it was closed are marked done
   function labTimersStart() {
+    if (PANE) return paneAsk('labTimersStart');
     for (const t of lab().timers) if (t.endsAt && t.endsAt <= Date.now() && !t.done) labRing(t, true);
     labSchedule();
   }
@@ -19582,6 +20110,7 @@
     lockUI.plain = setTimeout(() => { lockUI.plain = 0; api.lockReminders(lockPlainList()).catch((e) => console.warn('lock reminders', e)); }, LOCK_PLAIN_DELAY_MS);
   }
   async function lockNowAction() {
+    if (PANE) return paneAsk('lockNowAction');
     if (!lockUI.st || !lockUI.st.enabled || !api) return toast('Turn on the workspace lock in Settings › Privacy first.');
     if (lockUI.busy) return;
     lockUI.busy = true;
@@ -19923,15 +20452,15 @@
     try { files = await api.importShare(); } catch (e) { return toast(String(e && e.message || e)); }
     for (const f of files || []) {
       let doc;
-      try { doc = JSON.parse(f.text); } catch { toast(`${f.name} is not a Helium share file.`); continue; }
+      try { doc = JSON.parse(f.text); } catch { toast(`“${f.name}” is not a Helium share file.`); continue; }
       if (doc && doc.format === 'helium-share-enc') {
         const text = await shareAskOpen(f.name, f.text);
         if (!text) continue;
-        try { doc = JSON.parse(text); } catch { toast(`${f.name} is damaged.`); continue; }
+        try { doc = JSON.parse(text); } catch { toast(`“${f.name}” is damaged.`); continue; }
       }
       const files = doc && doc.format === SHARE_FORMAT && (Number(doc.version) || 0) <= SHARE_VERSION ? await shareUnpackFiles(doc) : new Map();
       const r = shareAdd(doc, files);
-      toast(r.error ? `${f.name}: ${r.error}` : r.done);
+      toast(r.error ? `“${f.name}”: ${r.error}` : r.done);
     }
   }
   function shareAskOpen(name, text) {
@@ -20331,6 +20860,7 @@
     sec('Focus', ...parts, go);
   }
   function agendaOpen(day = new Date()) {
+    if (PANE) return paneAsk('agendaOpen', day);
     agenda.day = R.startOfDay(day);
     if (!agenda.box) {
       const box = el('div', 'agenda-full');
@@ -20629,10 +21159,10 @@
       await api.codeWrite(path, t.model.getValue());
       t.saved = version;
       lspSaved(t);
-      if (!quiet) toast(`Saved ${codeBase(path)}.`);
+      if (!quiet) toast(`Saved “${codeBase(path)}”.`);
       return true;
     } catch (e) {
-      toast(`${codeBase(path)} was not saved: ${String(e && e.message || e)}`);
+      toast(`“${codeBase(path)}” was not saved: ${String(e && e.message || e)}`);
       return false;
     } finally {
       t.busy = false;
@@ -20717,10 +21247,10 @@
     for (const t of inside) codeCloseTab(t.path, true);
     await codeRefresh();
     renderLibrary();
-    toast(`Deleted ${codeBase(path)}.`, { label: 'Undo', fn: async () => { try { await api.codeUndelete(kept, path); await codeRefresh(); renderLibrary(); } catch (e) { toast(String(e && e.message || e)); } } });
+    toast(`Deleted “${codeBase(path)}”.`, { label: 'Undo', fn: async () => { try { await api.codeUndelete(kept, path); await codeRefresh(); renderLibrary(); } catch (e) { toast(String(e && e.message || e)); } } });
   }
   async function codeVsCode(path) {
-    try { await api.codeOpenVscode(path || null); toast(path ? `Opening ${codeBase(path)} in VS Code…` : 'Opening your code folder in VS Code…'); } catch (e) { toast(String(e && e.message || e)); }
+    try { await api.codeOpenVscode(path || null); toast(path ? `Opening “${codeBase(path)}” in VS Code…` : 'Opening your code folder in VS Code…'); } catch (e) { toast(String(e && e.message || e)); }
   }
   function codeMenu(t) {
     const row = t.closest('[data-code-path]');
@@ -20940,14 +21470,15 @@
   // replace the "Go to" list (it repeated the bar at the top). Both are cleaned on load
   // (cleanDeskLook, cleanDeskPins) and saved in the data file with the rest of the Desktop.
   const DESK_SIZES = [['auto', 'Automatic'], ['s', 'Small'], ['m', 'Medium'], ['l', 'Large'], ['full', 'Full width']];
-  const DESK_STYLES = [['solid', 'Solid'], ['glass', 'Glass (see the background through it)'], ['outline', 'Outline']];
+  const DESK_STYLES = [['frost', 'Frosted'], ['solid', 'Solid'], ['glass', 'Glass (see the background through it)'], ['outline', 'Outline']];
   const DESK_CLOCKS = [['big', 'Big'], ['small', 'Small'], ['off', 'Hidden']];
   const DESK_PIN_MAX = 12;
   const DESK_PIN_KINDS = ['page', 'board', 'deck', 'life', 'lib'];
   const DESK_NAME_MAX = 40;
+  const DESK_LOOK_VERSION = 2; // 2: the frosted look and the Dock (3.3.1)
   const pick = (v, list, d) => (list.some(([k]) => k === v) ? v : d);
   function deskLookDefault() {
-    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'solid', density: 'cozy', clock: 'big', greet: true, name: '', acts: true, web: true };
+    return { order: HD_CARDS.map(([id]) => id), size: {}, style: 'frost', density: 'cozy', clock: 'big', greet: true, name: '', acts: true, web: true, dock: true, dockSections: true, dockGrow: true, dockSet: false, v: DESK_LOOK_VERSION };
   }
   function cleanDeskLook(l) {
     const o = l && typeof l === 'object' ? l : {};
@@ -20958,8 +21489,12 @@
     for (const id of d.order) if (!order.includes(id)) order.push(id);
     const size = {};
     if (o.size && typeof o.size === 'object') for (const id of d.order) { const v = pick(o.size[id], DESK_SIZES, 'auto'); if (v !== 'auto') size[id] = v; }
-    return { order, size, style: pick(o.style, DESK_STYLES, 'solid'), density: o.density === 'compact' ? 'compact' : 'cozy', clock: pick(o.clock, DESK_CLOCKS, 'big'),
-      greet: o.greet !== false, name: typeof o.name === 'string' ? [...o.name].filter((c) => c >= ' ').join('').trim().slice(0, DESK_NAME_MAX) : '', acts: o.acts !== false, web: o.web !== false };
+    // a look saved before 3.3.1 with the plain default gets the new one, once; Glass and Outline were
+    // choices and stay
+    const style = (o.v || 0) < DESK_LOOK_VERSION && o.style === 'solid' ? 'frost' : pick(o.style, DESK_STYLES, 'frost');
+    return { order, size, style, density: o.density === 'compact' ? 'compact' : 'cozy', clock: pick(o.clock, DESK_CLOCKS, 'big'),
+      greet: o.greet !== false, name: typeof o.name === 'string' ? [...o.name].filter((c) => c >= ' ').join('').trim().slice(0, DESK_NAME_MAX) : '', acts: o.acts !== false, web: o.web !== false,
+      dock: o.dock !== false, dockSections: o.dockSections !== false, dockGrow: o.dockGrow !== false, dockSet: o.dockSet === true, v: DESK_LOOK_VERSION };
   }
   function cleanDeskPins(p) {
     const out = [], seen = new Set();
@@ -21166,6 +21701,10 @@
       body.append(line('Greeting', g, 'Good morning, and your name if you like. Kept on this computer only'),
         line('Quick actions', switchCtl(look.acts, (v) => setDeskLook({ acts: v })), '+ Event, + Task and the rest'),
         line('Web search box', switchCtl(look.web, (v) => setDeskLook({ web: v })), 'Needs internet when you use it'));
+      body.append(el('h3', 'dcu-h', 'Dock'),
+        line('Show the Dock', switchCtl(look.dock, (v) => { setDeskLook({ dock: v }); paint(); }), 'The bar of icons at the bottom. Right-click an icon to keep it there, or drag it in'),
+        ...(look.dock ? [line('Sections in the Dock', switchCtl(look.dockSections, (v) => setDeskLook({ dockSections: v })), 'Calendar, Projects, Notes and the rest'),
+          line('Icons grow under the pointer', switchCtl(look.dockGrow, (v) => setDeskLook({ dockGrow: v })), 'Never while Settings asks for less motion')] : []));
       const foot = el('div', 'dcu-foot');
       const bg = el('button', 'btn', 'Background…'); bg.type = 'button'; bg.onclick = () => { close(); openDeskBg(); };
       const reset = el('button', 'btn ghost', 'Reset to the usual look'); reset.type = 'button'; reset.dataset.dcu = 'reset';
@@ -21340,7 +21879,7 @@
   // 3.0.1: the same browser appears in three places, each with its own collections. Sign-ins,
   // cookies and the tab cap are shared (one browser profile, watch.rs), so signing in to NCBI in
   // the Lab also signs you in in Watch.
-  const WATCH_SURFACES = [['watch', 'Watch', 'watch'], ['lab', 'Lab', 'lab'], ['library', 'Library', 'library']];
+  const WATCH_SURFACES = [['watch', 'Internet', 'watch'], ['lab', 'Lab', 'lab'], ['library', 'Library', 'library']];
   // Sites offered on an empty Lab or Library browser: one press adds one. Nothing is preset;
   // none of these is contacted until you open it.
   // offered on an empty surface (and while adding), in small groups; one press adds a site to the
@@ -21510,14 +22049,14 @@
   // the surface being drawn now; set by Watch, Lab › Online and Library › Browser before drawing
   const watchSurface = () => watchUI.surface || 'watch';
   const watchGroupsOf = (surface) => watchPrefs().groups.filter((g) => g.surface === surface);
-  const watchSite = (id) => watchPrefs().sites.find((s) => s.id === id) || null;
+  const watchSite = (id) => watchPrefs().sites.find((s) => s.id === id) || tabTemp(id); // a saved site, or an open tab (60b-browser-bar.js)
   const watchGroup = (id) => watchPrefs().groups.find((g) => g.id === id) || null;
   const watchGroupOf = (siteId) => watchPrefs().groups.find((g) => g.siteIds.includes(siteId)) || null;
-  const watchId = () => watchFreeId(new Set([...watchPrefs().sites.map((s) => s.id), ...watchPrefs().groups.map((g) => g.id)]));
+  const watchId = () => watchFreeId(new Set([...tabUI.temps.map((t) => t.id), ...watchPrefs().sites.map((s) => s.id), ...watchPrefs().groups.map((g) => g.id)]));
   const watchHas = () => !!(api && api.watchOpen);
   // what this surface holds now: the limits and the "already here" check count only its own
-  const WATCH_HERE_NAME = { watch: 'Watch', lab: 'The Lab', library: 'The Library' };
-  const watchHereName = () => WATCH_HERE_NAME[watchSurface()] || 'Watch';
+  const WATCH_HERE_NAME = { watch: 'Internet', lab: 'The Lab', library: 'The Library' };
+  const watchHereName = () => WATCH_HERE_NAME[watchSurface()] || 'Internet';
   const watchSitesHere = (w) => w.groups.filter((g) => g.surface === watchSurface()).reduce((n, g) => n + g.siteIds.length, 0);
   const watchGroupsHere = (w) => w.groups.filter((g) => g.surface === watchSurface()).length;
   const watchUrlHere = (w, url) => w.groups.some((g) => g.surface === watchSurface() && g.siteIds.some((id) => (w.sites.find((x) => x.id === id) || {}).url === url));
@@ -21530,6 +22069,7 @@
   }
   const watchSnapshot = () => JSON.parse(JSON.stringify(watchPrefs()));
   function watchRemember() {
+    if (tabTemp(watchUI.sel)) return; // an open tab is not written down
     const w = watchPrefs();
     const last = { group: watchUI.group, site: watchUI.sel };
     if (w.last && w.last.group === last.group && w.last.site === last.site) return;
@@ -21587,11 +22127,15 @@
       if (ar.width && ar.height && ar.top < bottom && ar.bottom > r.top && ar.left < r.right && ar.right > r.left) bottom = Math.min(bottom, ar.top - WATCH_GAP);
     }
     const h = Math.max(1, bottom - r.top);
-    return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(h) };
+    // in a part of a split view, the tab is placed in the whole window
+    const at = PANE ? HOST.offset(PANE) : { x: 0, y: 0 };
+    if (!at) return null;
+    return { x: Math.round(r.left + at.x), y: Math.round(r.top + at.y), w: Math.round(r.width), h: Math.round(h) };
   }
   // something of the page's own is open over Watch, so the tab has to make way
   function watchCovered() {
-    return !!document.querySelector('.overlay:not([hidden]), #palette:not([hidden]), #widgets:not([hidden]), .music-pop:not([hidden]), .ctx-menu:not([hidden]), dialog[open], #lock-screen:not([hidden])');
+    if (PANE && !HOST.offset(PANE)) return true; // the host shows something over the parts, or is moving them
+    return !!document.querySelector('.overlay:not([hidden]), #palette:not([hidden]), #widgets:not([hidden]), .music-pop:not([hidden]), #split-pop:not([hidden]), #split-layer:not([hidden]), .ctx-menu:not([hidden]), dialog[open], #lock-screen:not([hidden])');
   }
   function watchHidden(id) {
     // a tab leaving the screen: hidden, its media paused, the clock started for pause and sleep
@@ -21614,9 +22158,10 @@
 
   async function watchShow(id) {
     const site = watchSite(id);
-    if (!site || !watchHas() || watchCoveredSite(id)) return; // a covered site is never shown (fail closed)
+    if (!site || !site.url || !watchHas() || watchCoveredSite(id)) return; // a covered site is never shown (fail closed)
     const rect = watchRect();
-    if (!rect) return;
+    if (!rect) { watchUI.wait = id; return; } // something covers this part of a split view: watchSync opens it after
+    watchUI.wait = null;
     const cap = watchPrefs().cap;
     // over the cap: the tab used longest ago goes to sleep (not closed), and says so
     if (!watchUI.label[id] && watchUI.open.length >= cap) {
@@ -21624,7 +22169,7 @@
       if (oldest) {
         await watchUnload(oldest, true);
         const o = watchSite(oldest);
-        toast(`Put “${o ? o.name : 'a tab'}” to sleep to keep Watch to ${cap} open tabs.`, { label: 'Wake it', fn: () => watchPick(oldest) });
+        toast(`Put “${o ? o.name : 'a tab'}” to sleep to keep to ${cap} open tabs.`, { label: 'Wake it', fn: () => watchPick(oldest) });
       }
     }
     const wake = watchUI.sleep[id];
@@ -21636,18 +22181,20 @@
       }
       delete watchUI.sleep[id];
       watchUI.label[id] = label;
+      if (PANE) HOST.take(PANE, label); // another part that showed this site lets it go
       watchUI.open = [...watchUI.open.filter((x) => x !== id), id];
       delete watchUI.hiddenSince[id];
       watchUI.suspended.delete(id);
       watchUI.error = '';
       // left while the tab was opening: it must not end up on top of another section
-      if (!watchIsShown()) { watchHidden(id); watchIdleTimer(); return; }
+      if (!watchIsShown() || !watchSite(id)) { watchHidden(id); watchIdleTimer(); return; }
       // the other tabs go to the background: hidden, and their videos and sounds paused
       for (const other of watchUI.open) if (other !== id) watchHidden(other);
       watchUI.last = JSON.stringify(rect) + '|shown';
       watchIdleTimer();
       renderWatchTabsIfShown();
       renderWatchSide(); // the cap may have slept another tab: its dot and word in the panel follow
+      tabPaintBar();
     } catch (e) {
       watchUI.error = String(e && e.message || e);
       renderWatchIfShown();
@@ -21714,12 +22261,14 @@
     if (watchUI.stage) watchStage(false);
     watchUI.last = '';
     if (watchHas() && watchUI.open.length) {
-      api.watchHideAll().catch(() => {});
+      // only the tabs this page opened: another part of a split view may be showing its own
+      for (const id of watchUI.open) api.watchShown(watchUI.label[id], false).catch(() => {});
       for (const id of watchUI.open) if (!watchUI.hiddenSince[id]) watchUI.hiddenSince[id] = Date.now();
     }
   }
   // keeps the tab on its box: after a resize, a sidebar change, an alert, a dialog
   function watchSync() {
+    if (watchUI.wait && watchIsShown() && watchUI.wait === watchUI.sel && !watchUI.label[watchUI.sel] && watchRect()) { const id = watchUI.wait; watchUI.wait = null; watchShow(id); return; }
     if (!watchIsShown() || !watchUI.sel || !watchUI.label[watchUI.sel]) return;
     const label = watchUI.label[watchUI.sel];
     const covered = watchCovered() || document.hidden || watchCoveredSite(watchUI.sel);
@@ -21746,6 +22295,7 @@
     document.body.classList.toggle('stage', on);
     document.body.classList.toggle('stage-watch', on);
     watchUI.last = '';
+    if (PANE) HOST.full(PANE, on);
     if (on && !was) {
       // remember what to go back to, then fill the screen
       watchUI.fsBefore = appIsFullscreen();
@@ -21761,8 +22311,8 @@
   // picking a site: it shows (waking it if asleep), and Watch remembers it
   function watchPick(id) {
     const g = watchGroupOf(id);
-    if (!g) return;
-    watchUI.group = g.id;
+    if (!g && !tabTemp(id)) return;
+    if (g) watchUI.group = g.id;
     watchUI.sel = id;
     watchUI.adding = false;
     watchUI.rested = null; // picking a sleeping tab wakes it
@@ -21771,7 +22321,7 @@
   }
   // Ctrl+Tab / Ctrl+Shift+Tab: the next or previous site of this collection
   function watchCycle(dir) {
-    const ids = vSiteIds(watchGroup(watchUI.group));
+    const ids = tabRow();
     if (!ids.length) return;
     const i = ids.indexOf(watchUI.sel);
     watchPick(ids[(i + dir + ids.length) % ids.length]);
@@ -21782,7 +22332,7 @@
     watchUI.listening = true;
     api.onWatchKey(({ key, label }) => {
       if (key === 'audio-on' || key === 'audio-off') { if (label) watchUI.audio[label] = key === 'audio-on'; return; }
-      if (!watchIsShown()) return;
+      if (!watchIsShown() || !watchIdFor(label)) return;
       if (key === 't') watchToggleStage();
       else if (key === 'escape' && watchUI.stage) watchStage(false);
       else if (key === 'f11' && api.toggleFullscreen) api.toggleFullscreen().catch(() => {});
@@ -21790,14 +22340,18 @@
       else if (key === 'ctrlshifttab') watchCycle(-1);
     });
     // the page's own fullscreen button (Windows): Stage mode follows it
-    api.onWatchFullscreen(({ full }) => {
-      if (!watchIsShown()) return;
+    api.onWatchFullscreen(({ full, label }) => {
+      if (!watchIsShown() || !watchIdFor(label)) return;
       if (full && !watchUI.stage) watchStage(true, true);
       else if (!full && watchUI.stage && watchUI.autoStage) watchStage(false);
     });
-    api.onWatchDownload(({ url }) => {
+    if (api.onWatchPage) api.onWatchPage(tabPageNews);
+    if (api.onWatchPopup) api.onWatchPopup(tabPopup);
+    api.onWatchDownload(({ url, label, library }) => {
+      if (label && !watchIdFor(label)) return; // another part of a split view asked for it
+      if (library) return void toast(`Saving “${library}” to your Library…`);
       const safe = typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
-      toast('Watch does not download files.', safe && api.openExternal ? { label: 'Open in my browser', fn: () => api.openExternal(safe) } : undefined);
+      toast('Only PDF, EPUB and text files are saved here, into your Library.', safe && api.openExternal ? { label: 'Open in my browser', fn: () => api.openExternal(safe) } : undefined);
     });
     if (api.onWatchSuspended) api.onWatchSuspended(({ label, ok }) => {
       const id = watchIdFor(label);
@@ -21809,7 +22363,7 @@
 
   function watchAddDialog() {
     const box = el('form', 'watch-add');
-    box.setAttribute('aria-label', 'Add a site to Watch');
+    box.setAttribute('aria-label', 'Add a site');
     const url = el('input', 'plain-input');
     url.type = 'url'; url.placeholder = 'https://…'; url.required = true; url.maxLength = 2000; url.setAttribute('aria-label', 'Site address');
     const name = el('input', 'plain-input');
@@ -21823,7 +22377,7 @@
       e.preventDefault();
       const w = watchPrefs();
       const u = watchUrl(url.value);
-      if (!u) { err.textContent = 'A Watch site has to start with https://'; return; }
+      if (!u) { err.textContent = 'A site has to start with https://'; return; }
       if (watchSitesHere(w) >= WATCH_SITES_MAX) { err.textContent = `${watchHereName()} holds ${WATCH_SITES_MAX} sites. Remove one first.`; return; }
       if (watchUrlHere(w, u)) { err.textContent = `That site is already in ${watchHereName().replace(/^The /, 'the ')}.`; return; }
       const site = { id: watchId(), name: name.value.trim().slice(0, 40) || new URL(u).hostname.replace(/^www\./, ''), url: u, added: new Date().toISOString() };
@@ -21855,7 +22409,7 @@
     if (watchUI.sel === id) watchUI.sel = g ? (g.siteIds[Math.min(at, g.siteIds.length - 1)] || null) : null;
     watchCommit(w);
     watchIdleTimer();
-    toast(`Removed “${s.name}” from Watch. Its sign-in stays in Watch's browsing data until you clear it.`, { label: 'Undo', fn: () => { state.settings.watch = before; save(); renderWatchIfShown(); } });
+    toast(`Removed “${s.name}” from your sites. Its sign-in stays in the browsing data until you clear it.`, { label: 'Undo', fn: () => { state.settings.watch = before; save(); renderWatchIfShown(); } });
     watchRemember();
     renderWatch();
   }
@@ -21927,7 +22481,7 @@
     const w = watchPrefs();
     const g = w.groups.find((x) => x.id === gid);
     if (!g) return;
-    if (w.groups.length === 1) return toast(`Watch needs one ${groupWord()}. Rename this one instead.`);
+    if (w.groups.length === 1) return toast(`Internet needs one ${groupWord()}. Rename this one instead.`);
     const before = watchSnapshot();
     const into = w.groups.find((x) => x.id !== gid);
     into.siteIds.push(...g.siteIds); // its sites are kept, in the next collection
@@ -21941,7 +22495,11 @@
   // Stream privacy: which sites are covered while Private is on. Showing one while Private is on
   // asks first, since you may be live.
   function watchSetPrivate(id, priv) {
-    const go = () => { const w = watchPrefs(); const t = w.sites.find((x) => x.id === id); if (!t) return; t.private = priv; watchCommit(w); watchPrivacyApply(); };
+    const go = () => {
+      const open = tabTemp(id);
+      if (open) { open.private = priv; return watchPrivacyApply(); }
+      const w = watchPrefs(); const t = w.sites.find((x) => x.id === id); if (!t) return; t.private = priv; watchCommit(w); watchPrivacyApply();
+    };
     if (PV.on && !priv) return askConfirm('Show this site while Private is on? If you are live, everyone watching will see it.', 'Show it', go);
     go();
   }
@@ -22039,6 +22597,15 @@
     const s = watchSite(id);
     if (!s) return [];
     const st = watchState(id);
+    if (s.temp) {
+      return [
+        { label: 'Keep as a site', fn: () => tabKeep(id) },
+        { label: 'Open in my browser', disabled: !tabUrl(id), fn: () => api.openExternal(tabUrl(id)).catch(() => toast('Could not open the page.')) },
+        null,
+        { label: 'Close tab', key: 'Del', fn: () => tabClose(id) },
+        { label: 'Close the other open tabs', disabled: tabTemps().length < 2, fn: () => { for (const t of tabTemps()) if (t.id !== id) tabDrop(t.id); watchUI.sel = id; renderWatchIfShown(); } },
+      ];
+    }
     const here = watchGroupOf(id);
     const moves = vWatchGroups().filter((x) => !here || x.id !== here.id).map((x) => ({ label: `Move to “${x.name}”`, fn: () => watchMoveSite(id, x.id, null) }));
     return [
@@ -22050,7 +22617,7 @@
       { label: s.private === false ? 'Cover while streaming' : 'Show while streaming', fn: () => watchSetPrivate(id, s.private !== false ? false : true) },
       { label: 'Rename…', fn: () => watchRename('site', id) },
       pvHideRow(id, renderWatchIfShown, 'this site'),
-      { label: 'Remove from Watch', danger: true, fn: () => watchRemove(id) },
+      { label: 'Remove this site', danger: true, fn: () => watchRemove(id) },
     ];
   }
   function renderWatchGroups(into) {
@@ -22088,14 +22655,13 @@
     const row = el('div', 'views watch-row');
     row.id = 'watch-tabs';
     row.setAttribute('role', 'tablist');
-    row.setAttribute('aria-label', 'Watch sites');
-    const g = watchGroup(watchUI.group);
-    for (const id of vSiteIds(g)) {
+    row.setAttribute('aria-label', 'Tabs');
+    for (const id of tabRow()) {
       const s = watchSite(id);
       if (!s) continue;
       const st = watchState(id);
       const on = id === watchUI.sel;
-      const t = el('div', 'watch-tab watch-site st-' + st + (on ? ' active' : '') + (watchUI.label[id] ? ' open' : ''));
+      const t = el('div', 'watch-tab watch-site st-' + st + (s.temp ? ' temp' : '') + (on ? ' active' : '') + (watchUI.label[id] ? ' open' : ''));
       const pick = el('button', 'watch-pick');
       pick.type = 'button';
       pick.setAttribute('role', 'tab');
@@ -22107,10 +22673,15 @@
       pick.append(dot, el('span', 'watch-name', watchName(s)), el('span', 'watch-st', WATCH_STATE_WORDS[st]));
       pick.title = watchCoveredSite(id) ? `Private site · ${WATCH_STATE_WORDS[st]}` : `${s.name} — ${s.url} · ${WATCH_STATE_WORDS[st]}`;
       pick.onclick = () => watchPick(id);
-      pick.onkeydown = (e) => { if (e.key === 'Delete') { e.preventDefault(); watchRemove(id); } };
+      pick.onkeydown = (e) => { if (e.key === 'Delete') { e.preventDefault(); if (s.temp) tabClose(id); else watchRemove(id); } };
       t.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, watchSiteMenu(id)); };
       t.append(pick);
-      if (watchUI.label[id]) {
+      if (s.temp) {
+        const x = el('button', 'watch-unload', '×');
+        x.type = 'button'; x.tabIndex = -1; x.title = 'Close tab'; x.setAttribute('aria-label', `Close ${watchName(s)}`);
+        x.onclick = (e) => { e.stopPropagation(); tabClose(id); };
+        t.append(x);
+      } else if (watchUI.label[id]) {
         // the Unload button: always shown on the active tab, on hover or focus on the others
         const un = el('button', 'watch-unload', '×');
         un.type = 'button'; un.tabIndex = -1;
@@ -22119,12 +22690,17 @@
         un.onclick = (e) => { e.stopPropagation(); watchUnload(id); };
         t.append(un);
       }
-      watchDragProps(t, 'site', id);
+      if (!s.temp) watchDragProps(t, 'site', id);
       row.append(t);
     }
+    const fresh = el('button', 'btn ghost wg-mini', '+ New tab');
+    fresh.type = 'button'; fresh.tabIndex = -1; fresh.id = 'tab-new';
+    fresh.title = 'A new tab: type an address or words to search. Open tabs are not saved when Helium closes.';
+    fresh.onclick = () => tabNew('');
+    row.append(fresh);
     const add = el('button', 'btn ghost wg-mini', '+ Site');
     add.type = 'button'; add.tabIndex = -1;
-    add.title = 'Add a site you watch (https only)';
+    add.title = 'Keep a site here for next time (https only)';
     add.onclick = () => { watchUI.adding = true; renderWatch(); };
     row.append(add);
     watchWireRow(row);
@@ -22151,7 +22727,7 @@
   // in their own side bar (below the Lab's tool list when its section has more than one tool).
   const WATCH_SIDE_FILTER_FROM = 9; // a filter box once there are this many sites
   const WATCH_SIDE_HOST = { watch: '#side-watch', lab: '#side-lab', library: '#side-library' };
-  const WATCH_SIDE_TITLE = { watch: 'Watch', lab: 'Lab sites', library: 'Browser' };
+  const WATCH_SIDE_TITLE = { watch: 'Internet', lab: 'Lab sites', library: 'Browser' };
   // where the panel goes now: nowhere unless this surface is the one on screen (the mode of the
   // same name, on its browser tab)
   function watchSideBox() {
@@ -22201,7 +22777,7 @@
     if (w.sites.length >= WATCH_SIDE_FILTER_FROM && !PV.on) {
       const f = el('input', 'ws-filter');
       f.type = 'search'; f.placeholder = 'Filter sites'; f.value = watchUI.sideFilter || '';
-      f.setAttribute('aria-label', 'Filter Watch sites by name');
+      f.setAttribute('aria-label', 'Filter sites by name');
       f.oninput = () => { watchUI.sideFilter = f.value; renderWatchSide(); const box = watchSideBox(), again = box && box.querySelector('.ws-filter'); if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); } };
       head.append(f);
     }
@@ -22276,12 +22852,14 @@
     }
     if (filter && !list.childElementCount) list.append(el('p', 'ws-none', 'No site has that name.'));
     side.append(list);
+    const openTabs = tabSide();
+    if (openTabs) side.append(openTabs);
     // adding
     const adds = el('div', 'ds-list');
     const addRow = (icon, text, tip, fn, disabled) => { const b = el('button', 'ds-row ds-add ws-key'); b.type = 'button'; b.dataset.wsKey = `a:${text}`; b.append(el('span', 'ds-ic', icon), el('span', 'ds-label', text)); b.title = tip; b.disabled = !!disabled; b.onclick = fn; return b; };
     const g = watchGroup(watchUI.group);
     adds.append(
-      addRow('+', g && !watchGoneGroup(g) ? `Site in “${g.name}”` : 'Site', 'Add a site you watch (https only)', () => { watchUI.adding = true; renderWatch(); }, watchSitesHere(w) >= WATCH_SITES_MAX),
+      addRow('+', g && !watchGoneGroup(g) ? `Site in “${g.name}”` : 'Site', 'Add a site (https only)', () => { watchUI.adding = true; renderWatch(); }, watchSitesHere(w) >= WATCH_SITES_MAX),
       addRow('+', WATCH_GROUP_WORD, watchGroupsHere(w) >= WATCH_GROUPS_MAX ? `${watchHereName()} holds ${WATCH_GROUPS_MAX} ${groupWord()}s` : `Make a ${groupWord()} (Movies, Music, Study…)`, watchAddGroup, watchGroupsHere(w) >= WATCH_GROUPS_MAX));
     side.append(adds);
     // Watch's own tools
@@ -22300,7 +22878,7 @@
     const sel = el('select', 'lib-sort');
     // short words here; Settings › Privacy has the long ones
     for (const [v] of sleep.options) { const o = el('option', null, +v ? `${v} min` : 'Never'); o.value = String(v); sel.append(o); }
-    sel.setAttribute('aria-label', 'Put hidden Watch tabs to sleep after');
+    sel.setAttribute('aria-label', 'Put hidden tabs to sleep after');
     sel.value = String(sleep.get());
     sel.title = sleep.hint;
     sel.onchange = () => { sleep.set(sel.value); watchIdleTimer(); };
@@ -22308,7 +22886,7 @@
     tools.append(lab);
     const clear = watchPrivacyRow();
     // the sign-ins and cookies are shared by Watch, the Lab and the Library, so clearing them is too
-    const cb = el('button', 'link ws-clear', surface === 'watch' ? 'Clear Watch browsing data…' : 'Clear browsing data (Watch, Lab, Library)…');
+    const cb = el('button', 'link ws-clear', surface === 'watch' ? 'Clear browsing data…' : 'Clear browsing data (Internet, Lab, Library)…');
     cb.type = 'button'; cb.title = clear.hint;
     cb.onclick = clear.action;
     tools.append(cb);
@@ -22320,7 +22898,7 @@
   // collections are shown, and where the page is put.
   function renderWatch(surface = watchSurface()) {
     watchUI.surface = surface;
-    if (surface === 'watch') document.title = 'Watch — Helium Workspace';
+    if (surface === 'watch') document.title = 'Internet — Helium Workspace';
     watchListen();
     if (watchUI.testBase === undefined) {
       watchUI.testBase = null;
@@ -22344,29 +22922,30 @@
     watchUI.lastGroup = { ...(watchUI.lastGroup || {}), [surface]: watchUI.group };
     const g = watchGroup(watchUI.group);
     const ids = vSiteIds(g);
-    if (watchUI.sel && !ids.includes(watchUI.sel)) watchUI.sel = null;
-    if (!watchUI.sel && !watchUI.adding) watchUI.sel = (!PV.on && w.last && w.last.group === g.id && ids.includes(w.last.site) && w.last.site) || ids[0] || null;
+    const temps = tabTemps(surface);
+    if (watchUI.sel && !ids.includes(watchUI.sel) && !temps.some((t) => t.id === watchUI.sel)) watchUI.sel = null;
+    if (!watchUI.sel && !watchUI.adding) watchUI.sel = (!PV.on && w.last && w.last.group === g.id && ids.includes(w.last.site) && w.last.site) || ids[0] || (temps[0] || {}).id || null;
     renderWatchGroups();
     renderWatchSide();
     if (surface !== 'watch') { const row = $('#watch-groups'); if (row) row.replaceChildren(); } // Watch's own strip is not this surface's
     const wrap = el('div', 'watch-wrap');
     if (surface !== 'watch') { const row = el('div', 'views watch-row watch-row-groups'); row.id = 'watch-groups-in-view'; renderWatchGroups(row); wrap.append(row); }
     if (!watchHas()) {
-      wrap.append(el('p', 'set-hint', 'Watch is not in this build of Helium.'));
+      wrap.append(el('p', 'set-hint', 'Internet is not in this build of Helium.'));
       view.replaceChildren(wrap);
       return;
     }
     // each surface has its own sites: the Lab's browser is empty until the Lab has one
     const here = watchGroupsOf(surface).flatMap((x) => x.siteIds);
-    const what = { lab: 'the Lab', library: 'the Library' }[surface] || 'Watch';
-    if (watchUI.adding || !here.length) {
+    const what = { lab: 'the Lab', library: 'the Library' }[surface] || 'Internet';
+    if (watchUI.adding || (!here.length && !temps.length)) {
       const intro = el('div', 'watch-empty');
-      intro.append(...[el('h2', null, here.length ? (watchGoneGroup(g) ? 'Add a site' : `Add a site to “${g.name}”`) : (surface === 'watch' ? 'Watch' : `Websites in ${what}`)),
+      intro.append(...[el('h2', null, here.length ? (watchGoneGroup(g) ? 'Add a site' : `Add a site to “${g.name}”`) : (surface === 'watch' ? 'Internet' : `Websites in ${what}`)),
         el('p', 'set-hint', surface === 'watch'
-          ? 'Add the sites you watch (YouTube, Twitch, a lecture player, anything with an https address). Each opens inside Helium in its own tab, with its own sign-ins. Nothing is preset. Watch needs internet; the rest of Helium does not.'
+          ? 'Add the sites you use (YouTube, Twitch, a lecture player, anything with an https address). Each opens inside Helium in its own tab, with its own sign-ins. Nothing is preset. This section needs internet; the rest of Helium does not.'
           : `Add the sites you use in ${what} (anything with an https address). Each opens inside Helium in its own tab and keeps its own sign-in, so you stay signed in between visits. Nothing is preset, and nothing is contacted until you open it. This needs internet; the rest of Helium does not.`),
         surface === 'watch' ? el('p', 'set-hint', 'Sites that use DRM (Netflix, Disney+, Prime Video and similar) may refuse to play here. That is their choice; Helium does not work around it.') : null,
-        watchAddDialog()].filter(Boolean));
+        watchAddDialog(), here.length ? null : tabStart()].filter(Boolean));
       const presets = WATCH_PRESETS[surface];
       if (presets && !watchGoneGroup(g)) {
         const box = el('div', 'watch-presets');
@@ -22388,7 +22967,7 @@
         box.append(el('p', 'set-hint', 'Each opens in its own tab here and keeps its own sign-in. Helium does not read these sites; it shows them.'));
         intro.append(box);
       }
-      if (here.length) wrap.append(renderWatchTabs());
+      if (here.length || temps.length) wrap.append(renderWatchTabs());
       wrap.append(intro);
       view.replaceChildren(wrap);
       watchLeave();
@@ -22420,13 +22999,15 @@
       try { await api.watchOpenInOperaGx(label); } catch (e) { toast(String(e && e.message || e)); }
     };
     const covered = watchCoveredSite(site.id);
-    bar.append(el('span', 'set-hint watch-url', covered ? 'Private site (covered while Private is on)' : site.url), el('span', 'watch-net', 'Needs internet'), stage, gx, unload);
+    bar.append(tabBar(site, covered), el('span', 'watch-net', 'Needs internet'), stage, gx, unload);
     const box = el('div', 'watch-stage');
     box.setAttribute('aria-label', covered ? 'A private site, covered for streaming' : `${site.name}, a web page in Helium`);
     box.tabIndex = -1;
     const msg = el('div', 'watch-msg');
     const asleep = watchState(site.id) === 'sleeping' && watchUI.rested === site.id;
-    if (covered) {
+    if (!site.url && !covered) {
+      msg.append(el('p', null, 'Type an address above, or words to search for.'));
+    } else if (covered) {
       // not drawn over: the tab is not shown at all while Private is on (and is muted if loaded)
       msg.append(el('p', null, 'This site is covered while Private is on.'));
       const show = el('button', 'btn ghost', 'Show it while streaming…'); show.type = 'button';
@@ -22448,11 +23029,12 @@
     wrap.append(tabs, bar, box);
     view.replaceChildren(wrap);
     renderWatchStageBar();
+    tabPaintBar();
     if (!watchUI.timer) watchUI.timer = setInterval(watchSync, WATCH_SYNC_MS);
     if (!watchUI.resize && typeof ResizeObserver === 'function') { watchUI.resize = new ResizeObserver(() => watchSync()); }
     if (watchUI.resize) { watchUI.resize.disconnect(); watchUI.resize.observe(box); }
     // picking a sleeping tab wakes it; the asleep box only shows for the one you unloaded
-    if (covered) { for (const id of watchUI.open) watchHidden(id); return; }
+    if (covered || !site.url) { for (const id of watchUI.open) watchHidden(id); return; }
     if (!watchUI.error && !asleep) watchShowSoon(site.id);
     else if (asleep) for (const id of watchUI.open) watchHidden(id);
   }
@@ -22462,7 +23044,7 @@
   document.addEventListener('keydown', (e) => {
     if (!watchIsShown() || e.defaultPrevented) return;
     const t = e.target;
-    const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    const typing = isTyping(t);
     if (e.key === 'Tab' && e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); watchCycle(e.shiftKey ? -1 : 1); return; }
     if (e.key === 'Escape' && watchUI.stage) { e.preventDefault(); e.stopImmediatePropagation(); watchStage(false); }
     else if ((e.key === 't' || e.key === 'T') && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && watchUI.sel && watchUI.label[watchUI.sel]) { e.preventDefault(); watchToggleStage(); }
@@ -22483,21 +23065,22 @@
     }
     const n = watchUI.profileBytes;
     const held = n > 0 ? ` Holds ${fmtBytes(n)} now.` : n === 0 ? ' Nothing is kept now.' : '';
-    return { label: 'Watch browsing data', hint: `Cookies, sign-ins and site storage from Watch tabs, in their own folder, not in your Helium data (and not encrypted by the workspace lock).${held}`,
-      button: 'Clear Watch browsing data', action: () => askConfirm('Clear Watch browsing data? Every Watch tab closes and you are signed out of every Watch site. Your list of sites stays.', 'Clear', async () => {
+    return { label: 'Internet browsing data', hint: `Cookies, sign-ins and site storage from Internet, Lab and Library tabs, in their own folder, not in your Helium data (and not encrypted by the workspace lock).${held}`,
+      button: 'Clear browsing data', action: () => askConfirm('Clear the browsing data? Every tab closes and you are signed out of every site. Your list of sites stays.', 'Clear', async () => {
         try {
           const freed = await api.watchClearData();
           for (const id of watchUI.open) { const s = watchSite(id); watchUI.sleep[id] = s ? s.url : ''; }
           watchUI.open = []; watchUI.label = {}; watchUI.hiddenSince = {}; watchUI.suspended.clear(); watchUI.audio = {}; watchUI.profileBytes = 0;
+          tabUI.temps = []; tabUI.at = {}; tabUI.blocked = {}; // the open tabs are browsing too
           watchIdleTimer();
-          toast(freed ? `Cleared ${fmtBytes(freed)} of Watch browsing data.` : 'There was no Watch browsing data to clear.');
+          toast(freed ? `Cleared ${fmtBytes(freed)} of browsing data.` : 'There was no browsing data to clear.');
         } catch (e) { toast(String(e && e.message || e)); watchUI.profileBytes = null; }
         render();
       }) };
   }
   // Settings › Watch: when hidden tabs go to sleep
   function watchSleepRow() {
-    return { label: 'Watch: put hidden tabs to sleep', hint: 'A tab hidden this long is unloaded (its page and sound stop; it wakes where it was when you pick it). Never the tab showing, never in Stage mode, never one playing sound. Windows also pauses hidden tabs after 30 seconds.',
+    return { label: 'Internet: put hidden tabs to sleep', hint: 'A tab hidden this long is unloaded (its page and sound stop; it wakes where it was when you pick it). Never the tab showing, never in Stage mode, never one playing sound. Windows also pauses hidden tabs after 30 seconds.',
       options: WATCH_SLEEP_CHOICES.map((m) => [m, m ? `After ${m} minutes` : 'Never']), get: () => watchPrefs().sleepAfter,
       set: (v) => { const w2 = watchPrefs(); w2.sleepAfter = WATCH_SLEEP_CHOICES.includes(+v) ? +v : WATCH_SLEEP_DEFAULT; watchCommit(w2); } };
   }
@@ -22516,7 +23099,291 @@
   window.heliumDiagnostics.watchPickNow = (id) => watchPick(id);
   window.heliumDiagnostics.watchAudio = (label, on) => { watchUI.audio[label] = !!on; };
   // after a test closed webviews behind the page's back: forget every tab's state
-  window.heliumDiagnostics.watchForget = () => { watchUI.label = {}; watchUI.open = []; watchUI.sleep = {}; watchUI.hiddenSince = {}; watchUI.suspended.clear(); watchUI.audio = {}; watchIdleTimer(); };
+  window.heliumDiagnostics.watchForget = () => { tabUI.temps = []; tabUI.at = {}; tabUI.blocked = {}; watchUI.label = {}; watchUI.open = []; watchUI.sleep = {}; watchUI.hiddenSince = {}; watchUI.suspended.clear(); watchUI.audio = {}; watchIdleTimer(); };
+  // ---------- the browser bar (3.3.1): address, back, forward, reload, new tabs, pop-ups ----------
+  // Shared by Internet, Lab › Online and Library › Browser. The bar only asks: the tab itself is a
+  // native view (watch.rs) that this page cannot read. What it knows of a tab (address, title,
+  // loading) comes from Rust as `watch-page` events.
+  //
+  // Two kinds of tab: a saved site (settings.watch.sites) and an open tab. An open tab is one you
+  // made with + or from a link; it lives in memory only, so nothing you browse is written down.
+  const TAB_MAX = 10; // open tabs per surface; one more closes the one opened first
+  const TAB_POPUP_GAP_MS = 1500; // where pop-ups are allowed, at most one new tab this often
+  const TAB_POPUP_HOSTS_MAX = 100; // sites that may open pop-ups
+  const TAB_BLOCKED_KEEP = 8; // blocked addresses kept per tab, for "Open"
+  const tabUI = { temps: [], at: {}, blocked: {}, lastPopup: 0 };
+
+  const tabTemp = (id) => tabUI.temps.find((t) => t.id === id) || null;
+  const tabTemps = (surface = watchSurface()) => tabUI.temps.filter((t) => t.surface === surface);
+  // where the tab is now: what it last told us, else the address it wakes at, else its own
+  const tabUrl = (id) => (tabUI.at[id] || {}).url || watchUI.sleep[id] || (watchSite(id) || {}).url || '';
+  const tabHost = (id) => { try { return new URL(tabUrl(id)).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  // a page that is a file the Library keeps, by its address
+  const tabPdf = (url) => { try { const p = new URL(url).pathname; return /\.pdf$/i.test(p) || /\/pdf(\/|$)/i.test(p); } catch { return false; } };
+
+  // An address, or words to search for, as a web address. null when it is neither.
+  function tabAddress(text) {
+    const t = String(text || '').trim();
+    if (!t) return null;
+    const looks = /^https?:\/\//i.test(t) || (!/\s/.test(t) && /^[^/?#]+\.[a-z]{2,}(?::\d+)?(?:[/?#]|$)/i.test(t));
+    if (looks || (watchUI.testBase && t.startsWith(watchUI.testBase))) { const u = watchUrl(t.replace(/^http:\/\/(?!127\.0\.0\.1)/i, 'https://')); if (u) return u; }
+    if (/^[a-z][a-z0-9+.-]*:\S/i.test(t) && !/\s/.test(t) && !/^[^:]+:\d/.test(t)) return null; // file:, javascript: and the like
+    const scope = searchScopes()[0];
+    return scope ? scope.url(t.slice(0, 500)) : gq(t.slice(0, 500));
+  }
+
+  // Opens a tab on a surface and shows it. `url` empty: a new tab with only the address bar.
+  function tabNew(url, opts = {}) {
+    const surface = opts.surface || watchSurface();
+    const mine = tabTemps(surface);
+    if (mine.length >= TAB_MAX) { const old = mine.find((t) => t.id !== watchUI.sel) || mine[0]; tabDrop(old.id); }
+    const t = { id: watchId(), name: opts.name || 'New tab', url: url || '', surface, temp: true, added: '' };
+    tabUI.temps.push(t);
+    if (opts.behind) { renderWatchTabsIfShown(); return t; }
+    watchUI.adding = false;
+    watchUI.rested = null;
+    watchUI.error = '';
+    watchUI.sel = t.id;
+    if (watchIsShown()) renderWatch(surface);
+    if (!url) setTimeout(() => { const a = $('#tab-address'); if (a) a.focus(); }, 0);
+    return t;
+  }
+  function tabDrop(id) {
+    const label = watchUI.label[id];
+    if (label) api.watchClose(label).catch(() => {});
+    delete watchUI.label[id]; delete watchUI.sleep[id]; delete watchUI.hiddenSince[id]; delete tabUI.at[id]; delete tabUI.blocked[id];
+    if (label) delete watchUI.audio[label];
+    watchUI.open = watchUI.open.filter((x) => x !== id);
+    watchUI.suspended.delete(id);
+    tabUI.temps = tabUI.temps.filter((t) => t.id !== id);
+    watchIdleTimer();
+  }
+  function tabClose(id) {
+    const list = tabRow();
+    const i = list.indexOf(id);
+    tabDrop(id);
+    if (watchUI.sel === id) { watchUI.sel = list[i + 1] || list[i - 1] || null; watchUI.last = ''; }
+    renderWatchIfShown();
+  }
+  // the ids along the tab row: the collection's sites, then the open tabs
+  const tabRow = () => [...vSiteIds(watchGroup(watchUI.group)), ...tabTemps().map((t) => t.id)];
+
+  // An open tab kept as a site in the collection showing
+  function tabKeep(id) {
+    const t = tabTemp(id);
+    const url = watchUrl(tabUrl(id));
+    if (!t || !url) return toast('Open a page in this tab first.');
+    const w = watchPrefs();
+    if (watchSitesHere(w) >= WATCH_SITES_MAX) return toast(`${watchHereName()} holds ${WATCH_SITES_MAX} sites. Remove one first.`);
+    if (watchUrlHere(w, url)) return toast('That address is already one of your sites.');
+    const g = w.groups.find((x) => x.id === watchUI.group) || w.groups.find((x) => x.surface === watchSurface());
+    // the same id, so the page that is open stays open as it is
+    w.sites.push({ id, name: t.name.slice(0, 40), url, added: new Date().toISOString() });
+    g.siteIds.push(id);
+    tabUI.temps = tabUI.temps.filter((x) => x.id !== id);
+    watchCommit(w);
+    toast(`Saved “${t.name}” in “${g.name}”.`);
+    renderWatchIfShown();
+  }
+
+  // Goes to an address (or searches) in the tab showing
+  async function tabGo(text) {
+    const id = watchUI.sel;
+    const url = tabAddress(text);
+    if (!url) return toast(String(text || '').trim() ? 'That address cannot be opened here. Web pages start with https://' : 'Type an address or words to search for.');
+    if (!id) return void tabNew(url);
+    const t = tabTemp(id);
+    const label = watchUI.label[id];
+    if (t && !t.url) { t.url = url; watchUI.error = ''; return renderWatchIfShown(); }
+    if (!label) { watchUI.sleep[id] = url; watchUI.rested = null; watchUI.error = ''; return renderWatchIfShown(); }
+    try { await api.watchGo(label, url); tabUI.at[id] = { ...(tabUI.at[id] || {}), url, loading: true }; tabPaintBar(); }
+    catch (e) { toast(String(e && e.message || e)); }
+  }
+  function tabStep(what) {
+    const label = watchUI.label[watchUI.sel];
+    if (!label) return toast('Open the tab first.');
+    api.watchStep(label, what).catch((e) => toast(String(e && e.message || e)));
+  }
+
+  // ----- pop-ups -----
+  const tabPopupHosts = () => (Array.isArray(state.settings.popupSites) ? state.settings.popupSites : []).filter((h) => typeof h === 'string' && /^[a-z0-9.-]{1,120}$/.test(h)).slice(0, TAB_POPUP_HOSTS_MAX);
+  function tabPopupsAllowed(host, on) {
+    const had = tabPopupHosts().filter((h) => h !== host);
+    state.settings.popupSites = on && host ? [...had, host].slice(-TAB_POPUP_HOSTS_MAX) : had;
+    save();
+  }
+  function tabPopup({ label, url, link }) {
+    const id = watchIdFor(label);
+    const safe = watchUrl(url);
+    if (!id || !safe) return;
+    const t = tabTemp(id), g = watchGroupOf(id);
+    const surface = t ? t.surface : (g ? g.surface : watchSurface());
+    const shown = watchIsShown() && watchUI.sel === id;
+    if (link) return void tabNew(safe, { surface, behind: !shown });
+    if (tabPopupHosts().includes(tabHost(id))) {
+      const now = Date.now();
+      if (now - tabUI.lastPopup < TAB_POPUP_GAP_MS) return;
+      tabUI.lastPopup = now;
+      return void tabNew(safe, { surface, behind: true });
+    }
+    // blocked: the page stays where it is, and the bar says so
+    const list = (tabUI.blocked[id] || []).filter((u) => u !== safe);
+    list.push(safe);
+    tabUI.blocked[id] = list.slice(-TAB_BLOCKED_KEEP);
+    if (shown) tabPaintBar();
+  }
+  function tabPopupMenu(e, id) {
+    const host = tabHost(id);
+    const on = tabPopupHosts().includes(host);
+    const list = tabUI.blocked[id] || [];
+    const r = e.currentTarget.getBoundingClientRect();
+    const short = (u) => { try { const x = new URL(u); return (x.hostname.replace(/^www\./, '') + x.pathname).slice(0, 60); } catch { return u.slice(0, 60); } };
+    showMenu(r.left, r.bottom + 4, [
+      { label: `${on ? '  ' : '✓'} Block pop-ups on ${host || 'this site'}`, fn: () => { tabPopupsAllowed(host, false); tabPaintBar(); } },
+      { label: `${on ? '✓' : '  '} Open them in new tabs`, disabled: !host, fn: () => { tabPopupsAllowed(host, true); delete tabUI.blocked[id]; tabPaintBar(); } },
+      list.length && null,
+      ...[...list].reverse().map((u) => ({ label: `Open ${short(u)}`, fn: () => { tabUI.blocked[id] = list.filter((x) => x !== u); tabNew(u); } })),
+    ]);
+  }
+
+  // ----- the bar -----
+  const TAB_ICONS = {
+    back: 'M15 5l-7 7 7 7', forward: 'M9 5l7 7-7 7', reload: 'M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5',
+    star: 'M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z', down: 'M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14', book: 'M6 4h9l4 4v12H6zM15 4v4h4M12 11v6m0 0l-2.5-2.5M12 17l2.5-2.5',
+  };
+  function tabIcon(name) {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', TAB_ICONS[name]);
+    s.append(p);
+    return s;
+  }
+  function tabBar(site, covered) {
+    const bar = el('div', 'tab-bar');
+    bar.id = 'tab-bar';
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Browser');
+    const btn = (icon, id, tip, fn) => { const b = el('button', 'tab-btn'); b.type = 'button'; b.id = id; b.title = tip; b.setAttribute('aria-label', tip); b.append(tabIcon(icon)); b.onclick = fn; return b; };
+    const form = el('form', 'tab-form');
+    const input = el('input', 'tab-address');
+    input.id = 'tab-address'; input.type = 'text'; input.maxLength = 2000; input.spellcheck = false; input.autocomplete = 'off';
+    input.placeholder = covered ? 'Private site (covered while Private is on)' : 'Search or type an address';
+    input.setAttribute('aria-label', 'Address, or words to search for');
+    input.disabled = covered;
+    input.onfocus = () => input.select();
+    input.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); input.value = tabUrl(site.id); input.blur(); } };
+    form.onsubmit = (e) => { e.preventDefault(); const v = input.value; input.blur(); tabGo(v); };
+    form.append(input);
+    const pop = el('button', 'btn ghost wg-mini tab-pop'); pop.type = 'button'; pop.id = 'tab-popups';
+    pop.onclick = (e) => tabPopupMenu(e, site.id);
+    const pdf = btn('book', 'tab-pdf', 'Save this PDF into your Library', () => tabSavePdf(site.id));
+    const keep = btn('star', 'tab-keep', 'Keep this page as one of your sites', () => tabKeep(site.id));
+    const dl = btn('down', 'tab-downloads', 'Downloads', () => dlOpen());
+    bar.append(btn('back', 'tab-back', 'Back', () => tabStep('back')), btn('forward', 'tab-forward', 'Forward', () => tabStep('forward')),
+      btn('reload', 'tab-reload', 'Reload', () => tabStep('reload')), form, pop, pdf, keep, dl);
+    return bar;
+  }
+  // the parts of the bar that change while a page loads, painted in place so typing is not disturbed
+  function tabPaintBar() {
+    const bar = $('#tab-bar'), id = watchUI.sel;
+    if (!bar || !id) return;
+    const covered = watchCoveredSite(id);
+    const at = tabUI.at[id] || {}, url = covered ? '' : tabUrl(id);
+    const input = $('#tab-address');
+    if (input && document.activeElement !== input && input.value !== url) input.value = url;
+    bar.classList.toggle('loading', !!at.loading && !covered);
+    const n = (tabUI.blocked[id] || []).length;
+    const allowed = tabPopupHosts().includes(tabHost(id));
+    const pop = $('#tab-popups');
+    pop.textContent = covered ? 'Pop-ups' : n ? `${n} pop-up${n === 1 ? '' : 's'} blocked` : allowed ? 'Pop-ups: in tabs' : 'Pop-ups: blocked';
+    pop.classList.toggle('on', n > 0 && !covered);
+    pop.disabled = covered || !tabHost(id);
+    pop.title = 'Choose what happens when this site opens a pop-up';
+    $('#tab-pdf').hidden = covered || !tabPdf(url);
+    $('#tab-keep').hidden = !tabTemp(id) || covered;
+    for (const b of ['#tab-back', '#tab-forward', '#tab-reload']) $(b).disabled = !watchUI.label[id];
+    dlBadge();
+  }
+  function tabPageNews({ label, url, title, loading }) {
+    const id = watchIdFor(label);
+    if (!id) return;
+    const at = tabUI.at[id] || (tabUI.at[id] = {});
+    const moved = typeof url === 'string' && url && at.url && new URL(url).origin !== originOf(at.url);
+    if (typeof url === 'string' && watchUrl(url)) at.url = url;
+    if (typeof loading === 'boolean') at.loading = loading;
+    if (loading && moved) delete tabUI.blocked[id]; // another site: its own pop-ups from here on
+    const t = tabTemp(id);
+    if (t && typeof title === 'string' && title.trim()) { t.name = title.trim().slice(0, 40); if (t.name !== at.name) { at.name = t.name; renderWatchTabsIfShown(); } }
+    if (id === watchUI.sel) tabPaintBar();
+  }
+  const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
+  function tabSavePdf(id) {
+    const url = tabUrl(id);
+    const name = (tabTemp(id) || {}).name || decodeURIComponent((url.split('/').pop() || 'Paper').replace(/\.pdf.*$/i, '')).replace(/[-_]+/g, ' ');
+    dlStart({ url, ext: 'pdf', title: name, shelf: 'Journals & papers', page: url });
+  }
+
+  // Shows a web page inside Helium: "View in Library", a web search with "Show results here".
+  // `surface`: where it belongs ('library' or 'watch').
+  function browseHere(url, surface = 'watch', name) {
+    const u = watchUrl(String(url || '').replace(/^http:\/\/(?!127\.0\.0\.1)/i, 'https://'));
+    if (!u) return toast('That page cannot be shown here.');
+    if (!watchHas()) return api ? api.openExternal(u).catch(() => toast('Could not open the page.')) : toast('This needs the desktop app.');
+    // a tab already on that address is shown again rather than opened twice
+    const had = tabTemps(surface).find((t) => t.url === u || tabUrl(t.id) === u);
+    watchUI.surface = surface;
+    if (!had) tabNew(u, { surface, name: name ? String(name).slice(0, 40) : new URL(u).hostname.replace(/^www\./, ''), behind: true });
+    watchUI.sel = had ? had.id : tabUI.temps[tabUI.temps.length - 1].id;
+    watchUI.adding = false; watchUI.rested = null; watchUI.error = '';
+    if (surface === 'library') { libUI.tab = 'browser'; libUI.open = null; }
+    if (state.mode === surface) render({ resetScroll: true }); else setMode(surface);
+  }
+  // on a surface with no sites yet: one box to go anywhere, so a site need not be added first
+  function tabStart() {
+    const form = el('form', 'tab-start');
+    const input = el('input', 'plain-input');
+    input.id = 'tab-start'; input.type = 'text'; input.maxLength = 2000; input.spellcheck = false; input.autocomplete = 'off';
+    input.placeholder = 'Or just search, or type an address';
+    input.setAttribute('aria-label', 'Search, or type an address');
+    const go = el('button', 'btn', 'Go'); go.type = 'submit';
+    form.append(input, go);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const url = tabAddress(input.value);
+      if (!url) return toast('Type an address or words to search for.');
+      tabNew(url);
+    };
+    return form;
+  }
+  // the open tabs in the side panel, under the collections
+  function tabSide() {
+    const temps = tabTemps();
+    if (!temps.length) return null;
+    const box = el('section', 'ds-sec');
+    box.id = 'tab-side';
+    box.append(el('h4', 'ds-h', 'Open tabs'));
+    for (const t of temps) {
+      const st = watchState(t.id);
+      const row = el('div', `ws-site st-${st}` + (t.id === watchUI.sel ? ' active' : ''));
+      const pick = el('button', 'ds-row ws-pick ws-key');
+      pick.type = 'button'; pick.dataset.wsKey = `s:${t.id}`;
+      const dot = el('span', 'watch-dot'); dot.setAttribute('aria-hidden', 'true');
+      pick.append(dot, el('span', 'ds-label', watchName(t)), el('span', 'ws-st', WATCH_STATE_WORDS[st].replace(/ \(.*\)$/, '')));
+      pick.onclick = () => watchPick(t.id);
+      pick.onkeydown = (e) => { if (e.key === 'Delete') { e.preventDefault(); tabClose(t.id); } };
+      row.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, watchSiteMenu(t.id)); };
+      const x = el('button', 'watch-unload ws-unload', '×');
+      x.type = 'button'; x.tabIndex = -1; x.title = 'Close tab'; x.setAttribute('aria-label', `Close ${watchName(t)}`);
+      x.onclick = (e) => { e.stopPropagation(); tabClose(t.id); };
+      row.append(pick, x);
+      box.append(row);
+    }
+    return box;
+  }
+  window.heliumDiagnostics.tabs = () => ({ temps: tabUI.temps.map((t) => ({ ...t })), at: JSON.parse(JSON.stringify(tabUI.at)), blocked: JSON.parse(JSON.stringify(tabUI.blocked)), popupSites: tabPopupHosts() });
+  window.heliumDiagnostics.tabAddress = (t) => tabAddress(t);
+  window.heliumDiagnostics.browseHere = (u, s) => browseHere(u, s);
   // ---------- Stage mode (2.8): a cinema view for a local video or the YouTube player ----------
   // T, the Stage button or a double-click on the video goes in; Esc (or T) comes out. The app's
   // own chrome is hidden and the video fills the window on black; alerts and reminders still
@@ -22545,6 +23412,7 @@
    * change; the page never pretends to be full screen when the window is not.
    */
   async function appFullscreen(on, quiet = false) {
+    if (PANE) return paneAsk('appFullscreen', on, quiet);
     if (!api || !api.setFullscreen) {
       if (!quiet) toast('Full screen is not available here.');
       return fsUI.on;
@@ -22802,7 +23670,7 @@
       const p = await a.projectsAdd();
       if (!p) return;
       await pjLoad(true);
-      toast(`Added ${p.name}.`);
+      toast(`Added “${p.name}”.`);
     } catch (e) { pjErr(e); }
   }
   async function pjVscode(p, path, line) {
@@ -22813,7 +23681,7 @@
   }
   function pjRemove(p) {
     askConfirm(`Take ${p.name} off your projects? Its folder and files stay exactly as they are.`, 'Remove', async () => {
-      try { await api.projectsRemove(p.id); delete pjUI.status[p.id]; delete pjUI.build[p.id]; if (state.settings.projectBuild) { delete state.settings.projectBuild[p.id]; save(); } await pjLoad(true); toast(`Removed ${p.name} from your projects.`); } catch (e) { pjErr(e); }
+      try { await api.projectsRemove(p.id); delete pjUI.status[p.id]; delete pjUI.build[p.id]; if (state.settings.projectBuild) { delete state.settings.projectBuild[p.id]; save(); } await pjLoad(true); toast(`Removed “${p.name}” from your projects.`); } catch (e) { pjErr(e); }
     });
   }
   function pjRename(p) {
@@ -23132,7 +24000,7 @@
   function pjSide(sec, row) {
     const list = el('div', 'ds-list');
     for (const p of vProjects()) {
-      const r = row('⌘', p.name, () => (p.present ? pjVscode(p) : toast(`${p.name}'s folder is not there right now.`)));
+      const r = row('⌘', p.name, () => (p.present ? pjVscode(p) : toast(`The folder of “${p.name}” is not there right now.`)));
       r.title = `${pvAttr(p.root)} · opens in VS Code · right-click for more`;
       r.oncontextmenu = (e) => { e.preventDefault(); pjMenu(p, e.clientX, e.clientY); };
       list.append(r);
@@ -23293,6 +24161,7 @@
   }
 
   function yrOpen(year) {
+    if (PANE) return paneAsk('yrOpen', year);
     const years = Review.years(yrData());
     const now = new Date().getFullYear();
     if (!years.includes(now)) years.unshift(now);
@@ -23994,10 +24863,13 @@
     if (!['calendar', 'notes', 'settings'].includes(state.mode)) { try { renderMini(); renderSidePanel(); } catch (e) { console.error(e); } }
     try { paintWidgets(); } catch { /* the panel may not be built yet */ }
     if (state.mode === 'watch') watchPrivacyApply();
+    // the parts of a split view are drawn again too, before the veil goes
+    await Promise.all(splitUI.parts.filter((p) => p && p.pane).map((p) => p.pane.privacy({ on: PV.on, level: PV.level, notices: PV.notices, hotkey: PV.hotkey, hideFromCapture: PV.hideFromCapture }).catch(() => {})));
     for (let i = 0; i < PV_VEIL_FRAMES; i++) await new Promise((r) => requestAnimationFrame(r));
     veil.hidden = true;
   }
   async function pvSet(on, opts = {}) {
+    if (PANE) return paneAsk('pvSet', on, opts);
     if (!api || !api.privacySet) { pvApply({ ...PV, on }); return pvRedraw(); }
     const veil = $('#pv-veil');
     if (on) { veil.hidden = false; PV.on = true; document.body.classList.add('pv-on'); PV.retitle && PV.retitle(); } // on: covered before Rust even answers
@@ -24029,10 +24901,17 @@
   // and, when Private goes off, cards drawn while it was on are drawn again in full
   function pvAlertsRedraw() {
     document.querySelectorAll('#alerts .alert').forEach((a) => {
-      if (!PV.on) { const rebuild = a._pvRebuild; if (rebuild) { a.remove(); rebuild(); } return; }
+      if (!PV.on) {
+        const rebuild = a._pvRebuild;
+        if (rebuild) { a.remove(); rebuild(); }
+        else if (a._pvWords) { for (const [n, kids] of a._pvWords) n.replaceChildren(...kids); a._pvWords = null; }
+        return;
+      }
       if (!a._pvRebuild && a.dataset.key) a._pvRebuild = null; // one shown before Private: its words go now
-      a.querySelectorAll('.a-title, .a-when').forEach((n) => n.replaceChildren());
+      // the words leave the page and wait here (before 3.3.1 they were lost, and an empty card stayed)
       const k = a.querySelector('.a-kind');
+      if (!a._pvWords && !a._pvRebuild) a._pvWords = [...a.querySelectorAll('.a-title, .a-when, .a-kind')].map((n) => [n, [...n.childNodes]]);
+      a.querySelectorAll('.a-title, .a-when').forEach((n) => n.replaceChildren());
       if (k) k.textContent = PV_GENERIC;
     });
     if ($('#alarm-ring') && !$('#alarm-ring').hidden && PV.on) $('#ar-label').textContent = PV_GENERIC;
@@ -24050,7 +24929,7 @@
   function pvSettingsRows() {
     const rows = [
       { label: 'Private (streaming safe)', hint: PV.on ? 'On. Turning it off asks first.' : `Off. The button at the top, or ${PV.hotkey} from any program, turns it on at once.`, button: PV.on ? 'Turn off…' : 'Turn on', action: pvToggle },
-      { label: 'What Private hides', hint: 'Standard: secrets, anything marked Sensitive, locked notes, your name, email addresses, file paths, the weather place, the Gmail card, private Watch sites and Helium’s other windows. Strict: every title of events, tasks, notes, cards and files as well.',
+      { label: 'What Private hides', hint: 'Standard: secrets, anything marked Sensitive, locked notes, your name, email addresses, file paths, the weather place, the Gmail card, private web sites and Helium’s other windows. Strict: every title of events, tasks, notes, cards and files as well.',
         options: [['standard', 'Standard'], ['strict', 'Strict']], get: () => PV.level, set: (v) => pvSet(PV.on, { level: v }) },
       { label: 'Notifications while Private is on', hint: 'Reminders, alarms, lab timers, focus timers and Gmail alerts.',
         options: [['generic', 'Show “Notification” with no text'], ['hold', 'Hold them until Private is off']], get: () => PV.notices, set: (v) => pvSet(PV.on, { notices: v }) },
@@ -24953,7 +25832,7 @@
       row.append(lab, seg);
       body.append(row);
     }
-    body.append(el('p', 'set-hint mcp-note', 'Never shared, whatever is turned on and whether or not Private is on: anything Sensitive, anything on the streaming hide-list, locked notes, the Vault, Watch, passwords and file paths. Claude cannot change these permissions either. What it adds, changes or deletes can be undone with Ctrl+Z, except settings and music links.'));
+    body.append(el('p', 'set-hint mcp-note', 'Never shared, whatever is turned on and whether or not Private is on: anything Sensitive, anything on the streaming hide-list, locked notes, the Vault, Internet, passwords and file paths. Claude cannot change these permissions either. What it adds, changes or deletes can be undone with Ctrl+Z, except settings and music links.'));
   }
   function mcpActivity(body) {
     if (asstUI.asking) body.append(el('p', 'mcp-asking', 'A question is waiting for your Allow or Deny.'));
@@ -25319,6 +26198,603 @@
     setInterval(updDaily, UPD_LOOK_MS);
   }
   window.heliumDiagnostics.updates = () => ({ phase: upd.phase, note: upd.note, found: upd.found && upd.found.version, got: upd.got, total: upd.total, whyNot: upd.about && upd.about.whyNot, choice: state.settings.updates });
+  // ---------- split view (3.3.1): up to four sections side by side in the one window ----------
+  // How it works (docs/decisions/050): each part is this same page again, in a frame of its own, so
+  // a part is the whole section with everything it can do. This page (the host) keeps the data, the
+  // file, undo, reminders and every timer; a part holds the same objects by reference and hands each
+  // change to the host, which saves it and tells the other parts (75-pane.js is the part's side).
+  //
+  // Ownership: splitUI.parts holds the frames; closing one stops it first (its listeners, tabs and
+  // editors go), then copies the shared data into this page's own objects, so nothing keeps the
+  // closed page alive in memory. The drag layer exists only while something is dragged.
+  const SPLIT_MODES = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings'];
+  // the data every part shares with the host, by reference
+  const SPLIT_SHARED = ['events', 'categories', 'workspaces', 'pages', 'notes', 'links', 'alarms', 'reminders', 'strokes', 'stopwatch', 'weather', 'online', 'library', 'life', 'flash', 'focus', 'focusLog',
+    'lit', 'downloads', 'seqRuns', 'lab', 'habits', 'templates', 'sheets', 'desktop', 'settings', 'hideUncat'];
+  // where a section was, kept with the host so a part opens where you left that section
+  const SPLIT_PLACE = { calendar: ['view', 'tab'], boards: ['boardId', 'projectId', 'projTab'], notes: ['notesView'] };
+  const SPLIT_DRAG_PX = 7; // how far a press moves before it is a drag
+  const splitUI = { now: null, parts: [], drag: null, dragId: null, last: null, full: null, max: 0 };
+  const splitOn = () => state.mode === 'split';
+  const splitTabOf = (m) => (m === 'library' ? libUI.tab : m === 'lab' ? labUI.tab : '');
+  const splitTab = (t) => (typeof t === 'string' && /^[a-z0-9-]{1,20}$/.test(t) ? t : '');
+  const splitSaved = () => Splits.cleanSaved(state.settings.splits, SPLIT_MODES);
+
+  // ----- opening, changing and leaving -----
+  // s: { layout, cols?, rows?, panes: [{ mode, tab?, open? } | null] }
+  function splitOpen(s) {
+    const now = Splits.clean(s, SPLIT_MODES);
+    if (!now) return;
+    if (!api && !window.parent) return;
+    splitCloseParts();
+    splitUI.now = now;
+    splitUI.full = null;
+    const was = state.mode;
+    if (was !== 'split') { if (was === 'boards') pgLeave(); if (was === 'library') codeLeave(); }
+    raStop();
+    const v = $('#view');
+    v.replaceChildren(); // drawn from nothing (splitPaint)
+    state.mode = 'split';
+    splitRemember();
+    render({ resetScroll: true });
+  }
+  function splitRemember() {
+    const n = splitUI.now;
+    if (!n) return;
+    const s = { layout: n.layout, cols: n.cols, rows: n.rows, panes: n.panes };
+    state.settings.splitLast = JSON.parse(JSON.stringify(s));
+    save({ quiet: true });
+  }
+  // another section was picked: the parts close, and the button at the top brings them back
+  function splitLeave() {
+    if (!splitUI.now) return;
+    splitCloseParts();
+    splitUI.now = null;
+    document.body.classList.remove('split-full');
+    const v = $('#view');
+    if (v) v.replaceChildren();
+  }
+  function splitCloseParts() {
+    if (!splitUI.parts.length) return;
+    for (const p of splitUI.parts) splitStop(p);
+    splitUI.parts = [];
+    splitReown();
+  }
+  function splitStop(p) {
+    if (!p) return;
+    try { if (p.pane) p.pane.stop(); } catch (e) { console.error(e); }
+    p.pane = null;
+    if (p.frame) { p.frame.remove(); p.frame = null; }
+  }
+  // The shared data copied into objects made by this page: what a closed part had made would
+  // otherwise hold that part's whole page in memory.
+  function splitReown() {
+    for (const k of SPLIT_SHARED) if (state[k] && typeof state[k] === 'object') state[k] = JSON.parse(JSON.stringify(state[k]));
+    dataVersion++;
+    memo.clear();
+    for (const p of splitUI.parts) if (p.pane) p.pane.adopt(splitShare());
+  }
+  const splitShare = () => Object.fromEntries(SPLIT_SHARED.map((k) => [k, state[k]]));
+
+  // Puts a section into cell `i` of the split showing, or starts one
+  function splitPut(i, mode, layoutId) {
+    if (!SPLIT_MODES.includes(mode)) return;
+    const place = { mode, ...(splitTab(splitTabOf(mode)) ? { tab: splitTabOf(mode) } : {}) };
+    if (!splitOn() || !splitUI.now) {
+      // the section on screen takes the first free part, beside the one dragged in
+      const l = Splits.layout(layoutId) || Splits.LAYOUTS[0];
+      const panes = l.cells.map(() => null);
+      panes[i] = place;
+      const cur = state.mode;
+      const free = panes.findIndex((p) => !p);
+      if (free >= 0 && SPLIT_MODES.includes(cur) && cur !== mode) panes[free] = { mode: cur, ...(splitTab(splitTabOf(cur)) ? { tab: splitTabOf(cur) } : {}) };
+      return splitOpen({ layout: l.id, panes });
+    }
+    if (layoutId && layoutId !== splitUI.now.layout) return splitRelay(layoutId, i, place);
+    if (mode === 'watch' && splitUI.now.panes.some((p, k) => p && p.mode === 'watch' && k !== i)) return toast('Internet is already open in another part. It can be in one at a time.', null, { safe: true });
+    const part = splitUI.parts[i];
+    if (part && part.pane) { part.pane.go(mode); return; }
+    splitUI.now.panes[i] = place;
+    splitRemember();
+    splitFill(i);
+  }
+  // Another layout. The parts that are open keep running and only move: a frame that is taken out of
+  // the page and put back would load again and lose its place. `cell`, `place`: a section to put
+  // there (one already open is moved); `from`: the part being moved, when it was dragged itself.
+  function splitRelay(layoutId, cell, place, from) {
+    const l = Splits.layout(layoutId);
+    if (!l) return;
+    const open = splitUI.parts.filter((p) => p && p.frame);
+    const cells = l.cells.map(() => null);
+    const lead = from || (place && open.find((p) => splitUI.now.panes[p.i].mode === place.mode)) || null;
+    if (lead) cells[cell] = lead; else if (place) cells[cell] = place;
+    for (const p of open) { if (p === lead) continue; const free = cells.findIndex((c) => !c); if (free >= 0) cells[free] = p; }
+    splitArrange(l, cells);
+  }
+  // cells: for each part of layout l, the open part that goes there, a place to open, or null
+  function splitArrange(l, cells) {
+    const was = splitUI.parts, place = new Map(was.filter((p) => p && p.frame).map((p) => [p, splitUI.now.panes[p.i]]));
+    let closed = false;
+    for (const p of was) if (p && !cells.includes(p)) { if (p.frame) { splitStop(p); closed = true; } p.el.remove(); }
+    splitUI.now = { layout: l.id, cols: [...l.cols], rows: [...l.rows], panes: cells.map((c) => (!c ? null : place.has(c) ? place.get(c) : c)) };
+    splitUI.parts = cells.map((c) => (place.has(c) ? c : null));
+    splitUI.parts.forEach((p, i) => { if (p) p.i = i; });
+    if (closed) splitReown();
+    cells.forEach((c, i) => { if (!splitUI.parts[i]) splitFill(i); });
+    splitRemember();
+    splitPlace();
+  }
+  // the split as it is now, with where each part has got to
+  function splitNow() {
+    const n = splitUI.now;
+    return { layout: n.layout, cols: [...n.cols], rows: [...n.rows], panes: n.panes.map((p, i) => { const part = splitUI.parts[i]; if (!p || !part || !part.pane) return p; return part.pane.place(); }) };
+  }
+  function splitClosePart(i) {
+    const n = splitUI.now;
+    if (!n) return;
+    const left = splitUI.parts.filter((p, k) => p && p.frame && k !== i);
+    if (left.length <= 1) return left.length ? splitFull(left[0].pane ? left[0].pane.place() : n.panes[left[0].i]) : setMode('desktop');
+    // the others move together: a layout with that many parts
+    splitArrange(Splits.LAYOUTS.find((x) => x.cells.length === left.length), left);
+  }
+  // one part becomes the whole window
+  function splitFull(p) {
+    if (p.tab && p.mode === 'library') { libUI.tab = p.tab; libUI.open = p.open || null; }
+    if (p.tab && p.mode === 'lab') labUI.tab = p.tab;
+    setMode(p.mode);
+  }
+  function splitSwap(a, b) {
+    const n = splitUI.now;
+    if (!n || a === b) return;
+    const now = splitNow();
+    [now.panes[a], now.panes[b]] = [now.panes[b], now.panes[a]];
+    n.panes = now.panes;
+    // the frames themselves change places, so nothing is loaded again
+    [splitUI.parts[a], splitUI.parts[b]] = [splitUI.parts[b], splitUI.parts[a]];
+    splitUI.parts.forEach((p, i) => { if (p) p.i = i; });
+    splitRemember();
+    splitPlace();
+  }
+
+  // ----- drawing -----
+  function splitPaint() {
+    document.title = 'Split view — Helium Workspace';
+    const view = $('#view');
+    if (view.querySelector(':scope > .split')) return splitPlace(); // already there: only its places
+    const box = el('div', 'split');
+    box.id = 'split';
+    view.replaceChildren(box);
+    splitUI.parts = [];
+    splitUI.now.panes.forEach((_, i) => splitFill(i));
+    splitPlace();
+  }
+  let splitSeq = 0;
+  function splitFill(i) {
+    const box = $('#split'), n = splitUI.now;
+    if (!box || !n) return;
+    const old = splitUI.parts[i];
+    if (old) { splitStop(old); old.el.remove(); }
+    const part = { id: `p${++splitSeq}`, i, el: el('section', 'split-part'), frame: null, pane: null, head: null };
+    splitUI.parts[i] = part;
+    box.append(part.el);
+    const p = n.panes[i];
+    if (!p) { part.el.append(splitPicker(part)); splitPlace(); return; }
+    part.head = el('div', 'split-head');
+    const frame = el('iframe', 'split-frame');
+    frame.title = `${APP_ICONS[p.mode][0]}, part ${i + 1}`;
+    frame.src = `index.html#pane=${part.id}`;
+    part.frame = frame;
+    part.el.append(part.head, frame);
+    splitHead(part);
+    splitPlace();
+  }
+  function splitHead(part) {
+    const p = splitUI.now && splitUI.now.panes[part.i];
+    if (!p || !part.head) return;
+    const pick = el('button', 'split-name');
+    pick.type = 'button';
+    pick.title = 'Choose another section for this part, or drag it onto another part to swap them';
+    pick.append(appIcon(p.mode), el('span', null, APP_ICONS[p.mode][0]), el('span', 'split-caret', '▾'));
+    pick.onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, splitPartMenu(part)); };
+    splitDragSource(pick, null, part);
+    const btn = (label, icon, tip, fn) => { const b = el('button', 'split-btn', icon); b.type = 'button'; b.title = tip; b.setAttribute('aria-label', label); b.onclick = fn; return b; };
+    part.head.replaceChildren(pick, btn('Side panel', '☰', 'Show or hide this part’s side panel', () => { if (part.pane) part.pane.side(); }), el('span', 'spacer'),
+      btn('Whole window', '⤢', 'Open this part in the whole window', () => splitFull(part.pane ? part.pane.place() : p)), btn('Close this part', '✕', 'Close this part', () => splitClosePart(part.i)));
+  }
+  function splitPartMenu(part) {
+    const n = splitUI.now;
+    return [
+      ...SPLIT_MODES.map((m) => ({ label: `${n.panes[part.i] && n.panes[part.i].mode === m ? '✓' : '  '} ${APP_ICONS[m][0]}`, fn: () => splitPut(part.i, m) })),
+      null,
+      ...n.panes.map((p, k) => k !== part.i && { label: `Swap with ${p ? APP_ICONS[p.mode][0] : 'the empty part'} (${k + 1})`, fn: () => splitSwap(part.i, k) }),
+      null,
+      { label: 'Open in the whole window', fn: () => splitFull(part.pane ? part.pane.place() : n.panes[part.i]) },
+      { label: 'Close this part', fn: () => splitClosePart(part.i) },
+    ];
+  }
+  // an empty part asks what goes in it, as Windows does
+  function splitPicker(part) {
+    const box = el('div', 'split-pick');
+    box.append(el('p', null, 'What goes here?'));
+    const grid = el('div', 'split-pick-grid');
+    for (const m of SPLIT_MODES) {
+      const b = el('button', 'split-choice');
+      b.type = 'button'; b.dataset.pick = m;
+      b.disabled = m === 'watch' && splitUI.now.panes.some((p) => p && p.mode === 'watch');
+      b.append(appIcon(m), el('span', null, APP_ICONS[m][0]));
+      b.onclick = () => splitPut(part.i, m);
+      grid.append(b);
+    }
+    const x = el('button', 'btn ghost', 'Close this part'); x.type = 'button'; x.onclick = () => splitClosePart(part.i);
+    box.append(grid, x);
+    return box;
+  }
+  // every part onto its place, and the lines between them
+  function splitPlace() {
+    const box = $('#split'), n = splitUI.now;
+    if (!box || !n) return;
+    const at = Splits.rects(n.layout, n.cols, n.rows);
+    splitUI.parts.forEach((p, i) => { if (!p || !at[i]) return; const r = at[i]; Object.assign(p.el.style, { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }); p.el.dataset.cell = i; });
+    box.querySelectorAll('.split-line').forEach((l) => l.remove());
+    for (const l of Splits.lines(n.layout, n.cols, n.rows)) {
+      const d = el('div', `split-line ${l.axis}`);
+      d.tabIndex = 0;
+      d.setAttribute('role', 'separator');
+      d.setAttribute('aria-orientation', l.axis === 'x' ? 'vertical' : 'horizontal');
+      d.setAttribute('aria-valuenow', String(Math.round(l.at * 100)));
+      d.setAttribute('aria-label', 'Drag, or use the arrow keys, to resize the parts');
+      if (l.axis === 'x') Object.assign(d.style, { left: `${l.at * 100}%`, top: `${l.from * 100}%`, height: `${(l.to - l.from) * 100}%` });
+      else Object.assign(d.style, { top: `${l.at * 100}%`, left: `${l.from * 100}%`, width: `${(l.to - l.from) * 100}%` });
+      const key = l.axis === 'x' ? 'cols' : 'rows';
+      const set = (v) => { n[key] = Splits.moveLine(n[key], l.i, v); };
+      d.onkeydown = (e) => {
+        const dir = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+        if (!dir) return;
+        e.preventDefault(); e.stopPropagation();
+        set(l.at + dir * 0.03); splitRemember(); splitPlace();
+        const again = [...box.querySelectorAll(`.split-line.${l.axis}`)][l.i]; if (again) again.focus();
+      };
+      d.ondblclick = () => { n[key] = [...Splits.layout(n.layout)[key]]; splitRemember(); splitPlace(); };
+      d.onpointerdown = (e) => {
+        e.preventDefault();
+        try { d.setPointerCapture(e.pointerId); } catch { /* a made-up pointer in a test */ }
+        document.body.classList.add('split-sizing'); // the frames let the pointer through
+        splitTellParts('dragging', true); // a web page makes way at once: it is drawn above this page
+        const b = box.getBoundingClientRect();
+        const move = (ev) => {
+          set(l.axis === 'x' ? (ev.clientX - b.left) / b.width : (ev.clientY - b.top) / b.height);
+          const r = Splits.rects(n.layout, n.cols, n.rows);
+          splitUI.parts.forEach((p, i) => { if (p) Object.assign(p.el.style, { left: `${r[i].x * 100}%`, top: `${r[i].y * 100}%`, width: `${r[i].w * 100}%`, height: `${r[i].h * 100}%` }); });
+          const li = Splits.lines(n.layout, n.cols, n.rows).find((x) => x.axis === l.axis && x.i === l.i);
+          d.style[l.axis === 'x' ? 'left' : 'top'] = `${li.at * 100}%`;
+        };
+        const up = () => { d.removeEventListener('pointermove', move); d.removeEventListener('pointerup', up); d.removeEventListener('pointercancel', up); document.body.classList.remove('split-sizing'); splitRemember(); splitPlace(); splitTellParts('dragging', false); };
+        d.addEventListener('pointermove', move); d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up);
+      };
+      box.append(d);
+    }
+  }
+
+  // ----- dragging a section into place -----
+  // From the bar at the top, the Dock, or a part's own name. The press is followed here, not with
+  // the browser's drag and drop, because a frame would swallow that.
+  function splitDragSource(node, mode, part) {
+    node.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || PANE) return;
+      const from = { x: e.clientX, y: e.clientY };
+      const swallow = (c) => { c.preventDefault(); c.stopImmediatePropagation(); };
+      const move = (ev) => {
+        if (!splitUI.drag) {
+          if (Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < SPLIT_DRAG_PX) return;
+          splitDragStart(part ? null : (mode || node.dataset.mode), part);
+          node.addEventListener('click', swallow, true); // the click that ends a drag must not also open the section
+        }
+        splitDragMove(ev.clientX, ev.clientY);
+      };
+      const done = (ev) => { document.removeEventListener('pointermove', move, true); document.removeEventListener('pointerup', done, true); document.removeEventListener('pointercancel', stop, true); document.removeEventListener('keydown', esc, true); setTimeout(() => node.removeEventListener('click', swallow, true), 60); if (splitUI.drag) splitDragEnd(ev.type === 'pointerup'); };
+      const stop = () => { if (splitUI.drag) splitUI.drag.drop = null; done({ type: 'cancel' }); };
+      const esc = (ev) => { if (ev.key === 'Escape' && splitUI.drag) { ev.preventDefault(); ev.stopImmediatePropagation(); stop(); } };
+      document.addEventListener('pointermove', move, true);
+      document.addEventListener('pointerup', done, true);
+      document.addEventListener('pointercancel', stop, true);
+      document.addEventListener('keydown', esc, true);
+    });
+  }
+  function splitDragStart(mode, part) {
+    closeMenu();
+    const layer = $('#split-layer');
+    const m = part ? splitUI.now.panes[part.i].mode : mode;
+    const ghost = el('div', 'split-ghost'); ghost.append(appIcon(m), el('span', null, APP_ICONS[m][0]));
+    const zone = el('div', 'split-zone'); zone.hidden = true;
+    layer.replaceChildren(zone, splitBoxes('split-bar', (id, cell, b) => { b.dataset.cell = `${id}:${cell}`; }), ghost);
+    layer.hidden = false;
+    document.body.classList.add('split-dragging');
+    splitUI.drag = { mode: m, part: part || null, layer, ghost, zone, drop: null };
+    if (state.mode === 'watch' || watchIsShown()) watchSync(); // a web page is drawn above this one: it makes way
+    splitTellParts('dragging', true);
+  }
+  // the layouts as little pictures whose cells can be aimed at or pressed
+  function splitBoxes(cls, wire) {
+    const bar = el('div', cls);
+    for (const l of Splits.LAYOUTS) {
+      const pic = el('div', 'split-mini');
+      pic.title = l.name;
+      Splits.rects(l.id).forEach((r, i) => {
+        const b = el('button', 'split-cell');
+        b.type = 'button';
+        b.setAttribute('aria-label', `${l.name}, part ${i + 1}`);
+        Object.assign(b.style, { left: `calc(${r.x * 100}% + 2px)`, top: `calc(${r.y * 100}% + 2px)`, width: `calc(${r.w * 100}% - 4px)`, height: `calc(${r.h * 100}% - 4px)` });
+        wire(l.id, i, b);
+        pic.append(b);
+      });
+      bar.append(pic);
+    }
+    return bar;
+  }
+  function splitDragMove(x, y) {
+    const d = splitUI.drag;
+    d.ghost.style.transform = `translate(${x + 12}px, ${y + 14}px)`;
+    const over = [...d.layer.querySelectorAll('.split-cell')].find((c) => { const r = c.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
+    d.layer.querySelectorAll('.split-cell.on').forEach((c) => c.classList.remove('on'));
+    const full = splitArea();
+    let drop = null, rect = null;
+    if (over) {
+      over.classList.add('on');
+      const [layout, cell] = over.dataset.cell.split(':');
+      drop = { layout, cell: Number(cell) };
+      rect = Splits.rects(layout)[drop.cell];
+    } else {
+      const fx = (x - full.left) / full.width, fy = (y - full.top) / full.height;
+      const part = splitOn() ? splitUI.parts.findIndex((p) => { if (!p) return false; const r = p.el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }) : -1;
+      const e = splitOn() ? null : Splits.edge(fx, fy);
+      if (part >= 0 && !(d.part && d.part.i === part)) { drop = { cell: part }; rect = Splits.rects(splitUI.now.layout, splitUI.now.cols, splitUI.now.rows)[part]; }
+      else if (e) { drop = e; rect = Splits.rects(e.layout)[e.cell]; }
+    }
+    d.drop = drop;
+    d.zone.hidden = !rect;
+    if (rect) Object.assign(d.zone.style, { left: `${full.left + rect.x * full.width + 6}px`, top: `${full.top + rect.y * full.height + 6}px`, width: `${rect.w * full.width - 12}px`, height: `${rect.h * full.height - 12}px` });
+  }
+  // where a split lies: everything under the bar at the top
+  function splitArea() { const t = $('.titlebar').getBoundingClientRect(); return { left: 0, top: t.bottom, width: innerWidth, height: innerHeight - t.bottom }; }
+  function splitDragEnd(ok) {
+    const d = splitUI.drag;
+    splitUI.drag = null;
+    d.layer.hidden = true;
+    d.layer.replaceChildren();
+    document.body.classList.remove('split-dragging');
+    splitTellParts('dragging', false);
+    if (watchIsShown()) { watchUI.last = ''; watchSync(); }
+    if (!ok || !d.drop) return;
+    if (d.part) { if (d.drop.layout) return splitRelay(d.drop.layout, d.drop.cell, null, d.part); return splitSwap(d.part.i, d.drop.cell); }
+    splitPut(d.drop.cell, d.mode, d.drop.layout);
+  }
+
+  // ----- the button at the top: layouts to press, saved ones, and saving this one -----
+  function splitMenu(open) {
+    const pop = $('#split-pop');
+    if (open === false || (open !== true && !pop.hidden)) { pop.hidden = true; pop.replaceChildren(); return; }
+    const saved = splitSaved();
+    const h = (t) => el('h3', 'split-h', t);
+    pop.replaceChildren(h('Side by side'), splitBoxes('split-bar in-pop', (id, cell, b) => { b.onclick = () => { splitMenu(false); if (splitOn()) splitRelay(id); else splitStart(id, cell); }; }),
+      el('p', 'set-hint', 'Or drag Desktop, Calendar, Projects… from the bar at the top to a side, a corner, or a box.'));
+    if (saved.length) {
+      pop.append(h('Saved layouts'));
+      for (const s of saved) {
+        const row = el('div', 'split-saved');
+        const go = el('button', 'split-saved-go'); go.type = 'button';
+        go.append(splitPicture(s), el('span', 'split-saved-name', s.name), el('span', 'set-hint', s.panes.filter(Boolean).map((p) => APP_ICONS[p.mode][0]).join(', ')));
+        go.onclick = () => { splitMenu(false); splitOpen(s); };
+        const x = el('button', 'icon-btn', '✕'); x.type = 'button'; x.title = 'Remove this layout'; x.setAttribute('aria-label', `Remove the layout ${s.name}`);
+        x.onclick = () => { state.settings.splits = splitSaved().filter((k) => k.id !== s.id); save(); splitMenu(true); };
+        row.append(go, x);
+        pop.append(row);
+      }
+    }
+    const foot = el('div', 'split-foot');
+    if (splitOn()) {
+      const keep = el('button', 'btn primary', 'Save this layout…'); keep.type = 'button'; keep.onclick = () => { splitMenu(false); splitSave(); };
+      const end = el('button', 'btn ghost', 'Close the split'); end.type = 'button';
+      end.onclick = () => { splitMenu(false); const p = splitNow().panes.find(Boolean); if (p) splitFull(p); else setMode('desktop'); };
+      foot.append(keep, end);
+    } else if (Splits.clean(state.settings.splitLast, SPLIT_MODES)) {
+      const back = el('button', 'btn primary', 'Back to the last split'); back.type = 'button'; back.id = 'split-back'; back.onclick = () => { splitMenu(false); splitBack(); };
+      foot.append(back);
+    }
+    if (foot.childElementCount) pop.append(foot);
+    pop.hidden = false;
+    const first = pop.querySelector('button');
+    if (first) first.focus();
+  }
+  function splitPicture(s) {
+    const pic = el('span', 'split-mini small');
+    Splits.rects(s.layout, s.cols, s.rows).forEach((r) => { const c = el('span', 'split-cell'); Object.assign(c.style, { left: `calc(${r.x * 100}% + 1px)`, top: `calc(${r.y * 100}% + 1px)`, width: `calc(${r.w * 100}% - 2px)`, height: `calc(${r.h * 100}% - 2px)` }); pic.append(c); });
+    return pic;
+  }
+  // a layout pressed in the menu: the section on screen goes where you pressed, the rest ask
+  function splitStart(id, cell = 0) {
+    const l = Splits.layout(id);
+    const panes = l.cells.map(() => null);
+    const cur = SPLIT_MODES.includes(state.mode) ? state.mode : 'desktop';
+    panes[cell] = { mode: cur, ...(splitTab(splitTabOf(cur)) ? { tab: splitTabOf(cur) } : {}), ...(cur === 'library' && libUI.open ? { open: libUI.open } : {}) };
+    splitOpen({ layout: id, panes });
+  }
+  const splitBack = () => { const s = Splits.clean(state.settings.splitLast, SPLIT_MODES); if (s) splitOpen(s); else splitMenu(true); };
+  function splitSave() {
+    const saved = splitSaved();
+    if (saved.length >= Splits.SAVED_MAX) return toast(`That is ${Splits.SAVED_MAX} saved layouts. Remove one first.`);
+    const s = splitNow();
+    askName({ heading: 'Save this layout', name: '', maxLength: Splits.NAME_MAX, placeholder: 'e.g. Study, Coding, Morning', onSave: (name) => {
+      const n = String(name || '').trim();
+      if (!n) return;
+      state.settings.splits = [...splitSaved().filter((k) => k.name.toLowerCase() !== n.toLowerCase()), { ...s, id: uid(), name: n }];
+      save();
+      toast(`Saved the layout “${n}”. It is under the split button at the top.`);
+    } });
+  }
+
+  // ----- what a part may ask of this page (75-pane.js) -----
+  const splitTellParts = (what, ...a) => { for (const p of splitUI.parts) if (p && p.pane) { try { p.pane[what](...a); } catch (e) { console.error(e); } } };
+  // a change made here (a reminder, an assistant, undo): the parts take it over and redraw
+  function splitPush(from) {
+    if (!splitUI.parts.length) return;
+    const refs = splitShare();
+    for (const p of splitUI.parts) if (p && p.pane && p.id !== from) { try { p.pane.adopt(refs); } catch (e) { console.error(e); } }
+  }
+  const splitPart = (id) => splitUI.parts.find((p) => p && p.id === id) || null;
+  // things that belong to the whole window, or that only one page may do, are done here whichever
+  // part asks for them
+  const SPLIT_RUN = {
+    openWidgets, closeWidgets, openAlarms, openMusic, musicToggle, openReminders, openCalc, openPalette, agendaOpen, openQuick, yrOpen, undo, redo, flushSave, lockNowAction, petReact, petApply,
+    labSchedule, labTimersStart, seqSchedule, gmailSchedule, applySettings, pvSet, pvToggle, appFullscreen, checkReminders, splitBack, splitMenu,
+    seen: () => { lockUI.last = Date.now(); },
+    // a press inside a part is a press outside whatever this page has open: the clock, music, Widgets
+    outside: () => { for (const type of ['pointerdown', 'mousedown']) $('#view').dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); },
+  };
+  function splitHost() {
+    window.heliumHost = {
+      config: (id) => { const p = splitPart(id); const place = p && splitUI.now ? splitUI.now.panes[p.i] : null; return { place, state: Object.fromEntries(['view', 'tab', 'boardId', 'projectId', 'projTab', 'notesView', 'hideUncat'].map((k) => [k, state[k]])), tabs: place && ['watch', 'library', 'lab'].includes(place.mode) ? watchHandOver() : null }; },
+      share: splitShare,
+      ready: (id, pane) => { const p = splitPart(id); if (!p) return; p.pane = pane; splitUI.max = Math.max(splitUI.max, splitUI.parts.filter((x) => x && x.pane).length); },
+      saved: (id, refs, place, opts) => {
+        for (const k of SPLIT_SHARED) if (k in refs && state[k] !== refs[k]) state[k] = refs[k];
+        for (const [k, v] of Object.entries(place || {})) state[k] = v;
+        save({ ...(opts || {}), from: id });
+        // timers a part started are kept here
+        labSchedule();
+        seqSchedule();
+        checkFocus();
+      },
+      // a part changed its own section; false when it may not
+      mode: (id, m) => {
+        const p = splitPart(id), n = splitUI.now;
+        if (!p || !n || !SPLIT_MODES.includes(m)) return false;
+        if (m === 'watch' && n.panes.some((x, k) => x && x.mode === 'watch' && k !== p.i)) return false;
+        n.panes[p.i] = { mode: m };
+        splitHead(p);
+        splitRemember();
+        return true;
+      },
+      run: (name, args) => (Object.hasOwn(SPLIT_RUN, name) ? SPLIT_RUN[name](...(args || [])) : undefined),
+      dragId: (v) => { if (v !== undefined) splitUI.dragId = v; return splitUI.dragId; },
+      // where a part lies in the window, for the web pages laid over it; null while something covers it
+      offset: (id) => { const p = splitPart(id); if (!p || !p.frame || watchCovered() || splitUI.drag || document.body.classList.contains('split-sizing')) return null; const r = p.frame.getBoundingClientRect(); return { x: r.left, y: r.top }; },
+      full: (id, on) => { const p = splitPart(id); splitUI.parts.forEach((x) => { if (x) x.el.classList.toggle('full', on && x === p); }); document.body.classList.toggle('split-full', !!on); },
+      // one web tab shows in one part: the part that had it lets it go
+      take: (id, label) => { for (const p of splitUI.parts) if (p && p.pane && p.id !== id) p.pane.lost(label); },
+      keepTabs: (t) => watchTakeOver(t),
+      lock: () => lockUI.st,
+      readOnly: () => readOnly,
+    };
+  }
+  function wireSplit() {
+    splitHost();
+    document.querySelectorAll('#mode button').forEach((b) => splitDragSource(b, b.dataset.mode));
+    $('#btn-split').onclick = () => splitMenu();
+    document.addEventListener('pointerdown', (e) => { if (!$('#split-pop').hidden && !e.target.closest('#split-pop, #btn-split')) splitMenu(false); }, true);
+    $('#split-pop').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); splitMenu(false); $('#btn-split').focus(); } });
+  }
+  window.heliumDiagnostics.split = () => ({ on: splitOn(), now: splitUI.now && JSON.parse(JSON.stringify(splitNow())), parts: splitUI.parts.map((p) => (p ? { id: p.id, ready: !!p.pane } : null)), saved: splitSaved(), frames: document.querySelectorAll('iframe.split-frame').length });
+  window.heliumDiagnostics.splitOpen = (s) => splitOpen(s);
+  // ---------- a part of a split view: this page, inside a frame (3.3.1) ----------
+  // PANE is this part's id, or null in the ordinary window. A part shows one section. It never
+  // loads or saves the data file, rings, polls or updates: the host (74-split.js) does, and what a
+  // part needs done for the whole window it asks for with paneAsk().
+  const paneUI = { dirty: false, timer: 0, dragging: false };
+  const paneAsk = (name, ...args) => HOST.run(name, args);
+
+  function paneLoad() {
+    const c = HOST.config(PANE);
+    Object.assign(state, HOST.share());
+    for (const [k, v] of Object.entries(c.state)) state[k] = v;
+    const p = c.place || { mode: 'desktop' };
+    state.mode = p.mode;
+    if (p.tab && p.mode === 'library') { libUI.tab = p.tab; if (p.open) { if (p.tab === 'life') lifeUI.post = p.open; else libUI.open = p.open; } }
+    if (p.tab && p.mode === 'lab') labUI.tab = p.tab;
+    readOnly = HOST.readOnly();
+    lockUI.st = HOST.lock();
+    watchTakeOver(c.tabs);
+    // an item dragged from one part can be dropped on another
+    Object.defineProperty(state, 'dragId', { configurable: true, get: () => HOST.dragId(), set: (v) => { HOST.dragId(v === undefined ? null : v); } });
+  }
+  function paneSave(opts) {
+    dataVersion++;
+    memo.clear();
+    const refs = {}, place = {};
+    for (const k of SPLIT_SHARED) refs[k] = state[k];
+    for (const k of SPLIT_PLACE[state.mode] || []) place[k] = state[k];
+    HOST.saved(PANE, refs, place, opts);
+  }
+  // Another page changed the data. Typing, a dialog, a drag or a running player is not disturbed:
+  // the redraw waits until it is over.
+  const paneBusy = () => paneUI.dragging || (document.hasFocus() && isTyping(document.activeElement)) || !!document.querySelector('.overlay:not([hidden]), .ctx-menu:not([hidden]), .dragging')
+    || state.mode === 'watch' || (state.mode === 'library' && ['code', 'browser', 'online'].includes(libUI.tab)) || (state.mode === 'lab' && labUI.tab === 'online') || !!pdfNow;
+  function paneRedraw() {
+    clearTimeout(paneUI.timer);
+    paneUI.timer = setTimeout(() => {
+      paneUI.timer = 0;
+      if (paneBusy()) { paneUI.dirty = true; return; }
+      paneUI.dirty = false;
+      render();
+    }, 160);
+  }
+  function panePlace() {
+    const tab = splitTab(splitTabOf(state.mode));
+    const open = state.mode === 'library' ? (libUI.tab === 'life' ? lifeUI.post : libUI.open) : null;
+    return { mode: state.mode, ...(tab ? { tab } : {}), ...(open ? { open } : {}) };
+  }
+  function paneReady() {
+    document.body.classList.add('pane');
+    document.addEventListener('focusout', () => { if (paneUI.dirty) paneRedraw(); });
+    // being used here counts as using Helium (the workspace lock's timer), and closes the host's menus
+    for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, () => paneAsk('seen'), { capture: true, passive: true });
+    document.addEventListener('pointerdown', () => paneAsk('outside'), true);
+    HOST.ready(PANE, {
+      adopt: (refs) => { Object.assign(state, refs); dataVersion++; memo.clear(); paneRedraw(); },
+      settings: () => applySettings(),
+      privacy: async (pv) => { pvApply(pv); await pvRedraw(); },
+      go: (m) => setMode(m),
+      place: panePlace,
+      side: () => document.body.classList.toggle('side-open'),
+      dragging: (on) => { if (watchIsShown()) { watchUI.last = ''; watchSync(); } void on; },
+      lost: (label) => { const id = watchIdFor(label); if (!id) return; delete watchUI.label[id]; watchUI.open = watchUI.open.filter((x) => x !== id); watchUI.sleep[id] = tabUrl(id); if (watchUI.sel === id) { watchUI.rested = id; watchUI.last = ''; } renderWatchIfShown(); },
+      stop: paneStop,
+    });
+  }
+  // everything this page holds outside itself is let go before its frame is removed
+  function paneStop() {
+    clearTimeout(paneUI.timer);
+    try { if (state.mode === 'library') codeLeave(); if (state.mode === 'boards') pgLeave(); } catch (e) { console.error(e); }
+    raStop();
+    watchLeave();
+    HOST.keepTabs(watchHandOver());
+    pdfClose();
+    vaultClear();
+    releaseMedia();
+    if (api && api.letGo) api.letGo();
+  }
+  // The open web tabs change hands with the page that shows them: their labels, addresses, and
+  // which are asleep. The one giving forgets them.
+  function watchHandOver() {
+    const t = { label: watchUI.label, open: watchUI.open, sleep: watchUI.sleep, temps: tabUI.temps, at: tabUI.at, sel: watchUI.sel, group: watchUI.group };
+    const out = JSON.parse(JSON.stringify(t));
+    if (!PANE && !splitOn()) return out;
+    Object.assign(watchUI, { label: {}, open: [], sleep: {}, hiddenSince: {}, audio: {} });
+    watchUI.suspended.clear();
+    tabUI.temps = []; tabUI.at = {};
+    watchIdleTimer();
+    return out;
+  }
+  function watchTakeOver(got) {
+    if (!got || !got.label) return;
+    const t = JSON.parse(JSON.stringify(got)); // this page's own objects
+    Object.assign(watchUI.label, t.label);
+    Object.assign(watchUI.sleep, t.sleep);
+    for (const id of t.open) if (!watchUI.open.includes(id)) { watchUI.open.push(id); watchUI.hiddenSince[id] = Date.now(); }
+    for (const x of t.temps) if (!tabUI.temps.some((y) => y.id === x.id)) tabUI.temps.push(x);
+    Object.assign(tabUI.at, t.at);
+    if (!watchUI.sel) { watchUI.sel = t.sel; watchUI.group = t.group; }
+    watchIdleTimer();
+  }
   // ---------- clock ----------
   function tickClock() {
     const n = new Date();
@@ -25331,6 +26807,42 @@
     if (d.textContent !== date) d.textContent = date;
   }
 
+  // What only the window itself does, never a part of a split view: everything that rings, polls,
+  // plays, updates or listens to the rest of the computer, and the bar at the top.
+  function wireWindow() {
+    wireSplit();
+    wireMusic();
+    wireAlarms();
+    wireWidgets();
+    wireOnline();
+    wirePalette();
+    wireReminders();
+    wirePrivacy();
+    wireLsp();
+    wireAssistants();
+    wireCalc();
+    wireQuick();
+    wireFidget();
+    wirePlay();
+    gmailSchedule();
+    if (api && api.onReaderSaved) api.onReaderSaved(readerSaved);
+    seqSchedule(); // searches still waiting at NCBI carry on
+    adsRefresh();
+    if (typeof l2dRefresh === 'function') l2dRefresh(); // Settings › Privacy shows whether a Live2D core was added
+    if (!['off', 'mute', 'keep'].includes(state.settings.ytReroute)) state.settings.ytReroute = 'off';
+    if (state.settings.ytReroute !== 'off') setTimeout(() => rerouteAutoStart(), 1500); // after WebView2 has started its audio; not after a crash
+    wireLock();
+    appFullscreenInit(); // the window can already be full screen before the page draws
+    labTimersStart(); // lab timers carry on; any that ended while Helium was closed are marked done
+    wireFocus();
+    wireOnline2();
+    if (api) api.onOpenSettings(() => setMode('settings'));
+    if (api) api.onGotoDate((d) => goto(R.parse(d), 'day'));
+    setInterval(checkReminders, 15000);
+    setInterval(() => { if (!document.hidden) tickClock(); }, 1000);
+    tickClock();
+  }
+
   // ---------- wiring ----------
   function wire() {
     $('#btn-today').onclick = () => goto(new Date());
@@ -25340,31 +26852,16 @@
     $('#btn-new-task').onclick = () => openEditor(null, defaultSlot(state.cursor, 'task'));
     nlWire();
     wireWheel();
-    wireMusic();
-    wireAlarms();
-    wireWidgets();
-    wireOnline();
     wirePicking();
     wireMenus();
     wireLibrary();
     wireVault();
     wireSpeech();
-    wirePalette();
-    wireBackups();
-    wireReminders();
-    wirePrivacy();
     lockWireFiles();
-    wireLsp();
-    wireAssistants();
-    wireCalc();
     wireVoice();
-    wireQuick();
-    wireFidget();
-    wirePlay();
+    wireBackups();
     wireNews();
     wireCapture();
-    gmailSchedule();
-    if (api && api.onReaderSaved) api.onReaderSaved(readerSaved);
     window.heliumDiagnostics.stt = () => ({ st: sttUI.st, job: sttUI.job, last: sttUI.last, err: sttUI.err, got: sttUI.got });
     window.heliumDiagnostics.sttWords = (blob) => sttWords(blob);
     window.heliumDiagnostics.lifeWithClip = (clip) => { const now = new Date().toISOString(); const p = { id: uid(), topic: (LIFE().topics[0] || {}).id || '', title: 'Clip note', html: '<p>Start.</p>', tags: [], attach: [clip], created: now, updated: now }; LIFE().posts.unshift(p); save(); state.mode = 'library'; libUI.tab = 'life'; lifeUI.topic = 'all'; lifeUI.post = p.id; render(); return p.id; };
@@ -25374,16 +26871,10 @@
     window.heliumDiagnostics.pdf = () => (pdfNow ? { id: pdfNow.id, pages: pdfNow.pages.length, drawn: pdfNow.pages.filter((x) => x.drawn).length, spans: pdfNow.wrap.querySelectorAll('.textLayer span').length, highlights: pdfHl(pdfNow.it).length, textAt: pdfNow.it.textAt || 0 } : null);
     window.heliumDiagnostics.libAdd = async (file) => { const saved = await api.librarySave(file); addLibraryFiles([saved]); return LIB().items[LIB().items.length - 1].id; };
     window.heliumDiagnostics.libOpen = (id) => openLibrary(id);
-    seqSchedule(); // searches still waiting at NCBI carry on
     wireLab();
-    adsRefresh();
     wireTemplates();
-    if (typeof l2dRefresh === 'function') l2dRefresh(); // Settings › Privacy shows whether a Live2D core was added
-    if (!['off', 'mute', 'keep'].includes(state.settings.ytReroute)) state.settings.ytReroute = 'off';
-    if (state.settings.ytReroute !== 'off') setTimeout(() => rerouteAutoStart(), 1500); // after WebView2 has started its audio; not after a crash
-    wireLock();
-    appFullscreenInit(); // the window can already be full screen before the page draws
-    labTimersStart(); // lab timers carry on; any that ended while Helium was closed are marked done
+    if (PANE) paneReady(); // a part of a split view: everything below is the host's to do
+    else wireWindow();
     // the tests rewrite the stand-in server's organism, to reach genera the trait table does not hold
     // the tests rewrite the stand-in server's organisms, to reach genera and species the real
     // stand-in does not return. names: one "Genus species" for every hit, or one per hit in order.
@@ -25407,8 +26898,6 @@
     window.heliumDiagnostics.seqOut = () => (seqUI.lastOut ? { ...seqUI.lastOut } : null);
     window.heliumDiagnostics.seqid = () => ({ runs: state.seqRuns.length, timer: !!seqUI.timer, cur: seqRun() && { status: seqRun().status, rid: seqRun().rid, hits: seqRun().result ? seqRun().result.hits.length : null, error: seqRun().error } });
     window.heliumDiagnostics.gmail = () => ({ on: gmailOn(), timer: !!gmail.timer, unread: gmail.summary ? gmail.summary.unread : null, items: gmail.summary ? gmail.summary.items.length : 0, error: gmail.error, last: state.settings.gmailLast });
-    wireFocus();
-    wireOnline2();
     document.addEventListener('selectionchange', trackRtSelection);
     f('attach-add').onclick = pickAttachments;
     f('attach-field').addEventListener('dragover', (e) => e.preventDefault());
@@ -25421,7 +26910,6 @@
     $('#notes-zoom-in').onclick = () => zoomBy(1.25);
     $('#notes-zoom').onclick = () => { const r = wallEl() && wallEl().getBoundingClientRect(); if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1); };
     $('#notes-fit').onclick = fitNotes;
-    if (api) api.onOpenSettings(() => setMode('settings'));
     darkMQ.addEventListener('change', () => state.settings.theme === 'system' && applySettings());
     $('#btn-new-card').onclick = () => {
       const b = currentBoard();
@@ -25549,12 +27037,15 @@
         appFullscreen(!appIsFullscreen());
         return;
       }
+      if (PANE && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') { e.preventDefault(); lockNowAction(); return; }
       // Ctrl/Cmd + K: search everything; with Shift, search the web. Works from anywhere except inside another dialog.
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         const busy = ['#overlay', '#share-overlay', '#name-overlay', '#confirm-overlay', '#restore-overlay'].some((s) => !$(s).hidden);
         if (!busy) { e.preventDefault(); if (e.shiftKey) openPalette(true, '? '); else openPalette(); }
         return;
       }
+      // Ctrl/Cmd + \ : side by side; again, or a second press, goes back to the whole window
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === '\\') { e.preventDefault(); return void (PANE ? paneAsk('splitMenu') : splitOn() || !Splits.clean(state.settings.splitLast, SPLIT_MODES) ? splitMenu() : splitBack()); }
       if (!$('#palette').hidden) return; // the palette handles its own keys
       if (!$('#confirm-overlay').hidden) {
         if (e.key === 'Escape') $('#confirm-no').click();
@@ -25583,7 +27074,7 @@
       if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); return setMode('settings'); }
       const tgt = e.target instanceof Element ? e.target : document.body;
       // Ctrl + C / V / D on notes, tasks and cards (text fields keep their normal copy and paste)
-      const typing = !!tgt.closest('input, textarea, select, [contenteditable]');
+      const typing = isTyping(tgt);
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !typing) {
         const key = e.key.toLowerCase();
         if (key === 'z' && !e.shiftKey) { e.preventDefault(); return undo(); }
@@ -25602,17 +27093,17 @@
         if (key === 'v') { e.preventDefault(); onPasteKey(); return; }
         if (key === 'd') { e.preventDefault(); onDuplicateKey(); return; }
       }
-      if (tgt.closest('input, textarea, select, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === 'p') return musicToggle();
       if (k === 'a') return openAlarms();
       if (k === 'r') { e.preventDefault(); return openReminders(); }
       if (k === 'c') { e.preventDefault(); return openCalc(); }
       if (e.key === '/') { e.preventDefault(); return openPalette(true); }
-      if (k === 'l') return setMode(state.mode === 'library' ? 'calendar' : 'library');
+      if (k === 'l' && !PANE) return setMode(state.mode === 'library' ? 'calendar' : 'library');
       if (k === 'g') { e.preventDefault(); return agendaOpen(); } // the full-screen day agenda (2.7)
-      if (k === 'w') return $('#widgets').classList.contains('open') ? closeWidgets() : openWidgets();
-      if (k === 'b') return setMode(state.mode === 'boards' ? 'calendar' : 'boards');
+      if (k === 'w') return !PANE && $('#widgets').classList.contains('open') ? closeWidgets() : openWidgets();
+      if (k === 'b' && !PANE) return setMode(state.mode === 'boards' ? 'calendar' : 'boards');
       if (state.mode === 'boards' && k === 'n') { e.preventDefault(); return prNewKey(); }
       if (state.mode !== 'calendar') return;
       if (k === 'n') { e.preventDefault(); openEditor(null, defaultSlot(state.cursor, 'event')); }
@@ -25632,7 +27123,6 @@
       rt = setTimeout(() => state.mode === 'calendar' && state.view === 'month' && render(), 120);
     });
 
-    if (api) api.onGotoDate((d) => goto(R.parse(d), 'day'));
 
     // clock: move the now-line every minute, full redraw when the day rolls over
     let lastDay = R.fmtDate(new Date());
@@ -25645,23 +27135,21 @@
       renderSidePanel();
     }, MIN);
 
-    setInterval(checkReminders, 15000);
-    setInterval(() => { if (!document.hidden) tickClock(); }, 1000);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
-      tickClock();
+      if (!PANE) tickClock();
       if (state.mode === 'calendar') render(); // catch up after being in the tray
     });
-    tickClock();
   }
 
   (async () => {
-    if (await lockGate()) return; // the workspace lock: nothing loads until the password is given
+    if (!PANE && await lockGate()) return; // the workspace lock: nothing loads until the password is given
     await load();
     applySettings();
     if (api && api.platform === 'darwin') document.body.classList.add('mac');
     wire();
     render({ resetScroll: true });
+    if (PANE) return; // the rest belongs to the window
     recordHistory(); // the starting point for Ctrl + Z
     // say so if the data was recovered from a backup, or can't be changed by this version
     if (api && api.dataStatus) {

@@ -47,6 +47,7 @@
     restoring = false;
   }
   function undo() {
+    if (PANE) return paneAsk('undo');
     if (historyTimer) recordHistory();
     if (!past.length) return toast('Nothing to undo.');
     future.push(present);
@@ -56,6 +57,7 @@
     toast('Undone. Ctrl + Y redoes it.');
   }
   function redo() {
+    if (PANE) return paneAsk('redo');
     if (historyTimer) recordHistory();
     if (!future.length) return toast('Nothing to redo.');
     pushPast(present);

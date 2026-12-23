@@ -60,6 +60,8 @@
       const [keep, other] = better ? [{ ...it, also: had.also }, had] : [had, it];
       for (const k of ['summary', 'authors', 'year', 'venue', 'pageUrl']) if (!keep[k] && other[k]) keep[k] = other[k];
       keep.also = [...new Set([...keep.also, other.source].filter((x) => x !== keep.source))];
+      // every free copy any source knew of: the download tries them in turn (28b-downloads.js)
+      keep.otherUrls = [...new Set([...(keep.otherUrls || []), ...(other.fileExt === keep.fileExt ? [other.fileUrl, ...(other.otherUrls || [])] : [])])].filter((u) => u && u !== keep.fileUrl).slice(0, 5);
       if (better) { out[out.indexOf(had)] = keep; byDoi.set(doi, keep); }
     }
     return out;
@@ -74,7 +76,7 @@
   // a search result is data from the internet: keep only the fields we know, as text
   const litClean = (it) => (it && typeof it.id === 'string' && typeof it.title === 'string' && LIT_ACCESS[it.access]
     ? { source: String(it.source), id: it.id, title: it.title, authors: String(it.authors || ''), year: String(it.year || ''), venue: String(it.venue || ''), summary: String(it.summary || ''),
-      access: it.access, fileUrl: safeLink(it.fileUrl), fileExt: ['pdf', 'epub', 'txt'].includes(it.fileExt) ? it.fileExt : '', pageUrl: safeLink(it.pageUrl), doi: String(it.doi || '') } : null);
+      access: it.access, fileUrl: safeLink(it.fileUrl), fileExt: ['pdf', 'epub', 'txt'].includes(it.fileExt) ? it.fileExt : '', otherUrls: (Array.isArray(it.otherUrls) ? it.otherUrls : []).map(safeLink).filter(Boolean).slice(0, 5), pageUrl: safeLink(it.pageUrl), doi: String(it.doi || '') } : null);
   const litError = (e) => { const m = String(e && e.message || e); return m === 'offline' ? 'no internet connection' : m; };
 
   async function litFetch(query, newest) {
@@ -150,19 +152,11 @@
     renderLibrary();
     toast('Saved to your Library as a citation you can add notes to.');
   }
-  async function litDownload(it, btn) {
+  function litDownload(it) {
     if (!it.fileUrl || !it.fileExt) return;
-    btn.disabled = true;
-    btn.textContent = 'Downloading…';
-    try {
-      const f = await api.onlineDownload(it.fileUrl, it.fileExt, it.title);
-      LIB().items.push({ id: uid(), file: f.file, title: it.title, ext: f.ext || it.fileExt, size: f.size || 0, shelf: allShelves().includes(litShelf(it)) ? litShelf(it) : allShelves()[0], tags: ['downloaded'], added: new Date().toISOString(), pos: null, origin: litOrigin(it) });
-      save();
-      toast(`Saved “${it.title.slice(0, 60)}” to your Library. It now works offline.`);
-    } catch (e) {
-      toast('Could not download: ' + litError(e));
-    }
-    if (state.mode === 'library' && libUI.tab === 'online') renderLibrary();
+    const p = dlStart({ url: it.fileUrl, others: it.otherUrls, ext: it.fileExt, title: it.title, shelf: litShelf(it), origin: litOrigin(it), page: it.pageUrl });
+    if (state.mode === 'library' && libUI.tab === 'online') renderLibrary(); // its row now shows how far it is
+    return p;
   }
 
   // Unpaywall looks a DOI up and says whether a free copy exists. It asks for an email address.
@@ -203,19 +197,16 @@
     toast(found ? `Free copies found for ${found} of ${todo.length}.` : `No free copies are known for these ${todo.length}.`);
     if (state.mode === 'library' && libUI.tab === 'online') renderLibrary();
   }
-  // "View in Library": the page in the app's reader window (src-tauri/src/reader.rs)
-  function readerOpen(url) {
-    if (!api || !api.readerOpen) return toast('This needs the desktop app.');
-    api.readerOpen(url).catch((e) => toast(String(e && e.message || e)));
-  }
+  // a download that a tab, or a web app's window, put into the Library
   function readerSaved(m) {
     if (!m || typeof m !== 'object') return;
     if (Array.isArray(m.library) && m.library.length) {
       addLibraryFiles(m.library);
       const item = LIB().items.find((x) => x.file === m.library[0].file);
-      toast(`Saved to your Library: ${m.library.map((x) => x.name || x.file).join(', ')}`, item ? { label: 'Open', fn: () => openLibrary(item.id) } : undefined);
+      if (item) dlNote(item.title, item.id);
+      toast(`Saved to your Library: ${m.library.map((x) => `“${x.name || x.file}”`).join(', ')}`, item ? { label: 'Open', fn: () => openLibrary(item.id) } : undefined);
     }
-    else if (m.downloads) toast(m.ok === false ? `Could not save ${m.downloads}.` : `Saved to your Downloads folder: ${m.downloads}`);
+    else if (m.downloads) toast(m.ok === false ? `Could not save “${m.downloads}”.` : `Saved to your Downloads folder: “${m.downloads}”`);
     else if (m.error) toast('Could not add the download to the Library: ' + m.error);
   }
   // one small search per ticked source, to see which answer from this computer's network
@@ -258,11 +249,14 @@
     const mine = litInLibrary(it);
     const act = (label, cls, fn, tip) => { const b = el('button', 'btn ' + cls, label); b.type = 'button'; if (tip) b.title = tip; b.onclick = () => fn(b); acts.append(b); };
     if (mine) act('Open', 'primary', () => openLibrary(mine.id), 'It is in your Library');
-    else if (it.access === 'download') act('Download', 'primary', (b) => litDownload(it, b), 'Save it into your Library for offline reading');
-    if (it.pageUrl) act('View in Library', 'ghost', () => readerOpen(it.pageUrl), 'Shows the page in the app’s own reader; links you follow stay there, and PDFs you open go into your Library');
+    else if (it.access === 'download' && !(dlFor(litKey(it)) && dlFor(litKey(it)).state !== 'done')) // else its row has Stop or Try again
+      act('Download', 'primary', () => litDownload(it), 'Save it into your Library for offline reading');
+    if (it.pageUrl) act('View in Library', 'ghost', () => browseHere(it.pageUrl, 'library', it.title), 'Shows the page here, in Library › Browser. A PDF you save there goes into your Library');
     if (it.pageUrl) act(it.access === 'paid' ? 'Publisher’s page' : it.access === 'online' ? 'Read online' : 'Open page', 'ghost', () => api.openExternal(it.pageUrl).catch(() => toast('Could not open the page.')), 'Opens in your web browser');
     if (!mine && it.access === 'paid' && it.doi) act('Find a free copy', 'ghost', (b) => litFreeCopy(it, b), 'Asks Unpaywall whether a free, legal copy exists anywhere');
     if (!mine) act('Save citation', 'ghost', () => litSaveCitation(it), 'Keep the details and summary in your Library, with room for your notes');
+    const dl = !mine && dlFor(litKey(it));
+    if (dl) { const box = el('div'); box.dataset.litDl = litKey(it); litDlFill(box, dl); main.append(box); }
     row.append(badge, main, acts);
     return row;
   }
@@ -337,7 +331,8 @@
     go.type = 'submit';
     go.disabled = litUI.busy;
     bar.onsubmit = (e) => { e.preventDefault(); litSearch(); };
-    bar.append(input, el('span', 'lit-net', 'needs internet'), go);
+    const dls = el('button', 'tab-btn'); dls.type = 'button'; dls.id = 'lit-downloads'; dls.setAttribute('aria-label', 'Downloads'); dls.append(tabIcon('down')); dls.onclick = () => dlOpen();
+    bar.append(input, el('span', 'lit-net', 'needs internet'), go, dls);
     main.append(bar);
     const subjects = el('div', 'lit-subjects');
     subjects.setAttribute('role', 'group');

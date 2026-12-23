@@ -24,7 +24,7 @@
   // 3.0.1: the same browser appears in three places, each with its own collections. Sign-ins,
   // cookies and the tab cap are shared (one browser profile, watch.rs), so signing in to NCBI in
   // the Lab also signs you in in Watch.
-  const WATCH_SURFACES = [['watch', 'Watch', 'watch'], ['lab', 'Lab', 'lab'], ['library', 'Library', 'library']];
+  const WATCH_SURFACES = [['watch', 'Internet', 'watch'], ['lab', 'Lab', 'lab'], ['library', 'Library', 'library']];
   // Sites offered on an empty Lab or Library browser: one press adds one. Nothing is preset;
   // none of these is contacted until you open it.
   // offered on an empty surface (and while adding), in small groups; one press adds a site to the
@@ -194,14 +194,14 @@
   // the surface being drawn now; set by Watch, Lab › Online and Library › Browser before drawing
   const watchSurface = () => watchUI.surface || 'watch';
   const watchGroupsOf = (surface) => watchPrefs().groups.filter((g) => g.surface === surface);
-  const watchSite = (id) => watchPrefs().sites.find((s) => s.id === id) || null;
+  const watchSite = (id) => watchPrefs().sites.find((s) => s.id === id) || tabTemp(id); // a saved site, or an open tab (60b-browser-bar.js)
   const watchGroup = (id) => watchPrefs().groups.find((g) => g.id === id) || null;
   const watchGroupOf = (siteId) => watchPrefs().groups.find((g) => g.siteIds.includes(siteId)) || null;
-  const watchId = () => watchFreeId(new Set([...watchPrefs().sites.map((s) => s.id), ...watchPrefs().groups.map((g) => g.id)]));
+  const watchId = () => watchFreeId(new Set([...tabUI.temps.map((t) => t.id), ...watchPrefs().sites.map((s) => s.id), ...watchPrefs().groups.map((g) => g.id)]));
   const watchHas = () => !!(api && api.watchOpen);
   // what this surface holds now: the limits and the "already here" check count only its own
-  const WATCH_HERE_NAME = { watch: 'Watch', lab: 'The Lab', library: 'The Library' };
-  const watchHereName = () => WATCH_HERE_NAME[watchSurface()] || 'Watch';
+  const WATCH_HERE_NAME = { watch: 'Internet', lab: 'The Lab', library: 'The Library' };
+  const watchHereName = () => WATCH_HERE_NAME[watchSurface()] || 'Internet';
   const watchSitesHere = (w) => w.groups.filter((g) => g.surface === watchSurface()).reduce((n, g) => n + g.siteIds.length, 0);
   const watchGroupsHere = (w) => w.groups.filter((g) => g.surface === watchSurface()).length;
   const watchUrlHere = (w, url) => w.groups.some((g) => g.surface === watchSurface() && g.siteIds.some((id) => (w.sites.find((x) => x.id === id) || {}).url === url));
@@ -214,6 +214,7 @@
   }
   const watchSnapshot = () => JSON.parse(JSON.stringify(watchPrefs()));
   function watchRemember() {
+    if (tabTemp(watchUI.sel)) return; // an open tab is not written down
     const w = watchPrefs();
     const last = { group: watchUI.group, site: watchUI.sel };
     if (w.last && w.last.group === last.group && w.last.site === last.site) return;
@@ -271,11 +272,15 @@
       if (ar.width && ar.height && ar.top < bottom && ar.bottom > r.top && ar.left < r.right && ar.right > r.left) bottom = Math.min(bottom, ar.top - WATCH_GAP);
     }
     const h = Math.max(1, bottom - r.top);
-    return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(h) };
+    // in a part of a split view, the tab is placed in the whole window
+    const at = PANE ? HOST.offset(PANE) : { x: 0, y: 0 };
+    if (!at) return null;
+    return { x: Math.round(r.left + at.x), y: Math.round(r.top + at.y), w: Math.round(r.width), h: Math.round(h) };
   }
   // something of the page's own is open over Watch, so the tab has to make way
   function watchCovered() {
-    return !!document.querySelector('.overlay:not([hidden]), #palette:not([hidden]), #widgets:not([hidden]), .music-pop:not([hidden]), .ctx-menu:not([hidden]), dialog[open], #lock-screen:not([hidden])');
+    if (PANE && !HOST.offset(PANE)) return true; // the host shows something over the parts, or is moving them
+    return !!document.querySelector('.overlay:not([hidden]), #palette:not([hidden]), #widgets:not([hidden]), .music-pop:not([hidden]), #split-pop:not([hidden]), #split-layer:not([hidden]), .ctx-menu:not([hidden]), dialog[open], #lock-screen:not([hidden])');
   }
   function watchHidden(id) {
     // a tab leaving the screen: hidden, its media paused, the clock started for pause and sleep
@@ -298,9 +303,10 @@
 
   async function watchShow(id) {
     const site = watchSite(id);
-    if (!site || !watchHas() || watchCoveredSite(id)) return; // a covered site is never shown (fail closed)
+    if (!site || !site.url || !watchHas() || watchCoveredSite(id)) return; // a covered site is never shown (fail closed)
     const rect = watchRect();
-    if (!rect) return;
+    if (!rect) { watchUI.wait = id; return; } // something covers this part of a split view: watchSync opens it after
+    watchUI.wait = null;
     const cap = watchPrefs().cap;
     // over the cap: the tab used longest ago goes to sleep (not closed), and says so
     if (!watchUI.label[id] && watchUI.open.length >= cap) {
@@ -308,7 +314,7 @@
       if (oldest) {
         await watchUnload(oldest, true);
         const o = watchSite(oldest);
-        toast(`Put “${o ? o.name : 'a tab'}” to sleep to keep Watch to ${cap} open tabs.`, { label: 'Wake it', fn: () => watchPick(oldest) });
+        toast(`Put “${o ? o.name : 'a tab'}” to sleep to keep to ${cap} open tabs.`, { label: 'Wake it', fn: () => watchPick(oldest) });
       }
     }
     const wake = watchUI.sleep[id];
@@ -320,18 +326,20 @@
       }
       delete watchUI.sleep[id];
       watchUI.label[id] = label;
+      if (PANE) HOST.take(PANE, label); // another part that showed this site lets it go
       watchUI.open = [...watchUI.open.filter((x) => x !== id), id];
       delete watchUI.hiddenSince[id];
       watchUI.suspended.delete(id);
       watchUI.error = '';
       // left while the tab was opening: it must not end up on top of another section
-      if (!watchIsShown()) { watchHidden(id); watchIdleTimer(); return; }
+      if (!watchIsShown() || !watchSite(id)) { watchHidden(id); watchIdleTimer(); return; }
       // the other tabs go to the background: hidden, and their videos and sounds paused
       for (const other of watchUI.open) if (other !== id) watchHidden(other);
       watchUI.last = JSON.stringify(rect) + '|shown';
       watchIdleTimer();
       renderWatchTabsIfShown();
       renderWatchSide(); // the cap may have slept another tab: its dot and word in the panel follow
+      tabPaintBar();
     } catch (e) {
       watchUI.error = String(e && e.message || e);
       renderWatchIfShown();
@@ -398,12 +406,14 @@
     if (watchUI.stage) watchStage(false);
     watchUI.last = '';
     if (watchHas() && watchUI.open.length) {
-      api.watchHideAll().catch(() => {});
+      // only the tabs this page opened: another part of a split view may be showing its own
+      for (const id of watchUI.open) api.watchShown(watchUI.label[id], false).catch(() => {});
       for (const id of watchUI.open) if (!watchUI.hiddenSince[id]) watchUI.hiddenSince[id] = Date.now();
     }
   }
   // keeps the tab on its box: after a resize, a sidebar change, an alert, a dialog
   function watchSync() {
+    if (watchUI.wait && watchIsShown() && watchUI.wait === watchUI.sel && !watchUI.label[watchUI.sel] && watchRect()) { const id = watchUI.wait; watchUI.wait = null; watchShow(id); return; }
     if (!watchIsShown() || !watchUI.sel || !watchUI.label[watchUI.sel]) return;
     const label = watchUI.label[watchUI.sel];
     const covered = watchCovered() || document.hidden || watchCoveredSite(watchUI.sel);
@@ -430,6 +440,7 @@
     document.body.classList.toggle('stage', on);
     document.body.classList.toggle('stage-watch', on);
     watchUI.last = '';
+    if (PANE) HOST.full(PANE, on);
     if (on && !was) {
       // remember what to go back to, then fill the screen
       watchUI.fsBefore = appIsFullscreen();
@@ -445,8 +456,8 @@
   // picking a site: it shows (waking it if asleep), and Watch remembers it
   function watchPick(id) {
     const g = watchGroupOf(id);
-    if (!g) return;
-    watchUI.group = g.id;
+    if (!g && !tabTemp(id)) return;
+    if (g) watchUI.group = g.id;
     watchUI.sel = id;
     watchUI.adding = false;
     watchUI.rested = null; // picking a sleeping tab wakes it
@@ -455,7 +466,7 @@
   }
   // Ctrl+Tab / Ctrl+Shift+Tab: the next or previous site of this collection
   function watchCycle(dir) {
-    const ids = vSiteIds(watchGroup(watchUI.group));
+    const ids = tabRow();
     if (!ids.length) return;
     const i = ids.indexOf(watchUI.sel);
     watchPick(ids[(i + dir + ids.length) % ids.length]);
@@ -466,7 +477,7 @@
     watchUI.listening = true;
     api.onWatchKey(({ key, label }) => {
       if (key === 'audio-on' || key === 'audio-off') { if (label) watchUI.audio[label] = key === 'audio-on'; return; }
-      if (!watchIsShown()) return;
+      if (!watchIsShown() || !watchIdFor(label)) return;
       if (key === 't') watchToggleStage();
       else if (key === 'escape' && watchUI.stage) watchStage(false);
       else if (key === 'f11' && api.toggleFullscreen) api.toggleFullscreen().catch(() => {});
@@ -474,14 +485,18 @@
       else if (key === 'ctrlshifttab') watchCycle(-1);
     });
     // the page's own fullscreen button (Windows): Stage mode follows it
-    api.onWatchFullscreen(({ full }) => {
-      if (!watchIsShown()) return;
+    api.onWatchFullscreen(({ full, label }) => {
+      if (!watchIsShown() || !watchIdFor(label)) return;
       if (full && !watchUI.stage) watchStage(true, true);
       else if (!full && watchUI.stage && watchUI.autoStage) watchStage(false);
     });
-    api.onWatchDownload(({ url }) => {
+    if (api.onWatchPage) api.onWatchPage(tabPageNews);
+    if (api.onWatchPopup) api.onWatchPopup(tabPopup);
+    api.onWatchDownload(({ url, label, library }) => {
+      if (label && !watchIdFor(label)) return; // another part of a split view asked for it
+      if (library) return void toast(`Saving “${library}” to your Library…`);
       const safe = typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
-      toast('Watch does not download files.', safe && api.openExternal ? { label: 'Open in my browser', fn: () => api.openExternal(safe) } : undefined);
+      toast('Only PDF, EPUB and text files are saved here, into your Library.', safe && api.openExternal ? { label: 'Open in my browser', fn: () => api.openExternal(safe) } : undefined);
     });
     if (api.onWatchSuspended) api.onWatchSuspended(({ label, ok }) => {
       const id = watchIdFor(label);
@@ -493,7 +508,7 @@
 
   function watchAddDialog() {
     const box = el('form', 'watch-add');
-    box.setAttribute('aria-label', 'Add a site to Watch');
+    box.setAttribute('aria-label', 'Add a site');
     const url = el('input', 'plain-input');
     url.type = 'url'; url.placeholder = 'https://…'; url.required = true; url.maxLength = 2000; url.setAttribute('aria-label', 'Site address');
     const name = el('input', 'plain-input');
@@ -507,7 +522,7 @@
       e.preventDefault();
       const w = watchPrefs();
       const u = watchUrl(url.value);
-      if (!u) { err.textContent = 'A Watch site has to start with https://'; return; }
+      if (!u) { err.textContent = 'A site has to start with https://'; return; }
       if (watchSitesHere(w) >= WATCH_SITES_MAX) { err.textContent = `${watchHereName()} holds ${WATCH_SITES_MAX} sites. Remove one first.`; return; }
       if (watchUrlHere(w, u)) { err.textContent = `That site is already in ${watchHereName().replace(/^The /, 'the ')}.`; return; }
       const site = { id: watchId(), name: name.value.trim().slice(0, 40) || new URL(u).hostname.replace(/^www\./, ''), url: u, added: new Date().toISOString() };
@@ -539,7 +554,7 @@
     if (watchUI.sel === id) watchUI.sel = g ? (g.siteIds[Math.min(at, g.siteIds.length - 1)] || null) : null;
     watchCommit(w);
     watchIdleTimer();
-    toast(`Removed “${s.name}” from Watch. Its sign-in stays in Watch's browsing data until you clear it.`, { label: 'Undo', fn: () => { state.settings.watch = before; save(); renderWatchIfShown(); } });
+    toast(`Removed “${s.name}” from your sites. Its sign-in stays in the browsing data until you clear it.`, { label: 'Undo', fn: () => { state.settings.watch = before; save(); renderWatchIfShown(); } });
     watchRemember();
     renderWatch();
   }
@@ -611,7 +626,7 @@
     const w = watchPrefs();
     const g = w.groups.find((x) => x.id === gid);
     if (!g) return;
-    if (w.groups.length === 1) return toast(`Watch needs one ${groupWord()}. Rename this one instead.`);
+    if (w.groups.length === 1) return toast(`Internet needs one ${groupWord()}. Rename this one instead.`);
     const before = watchSnapshot();
     const into = w.groups.find((x) => x.id !== gid);
     into.siteIds.push(...g.siteIds); // its sites are kept, in the next collection
@@ -625,7 +640,11 @@
   // Stream privacy: which sites are covered while Private is on. Showing one while Private is on
   // asks first, since you may be live.
   function watchSetPrivate(id, priv) {
-    const go = () => { const w = watchPrefs(); const t = w.sites.find((x) => x.id === id); if (!t) return; t.private = priv; watchCommit(w); watchPrivacyApply(); };
+    const go = () => {
+      const open = tabTemp(id);
+      if (open) { open.private = priv; return watchPrivacyApply(); }
+      const w = watchPrefs(); const t = w.sites.find((x) => x.id === id); if (!t) return; t.private = priv; watchCommit(w); watchPrivacyApply();
+    };
     if (PV.on && !priv) return askConfirm('Show this site while Private is on? If you are live, everyone watching will see it.', 'Show it', go);
     go();
   }
@@ -723,6 +742,15 @@
     const s = watchSite(id);
     if (!s) return [];
     const st = watchState(id);
+    if (s.temp) {
+      return [
+        { label: 'Keep as a site', fn: () => tabKeep(id) },
+        { label: 'Open in my browser', disabled: !tabUrl(id), fn: () => api.openExternal(tabUrl(id)).catch(() => toast('Could not open the page.')) },
+        null,
+        { label: 'Close tab', key: 'Del', fn: () => tabClose(id) },
+        { label: 'Close the other open tabs', disabled: tabTemps().length < 2, fn: () => { for (const t of tabTemps()) if (t.id !== id) tabDrop(t.id); watchUI.sel = id; renderWatchIfShown(); } },
+      ];
+    }
     const here = watchGroupOf(id);
     const moves = vWatchGroups().filter((x) => !here || x.id !== here.id).map((x) => ({ label: `Move to “${x.name}”`, fn: () => watchMoveSite(id, x.id, null) }));
     return [
@@ -734,7 +762,7 @@
       { label: s.private === false ? 'Cover while streaming' : 'Show while streaming', fn: () => watchSetPrivate(id, s.private !== false ? false : true) },
       { label: 'Rename…', fn: () => watchRename('site', id) },
       pvHideRow(id, renderWatchIfShown, 'this site'),
-      { label: 'Remove from Watch', danger: true, fn: () => watchRemove(id) },
+      { label: 'Remove this site', danger: true, fn: () => watchRemove(id) },
     ];
   }
   function renderWatchGroups(into) {
@@ -772,14 +800,13 @@
     const row = el('div', 'views watch-row');
     row.id = 'watch-tabs';
     row.setAttribute('role', 'tablist');
-    row.setAttribute('aria-label', 'Watch sites');
-    const g = watchGroup(watchUI.group);
-    for (const id of vSiteIds(g)) {
+    row.setAttribute('aria-label', 'Tabs');
+    for (const id of tabRow()) {
       const s = watchSite(id);
       if (!s) continue;
       const st = watchState(id);
       const on = id === watchUI.sel;
-      const t = el('div', 'watch-tab watch-site st-' + st + (on ? ' active' : '') + (watchUI.label[id] ? ' open' : ''));
+      const t = el('div', 'watch-tab watch-site st-' + st + (s.temp ? ' temp' : '') + (on ? ' active' : '') + (watchUI.label[id] ? ' open' : ''));
       const pick = el('button', 'watch-pick');
       pick.type = 'button';
       pick.setAttribute('role', 'tab');
@@ -791,10 +818,15 @@
       pick.append(dot, el('span', 'watch-name', watchName(s)), el('span', 'watch-st', WATCH_STATE_WORDS[st]));
       pick.title = watchCoveredSite(id) ? `Private site · ${WATCH_STATE_WORDS[st]}` : `${s.name} — ${s.url} · ${WATCH_STATE_WORDS[st]}`;
       pick.onclick = () => watchPick(id);
-      pick.onkeydown = (e) => { if (e.key === 'Delete') { e.preventDefault(); watchRemove(id); } };
+      pick.onkeydown = (e) => { if (e.key === 'Delete') { e.preventDefault(); if (s.temp) tabClose(id); else watchRemove(id); } };
       t.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, watchSiteMenu(id)); };
       t.append(pick);
-      if (watchUI.label[id]) {
+      if (s.temp) {
+        const x = el('button', 'watch-unload', '×');
+        x.type = 'button'; x.tabIndex = -1; x.title = 'Close tab'; x.setAttribute('aria-label', `Close ${watchName(s)}`);
+        x.onclick = (e) => { e.stopPropagation(); tabClose(id); };
+        t.append(x);
+      } else if (watchUI.label[id]) {
         // the Unload button: always shown on the active tab, on hover or focus on the others
         const un = el('button', 'watch-unload', '×');
         un.type = 'button'; un.tabIndex = -1;
@@ -803,12 +835,17 @@
         un.onclick = (e) => { e.stopPropagation(); watchUnload(id); };
         t.append(un);
       }
-      watchDragProps(t, 'site', id);
+      if (!s.temp) watchDragProps(t, 'site', id);
       row.append(t);
     }
+    const fresh = el('button', 'btn ghost wg-mini', '+ New tab');
+    fresh.type = 'button'; fresh.tabIndex = -1; fresh.id = 'tab-new';
+    fresh.title = 'A new tab: type an address or words to search. Open tabs are not saved when Helium closes.';
+    fresh.onclick = () => tabNew('');
+    row.append(fresh);
     const add = el('button', 'btn ghost wg-mini', '+ Site');
     add.type = 'button'; add.tabIndex = -1;
-    add.title = 'Add a site you watch (https only)';
+    add.title = 'Keep a site here for next time (https only)';
     add.onclick = () => { watchUI.adding = true; renderWatch(); };
     row.append(add);
     watchWireRow(row);
@@ -835,7 +872,7 @@
   // in their own side bar (below the Lab's tool list when its section has more than one tool).
   const WATCH_SIDE_FILTER_FROM = 9; // a filter box once there are this many sites
   const WATCH_SIDE_HOST = { watch: '#side-watch', lab: '#side-lab', library: '#side-library' };
-  const WATCH_SIDE_TITLE = { watch: 'Watch', lab: 'Lab sites', library: 'Browser' };
+  const WATCH_SIDE_TITLE = { watch: 'Internet', lab: 'Lab sites', library: 'Browser' };
   // where the panel goes now: nowhere unless this surface is the one on screen (the mode of the
   // same name, on its browser tab)
   function watchSideBox() {
@@ -885,7 +922,7 @@
     if (w.sites.length >= WATCH_SIDE_FILTER_FROM && !PV.on) {
       const f = el('input', 'ws-filter');
       f.type = 'search'; f.placeholder = 'Filter sites'; f.value = watchUI.sideFilter || '';
-      f.setAttribute('aria-label', 'Filter Watch sites by name');
+      f.setAttribute('aria-label', 'Filter sites by name');
       f.oninput = () => { watchUI.sideFilter = f.value; renderWatchSide(); const box = watchSideBox(), again = box && box.querySelector('.ws-filter'); if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); } };
       head.append(f);
     }
@@ -960,12 +997,14 @@
     }
     if (filter && !list.childElementCount) list.append(el('p', 'ws-none', 'No site has that name.'));
     side.append(list);
+    const openTabs = tabSide();
+    if (openTabs) side.append(openTabs);
     // adding
     const adds = el('div', 'ds-list');
     const addRow = (icon, text, tip, fn, disabled) => { const b = el('button', 'ds-row ds-add ws-key'); b.type = 'button'; b.dataset.wsKey = `a:${text}`; b.append(el('span', 'ds-ic', icon), el('span', 'ds-label', text)); b.title = tip; b.disabled = !!disabled; b.onclick = fn; return b; };
     const g = watchGroup(watchUI.group);
     adds.append(
-      addRow('+', g && !watchGoneGroup(g) ? `Site in “${g.name}”` : 'Site', 'Add a site you watch (https only)', () => { watchUI.adding = true; renderWatch(); }, watchSitesHere(w) >= WATCH_SITES_MAX),
+      addRow('+', g && !watchGoneGroup(g) ? `Site in “${g.name}”` : 'Site', 'Add a site (https only)', () => { watchUI.adding = true; renderWatch(); }, watchSitesHere(w) >= WATCH_SITES_MAX),
       addRow('+', WATCH_GROUP_WORD, watchGroupsHere(w) >= WATCH_GROUPS_MAX ? `${watchHereName()} holds ${WATCH_GROUPS_MAX} ${groupWord()}s` : `Make a ${groupWord()} (Movies, Music, Study…)`, watchAddGroup, watchGroupsHere(w) >= WATCH_GROUPS_MAX));
     side.append(adds);
     // Watch's own tools
@@ -984,7 +1023,7 @@
     const sel = el('select', 'lib-sort');
     // short words here; Settings › Privacy has the long ones
     for (const [v] of sleep.options) { const o = el('option', null, +v ? `${v} min` : 'Never'); o.value = String(v); sel.append(o); }
-    sel.setAttribute('aria-label', 'Put hidden Watch tabs to sleep after');
+    sel.setAttribute('aria-label', 'Put hidden tabs to sleep after');
     sel.value = String(sleep.get());
     sel.title = sleep.hint;
     sel.onchange = () => { sleep.set(sel.value); watchIdleTimer(); };
@@ -992,7 +1031,7 @@
     tools.append(lab);
     const clear = watchPrivacyRow();
     // the sign-ins and cookies are shared by Watch, the Lab and the Library, so clearing them is too
-    const cb = el('button', 'link ws-clear', surface === 'watch' ? 'Clear Watch browsing data…' : 'Clear browsing data (Watch, Lab, Library)…');
+    const cb = el('button', 'link ws-clear', surface === 'watch' ? 'Clear browsing data…' : 'Clear browsing data (Internet, Lab, Library)…');
     cb.type = 'button'; cb.title = clear.hint;
     cb.onclick = clear.action;
     tools.append(cb);
@@ -1004,7 +1043,7 @@
   // collections are shown, and where the page is put.
   function renderWatch(surface = watchSurface()) {
     watchUI.surface = surface;
-    if (surface === 'watch') document.title = 'Watch — Helium Workspace';
+    if (surface === 'watch') document.title = 'Internet — Helium Workspace';
     watchListen();
     if (watchUI.testBase === undefined) {
       watchUI.testBase = null;
@@ -1028,29 +1067,30 @@
     watchUI.lastGroup = { ...(watchUI.lastGroup || {}), [surface]: watchUI.group };
     const g = watchGroup(watchUI.group);
     const ids = vSiteIds(g);
-    if (watchUI.sel && !ids.includes(watchUI.sel)) watchUI.sel = null;
-    if (!watchUI.sel && !watchUI.adding) watchUI.sel = (!PV.on && w.last && w.last.group === g.id && ids.includes(w.last.site) && w.last.site) || ids[0] || null;
+    const temps = tabTemps(surface);
+    if (watchUI.sel && !ids.includes(watchUI.sel) && !temps.some((t) => t.id === watchUI.sel)) watchUI.sel = null;
+    if (!watchUI.sel && !watchUI.adding) watchUI.sel = (!PV.on && w.last && w.last.group === g.id && ids.includes(w.last.site) && w.last.site) || ids[0] || (temps[0] || {}).id || null;
     renderWatchGroups();
     renderWatchSide();
     if (surface !== 'watch') { const row = $('#watch-groups'); if (row) row.replaceChildren(); } // Watch's own strip is not this surface's
     const wrap = el('div', 'watch-wrap');
     if (surface !== 'watch') { const row = el('div', 'views watch-row watch-row-groups'); row.id = 'watch-groups-in-view'; renderWatchGroups(row); wrap.append(row); }
     if (!watchHas()) {
-      wrap.append(el('p', 'set-hint', 'Watch is not in this build of Helium.'));
+      wrap.append(el('p', 'set-hint', 'Internet is not in this build of Helium.'));
       view.replaceChildren(wrap);
       return;
     }
     // each surface has its own sites: the Lab's browser is empty until the Lab has one
     const here = watchGroupsOf(surface).flatMap((x) => x.siteIds);
-    const what = { lab: 'the Lab', library: 'the Library' }[surface] || 'Watch';
-    if (watchUI.adding || !here.length) {
+    const what = { lab: 'the Lab', library: 'the Library' }[surface] || 'Internet';
+    if (watchUI.adding || (!here.length && !temps.length)) {
       const intro = el('div', 'watch-empty');
-      intro.append(...[el('h2', null, here.length ? (watchGoneGroup(g) ? 'Add a site' : `Add a site to “${g.name}”`) : (surface === 'watch' ? 'Watch' : `Websites in ${what}`)),
+      intro.append(...[el('h2', null, here.length ? (watchGoneGroup(g) ? 'Add a site' : `Add a site to “${g.name}”`) : (surface === 'watch' ? 'Internet' : `Websites in ${what}`)),
         el('p', 'set-hint', surface === 'watch'
-          ? 'Add the sites you watch (YouTube, Twitch, a lecture player, anything with an https address). Each opens inside Helium in its own tab, with its own sign-ins. Nothing is preset. Watch needs internet; the rest of Helium does not.'
+          ? 'Add the sites you use (YouTube, Twitch, a lecture player, anything with an https address). Each opens inside Helium in its own tab, with its own sign-ins. Nothing is preset. This section needs internet; the rest of Helium does not.'
           : `Add the sites you use in ${what} (anything with an https address). Each opens inside Helium in its own tab and keeps its own sign-in, so you stay signed in between visits. Nothing is preset, and nothing is contacted until you open it. This needs internet; the rest of Helium does not.`),
         surface === 'watch' ? el('p', 'set-hint', 'Sites that use DRM (Netflix, Disney+, Prime Video and similar) may refuse to play here. That is their choice; Helium does not work around it.') : null,
-        watchAddDialog()].filter(Boolean));
+        watchAddDialog(), here.length ? null : tabStart()].filter(Boolean));
       const presets = WATCH_PRESETS[surface];
       if (presets && !watchGoneGroup(g)) {
         const box = el('div', 'watch-presets');
@@ -1072,7 +1112,7 @@
         box.append(el('p', 'set-hint', 'Each opens in its own tab here and keeps its own sign-in. Helium does not read these sites; it shows them.'));
         intro.append(box);
       }
-      if (here.length) wrap.append(renderWatchTabs());
+      if (here.length || temps.length) wrap.append(renderWatchTabs());
       wrap.append(intro);
       view.replaceChildren(wrap);
       watchLeave();
@@ -1104,13 +1144,15 @@
       try { await api.watchOpenInOperaGx(label); } catch (e) { toast(String(e && e.message || e)); }
     };
     const covered = watchCoveredSite(site.id);
-    bar.append(el('span', 'set-hint watch-url', covered ? 'Private site (covered while Private is on)' : site.url), el('span', 'watch-net', 'Needs internet'), stage, gx, unload);
+    bar.append(tabBar(site, covered), el('span', 'watch-net', 'Needs internet'), stage, gx, unload);
     const box = el('div', 'watch-stage');
     box.setAttribute('aria-label', covered ? 'A private site, covered for streaming' : `${site.name}, a web page in Helium`);
     box.tabIndex = -1;
     const msg = el('div', 'watch-msg');
     const asleep = watchState(site.id) === 'sleeping' && watchUI.rested === site.id;
-    if (covered) {
+    if (!site.url && !covered) {
+      msg.append(el('p', null, 'Type an address above, or words to search for.'));
+    } else if (covered) {
       // not drawn over: the tab is not shown at all while Private is on (and is muted if loaded)
       msg.append(el('p', null, 'This site is covered while Private is on.'));
       const show = el('button', 'btn ghost', 'Show it while streaming…'); show.type = 'button';
@@ -1132,11 +1174,12 @@
     wrap.append(tabs, bar, box);
     view.replaceChildren(wrap);
     renderWatchStageBar();
+    tabPaintBar();
     if (!watchUI.timer) watchUI.timer = setInterval(watchSync, WATCH_SYNC_MS);
     if (!watchUI.resize && typeof ResizeObserver === 'function') { watchUI.resize = new ResizeObserver(() => watchSync()); }
     if (watchUI.resize) { watchUI.resize.disconnect(); watchUI.resize.observe(box); }
     // picking a sleeping tab wakes it; the asleep box only shows for the one you unloaded
-    if (covered) { for (const id of watchUI.open) watchHidden(id); return; }
+    if (covered || !site.url) { for (const id of watchUI.open) watchHidden(id); return; }
     if (!watchUI.error && !asleep) watchShowSoon(site.id);
     else if (asleep) for (const id of watchUI.open) watchHidden(id);
   }
@@ -1146,7 +1189,7 @@
   document.addEventListener('keydown', (e) => {
     if (!watchIsShown() || e.defaultPrevented) return;
     const t = e.target;
-    const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    const typing = isTyping(t);
     if (e.key === 'Tab' && e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); watchCycle(e.shiftKey ? -1 : 1); return; }
     if (e.key === 'Escape' && watchUI.stage) { e.preventDefault(); e.stopImmediatePropagation(); watchStage(false); }
     else if ((e.key === 't' || e.key === 'T') && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && watchUI.sel && watchUI.label[watchUI.sel]) { e.preventDefault(); watchToggleStage(); }
@@ -1167,21 +1210,22 @@
     }
     const n = watchUI.profileBytes;
     const held = n > 0 ? ` Holds ${fmtBytes(n)} now.` : n === 0 ? ' Nothing is kept now.' : '';
-    return { label: 'Watch browsing data', hint: `Cookies, sign-ins and site storage from Watch tabs, in their own folder, not in your Helium data (and not encrypted by the workspace lock).${held}`,
-      button: 'Clear Watch browsing data', action: () => askConfirm('Clear Watch browsing data? Every Watch tab closes and you are signed out of every Watch site. Your list of sites stays.', 'Clear', async () => {
+    return { label: 'Internet browsing data', hint: `Cookies, sign-ins and site storage from Internet, Lab and Library tabs, in their own folder, not in your Helium data (and not encrypted by the workspace lock).${held}`,
+      button: 'Clear browsing data', action: () => askConfirm('Clear the browsing data? Every tab closes and you are signed out of every site. Your list of sites stays.', 'Clear', async () => {
         try {
           const freed = await api.watchClearData();
           for (const id of watchUI.open) { const s = watchSite(id); watchUI.sleep[id] = s ? s.url : ''; }
           watchUI.open = []; watchUI.label = {}; watchUI.hiddenSince = {}; watchUI.suspended.clear(); watchUI.audio = {}; watchUI.profileBytes = 0;
+          tabUI.temps = []; tabUI.at = {}; tabUI.blocked = {}; // the open tabs are browsing too
           watchIdleTimer();
-          toast(freed ? `Cleared ${fmtBytes(freed)} of Watch browsing data.` : 'There was no Watch browsing data to clear.');
+          toast(freed ? `Cleared ${fmtBytes(freed)} of browsing data.` : 'There was no browsing data to clear.');
         } catch (e) { toast(String(e && e.message || e)); watchUI.profileBytes = null; }
         render();
       }) };
   }
   // Settings › Watch: when hidden tabs go to sleep
   function watchSleepRow() {
-    return { label: 'Watch: put hidden tabs to sleep', hint: 'A tab hidden this long is unloaded (its page and sound stop; it wakes where it was when you pick it). Never the tab showing, never in Stage mode, never one playing sound. Windows also pauses hidden tabs after 30 seconds.',
+    return { label: 'Internet: put hidden tabs to sleep', hint: 'A tab hidden this long is unloaded (its page and sound stop; it wakes where it was when you pick it). Never the tab showing, never in Stage mode, never one playing sound. Windows also pauses hidden tabs after 30 seconds.',
       options: WATCH_SLEEP_CHOICES.map((m) => [m, m ? `After ${m} minutes` : 'Never']), get: () => watchPrefs().sleepAfter,
       set: (v) => { const w2 = watchPrefs(); w2.sleepAfter = WATCH_SLEEP_CHOICES.includes(+v) ? +v : WATCH_SLEEP_DEFAULT; watchCommit(w2); } };
   }
@@ -1200,4 +1244,4 @@
   window.heliumDiagnostics.watchPickNow = (id) => watchPick(id);
   window.heliumDiagnostics.watchAudio = (label, on) => { watchUI.audio[label] = !!on; };
   // after a test closed webviews behind the page's back: forget every tab's state
-  window.heliumDiagnostics.watchForget = () => { watchUI.label = {}; watchUI.open = []; watchUI.sleep = {}; watchUI.hiddenSince = {}; watchUI.suspended.clear(); watchUI.audio = {}; watchIdleTimer(); };
+  window.heliumDiagnostics.watchForget = () => { tabUI.temps = []; tabUI.at = {}; tabUI.blocked = {}; watchUI.label = {}; watchUI.open = []; watchUI.sleep = {}; watchUI.hiddenSince = {}; watchUI.suspended.clear(); watchUI.audio = {}; watchIdleTimer(); };

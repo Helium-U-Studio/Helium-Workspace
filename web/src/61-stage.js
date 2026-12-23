@@ -26,6 +26,7 @@
    * change; the page never pretends to be full screen when the window is not.
    */
   async function appFullscreen(on, quiet = false) {
+    if (PANE) return paneAsk('appFullscreen', on, quiet);
     if (!api || !api.setFullscreen) {
       if (!quiet) toast('Full screen is not available here.');
       return fsUI.on;

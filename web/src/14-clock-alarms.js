@@ -365,6 +365,7 @@
   }
 
   function openAlarms(show, tab) {
+    if (PANE) return paneAsk('openAlarms', show, tab);
     if (tab) clockTab = tab;
     const pop = $('#alarm-pop');
     pop.hidden = show === undefined ? !pop.hidden : !show;

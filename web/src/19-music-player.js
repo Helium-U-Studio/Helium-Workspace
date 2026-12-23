@@ -8,6 +8,7 @@
     if (!$('#music-pop').hidden) renderMusic();
   }
   function musicToggle() {
+    if (PANE) return paneAsk('musicToggle');
     if (onlineNow && toggleOnline()) return;
     Music.toggle().catch(() => toast('Could not play that.'));
   }
@@ -118,6 +119,7 @@
     onlineSection(pop);
   }
   function openMusic(show) {
+    if (PANE) return paneAsk('openMusic', show);
     const pop = $('#music-pop');
     pop.hidden = show === undefined ? !pop.hidden : !show;
     if (!pop.hidden) {

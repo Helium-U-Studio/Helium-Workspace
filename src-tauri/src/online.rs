@@ -675,6 +675,13 @@ pub fn parse_europepmc(reply: &Value) -> Vec<Value> {
                 .filter(free)
                 .find(|l| s(l, "documentStyle") == "pdf")
                 .and_then(|l| https(s(l, "url")));
+            let others: Vec<String> = links
+                .iter()
+                .filter(free)
+                .filter(|l| s(l, "documentStyle") == "pdf")
+                .filter_map(|l| https(s(l, "url")))
+                .filter(|u| Some(u) != pdf.as_ref())
+                .collect();
             let free_page = links
                 .iter()
                 .filter(free)
@@ -704,7 +711,7 @@ pub fn parse_europepmc(reply: &Value) -> Vec<Value> {
                 .and_then(Value::as_str)
                 .filter(|t| !t.is_empty())
                 .unwrap_or_else(|| s(r, "journalTitle"));
-            Some(item(
+            let mut paper = item(
                 "europepmc",
                 &format!("{}:{}", s(r, "source"), id),
                 title.trim_end_matches('.'),
@@ -717,7 +724,11 @@ pub fn parse_europepmc(reply: &Value) -> Vec<Value> {
                 "pdf",
                 page,
                 doi,
-            ))
+            );
+            if !others.is_empty() {
+                paper["otherUrls"] = json!(others);
+            }
+            Some(paper)
         })
         .collect()
 }
@@ -1950,46 +1961,304 @@ fn file_title(title: &str) -> String {
     }
 }
 
-/// Downloads one file into the Library. `url` must be an https address taken from a search
-/// result, and `ext` one of pdf, epub, txt. The file is checked to be what it claims before it
-/// is kept, so a login page or an error page is never saved as a "paper".
-/// Returns the same `{ file, name, ext, size }` the other Library imports return.
-pub fn download(data: &Path, url: &str, ext: &str, title: &str) -> Result<Value, String> {
-    if !matches!(ext, "pdf" | "epub" | "txt") {
-        return Err("That kind of file can’t be downloaded.".into());
+// PubMed Central's own copy of its open-access articles, in the cloud. Europe PMC's "render the
+// PDF" links stop working for weeks at a time, so an article in PMC is fetched from here first.
+// https://pmc.ncbi.nlm.nih.gov/tools/pmcaws/
+const PMC_CLOUD: &str = "https://pmc-oa-opendata.s3.amazonaws.com/";
+/// Links tried for one download. More would only keep the person waiting for a sure failure.
+const MAX_DOWNLOAD_LINKS: usize = 6;
+/// The whole of one download, not one reply: a 200 MB book on a slow line needs minutes.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// How long a site may take to start answering.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Progress is told to the page at most this often.
+const PROGRESS_EVERY: Duration = Duration::from_millis(250);
+
+/// The PMC number in a Europe PMC or PubMed Central address (`PMC10009416`), if it has one.
+fn pmcid_in(url: &str) -> Option<String> {
+    let host = url.strip_prefix("https://")?.split('/').next()?;
+    let known = host == "europepmc.org"
+        || host == "www.europepmc.org"
+        || host == "pmc.ncbi.nlm.nih.gov"
+        || host == "www.ncbi.nlm.nih.gov";
+    if !known {
+        return None;
     }
-    let url = https(url).ok_or("That is not a web address the app can download from.")?;
+    let at = url.find("PMC")?;
+    let mut from = &url[at + 3..];
+    // europepmc.org/article/PMC/PMC123 names the source before the number
+    if let Some(rest) = from.strip_prefix("/PMC") {
+        from = rest;
+    }
+    let digits: String = from.chars().take_while(char::is_ascii_digit).collect();
+    (!digits.is_empty() && digits.len() <= 12).then(|| format!("PMC{digits}"))
+}
+
+/// The versions of one article in PMC's cloud listing, newest first (`PMC1.2`, `PMC1.1`).
+fn pmc_versions(listing: &str, pmcid: &str) -> Vec<String> {
+    let start = format!("{pmcid}.");
+    let mut versions: Vec<u32> = listing
+        .split("<Prefix>")
+        .skip(1)
+        .filter_map(|p| p.split("</Prefix>").next())
+        .filter_map(|p| p.trim().trim_end_matches('/').strip_prefix(&start))
+        .filter_map(|v| v.parse().ok())
+        .collect();
+    versions.sort_unstable();
+    versions.dedup();
+    versions
+        .iter()
+        .rev()
+        .map(|v| format!("{pmcid}.{v}"))
+        .collect()
+}
+
+/// The addresses to try for one file, best first: PMC's own copy, the link in the search result,
+/// then the other free copies the source knew about. `versions` is what PMC's listing named.
+fn download_links(url: &str, others: &[String], versions: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = versions
+        .iter()
+        .map(|v| format!("{PMC_CLOUD}{v}/{v}.pdf"))
+        .collect();
+    for u in std::iter::once(url).chain(others.iter().map(String::as_str)) {
+        if let Some(u) = https(u) {
+            if !out.contains(&u) {
+                out.push(u);
+            }
+        }
+    }
+    out.truncate(MAX_DOWNLOAD_LINKS);
+    out
+}
+
+/// Downloads the person stopped, by the page's id for them. Emptied as each one ends.
+static STOPPED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Asks a running download to stop. One that is not running is not remembered for long: the list
+/// is short and the oldest ids fall off.
+pub fn download_stop(id: &str) {
+    let mut s = STOPPED.lock().unwrap_or_else(|e| e.into_inner());
+    s.push(id.chars().take(80).collect());
+    if s.len() > 50 {
+        s.remove(0);
+    }
+}
+fn download_stopped(id: &str) -> bool {
+    let mut s = STOPPED.lock().unwrap_or_else(|e| e.into_inner());
+    match s.iter().position(|x| x == id) {
+        Some(i) => {
+            s.remove(i);
+            true
+        }
+        None => false,
+    }
+}
+
+/// What the page asks to have downloaded. Every link comes from a search result.
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DownloadAsk {
+    /// The page's own id for it, for progress and for stopping it.
+    pub id: String,
+    pub url: String,
+    /// Other free copies of the same thing, tried when the first link fails.
+    pub others: Vec<String>,
+    pub ext: String,
+    pub title: String,
+}
+
+/// Fetches one link. `Err` holds a sentence for the person, or "offline" or "stopped".
+fn fetch_file(
+    url: &str,
+    ask: &DownloadAsk,
+    progress: &dyn Fn(u64, u64),
+) -> Result<Vec<u8>, String> {
     #[cfg(feature = "e2e")]
-    let url = match std::env::var("CAL_TEST_ONLINE_BASE") {
-        Ok(base) => format!("{base}/file.{ext}"),
-        Err(_) => url,
+    let url = &match std::env::var("CAL_TEST_ONLINE_BASE") {
+        Ok(base) => format!("{base}/file.{}?from={}", ask.ext, url_part(url)),
+        Err(_) => url.to_string(),
     };
     let mut resp = agent()
-        .get(&url)
+        .get(url)
+        .config()
+        .timeout_global(Some(DOWNLOAD_TIMEOUT))
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_recv_response(Some(CONNECT_TIMEOUT))
+        .timeout_per_read(Some(CONNECT_TIMEOUT)) // a line that goes dead part-way
+        .build()
         .call()
         .map_err(|e| net_error(e, "The site holding the file"))?;
+    let total = resp.body().content_length().unwrap_or(0);
+    let mut reader = resp.body_mut().as_reader();
     let mut bytes = Vec::new();
-    resp.body_mut()
-        .as_reader()
-        .take(MAX_DOWNLOAD_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("The download stopped part-way ({e})."))?;
-    if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
-        return Err("That file is over 200 MB, which is more than the app will download.".into());
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut told = std::time::Instant::now();
+    progress(0, total);
+    loop {
+        if download_stopped(&ask.id) {
+            return Err("stopped".into());
+        }
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("The download stopped part-way ({e})."))?;
+        if n == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buf[..n]);
+        if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
+            return Err(
+                "That file is over 200 MB, which is more than the app will download.".into(),
+            );
+        }
+        if told.elapsed() >= PROGRESS_EVERY {
+            told = std::time::Instant::now();
+            progress(bytes.len() as u64, total);
+        }
     }
     let head = &bytes[..bytes.len().min(1024)];
-    if bytes.is_empty() || !looks_like(ext, head) {
+    if bytes.is_empty() || !looks_like(&ask.ext, head) {
         return Err(
-            "The site did not send the file itself (it may want a login or a click on its own page). Use “Open page” instead."
+            "The site sent a web page instead of the file (it may want a login or a click on its own page)."
                 .into(),
         );
     }
-    crate::library::save_bytes(data, &format!("{}.{ext}", file_title(title)), &bytes)
+    Ok(bytes)
+}
+
+/// Downloads one file into the Library. Every link must be an https address taken from a search
+/// result, and `ext` one of pdf, epub, txt. Links are tried in turn, and the file is checked to
+/// be what it claims before it is kept, so a login page or an error page is never saved as a
+/// "paper". `progress` hears (bytes so far, bytes in all or 0).
+/// Returns the same `{ file, name, ext, size }` the other Library imports return.
+///
+/// # Errors
+/// "offline" with no connection, "stopped" when the person stopped it, else a sentence to show.
+pub fn download(
+    data: &Path,
+    ask: &DownloadAsk,
+    progress: &dyn Fn(u64, u64),
+) -> Result<Value, String> {
+    if !matches!(ask.ext.as_str(), "pdf" | "epub" | "txt") {
+        return Err("That kind of file can’t be downloaded.".into());
+    }
+    let first = https(&ask.url).ok_or("That is not a web address the app can download from.")?;
+    let mut versions = Vec::new();
+    if ask.ext == "pdf" {
+        if let Some(pmcid) = pmcid_in(&first) {
+            // not reaching the listing is no failure: the other links are still there to try
+            #[cfg(feature = "e2e")]
+            let list_at = std::env::var("CAL_TEST_ONLINE_BASE")
+                .map(|b| format!("{b}/pmc-cloud"))
+                .unwrap_or_else(|_| PMC_CLOUD.into());
+            #[cfg(not(feature = "e2e"))]
+            let list_at = PMC_CLOUD.to_string();
+            let query = [
+                ("list-type", "2".to_string()),
+                ("prefix", format!("{pmcid}.")),
+                ("delimiter", "/".to_string()),
+            ];
+            if let Ok(xml) = get_text(&list_at, &query, "PubMed Central") {
+                versions = pmc_versions(&xml, &pmcid);
+            }
+        }
+    }
+    let mut why = String::new();
+    for url in download_links(&first, &ask.others, &versions) {
+        match fetch_file(&url, ask, progress) {
+            Ok(bytes) => {
+                let name = format!("{}.{}", file_title(&ask.title), ask.ext);
+                return crate::library::save_bytes(data, &name, &bytes);
+            }
+            Err(e) if e == "stopped" => return Err(e),
+            Err(e) => {
+                // the first real answer explains more than a later "offline"
+                if why.is_empty() || why == "offline" {
+                    why = e;
+                }
+            }
+        }
+    }
+    Err(why)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pmc_article_is_fetched_from_pmcs_own_copy_first() {
+        for (url, want) in [
+            (
+                "https://europepmc.org/articles/PMC10009416?pdf=render",
+                Some("PMC10009416"),
+            ),
+            ("https://europepmc.org/article/PMC/PMC77", Some("PMC77")),
+            (
+                "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC123/pdf/",
+                Some("PMC123"),
+            ),
+            ("https://pmc.ncbi.nlm.nih.gov/articles/PMC5/", Some("PMC5")),
+            ("https://europepmc.org/article/MED/123", None),
+            ("https://example.org/PMC123", None), // some other site's number
+            ("https://europepmc.org.evil.example/PMC123", None),
+            ("ftp://europepmc.org/PMC123", None),
+        ] {
+            assert_eq!(pmcid_in(url).as_deref(), want, "{url}");
+        }
+        let listing = "<ListBucketResult><Prefix>PMC7.</Prefix><CommonPrefixes><Prefix>PMC7.1/</Prefix></CommonPrefixes>\
+            <CommonPrefixes><Prefix>PMC7.10/</Prefix></CommonPrefixes><CommonPrefixes><Prefix>PMC7.2/</Prefix></CommonPrefixes>\
+            <CommonPrefixes><Prefix>PMC70.1/</Prefix></CommonPrefixes><CommonPrefixes><Prefix>PMC7.x/../</Prefix></CommonPrefixes></ListBucketResult>";
+        let v = pmc_versions(listing, "PMC7");
+        assert_eq!(
+            v,
+            ["PMC7.10", "PMC7.2", "PMC7.1"],
+            "newest first, by number"
+        );
+        assert!(pmc_versions("not a listing", "PMC7").is_empty());
+        let links = download_links(
+            "https://europepmc.org/articles/PMC7?pdf=render",
+            &[
+                "http://journal.example/a.pdf".into(),
+                "javascript:alert(1)".into(),
+                "https://europepmc.org/articles/PMC7?pdf=render".into(),
+            ],
+            &v[..1],
+        );
+        assert_eq!(
+            links,
+            [
+                "https://pmc-oa-opendata.s3.amazonaws.com/PMC7.10/PMC7.10.pdf",
+                "https://europepmc.org/articles/PMC7?pdf=render",
+                "https://journal.example/a.pdf"
+            ]
+        );
+        assert_eq!(
+            download_links(
+                "https://a.example/x",
+                &vec!["https://b.example/y".into(); 40],
+                &v
+            )
+            .len(),
+            5
+        );
+        let many: Vec<String> = (0..40).map(|i| format!("https://b.example/{i}")).collect();
+        assert_eq!(
+            download_links("https://a.example/x", &many, &v).len(),
+            MAX_DOWNLOAD_LINKS
+        );
+    }
+
+    #[test]
+    fn a_stopped_download_is_remembered_once() {
+        download_stop("one-that-is-running");
+        assert!(download_stopped("one-that-is-running"));
+        assert!(!download_stopped("one-that-is-running"));
+        for i in 0..60 {
+            download_stop(&format!("old-{i}"));
+        }
+        assert!(!download_stopped("old-0"), "the oldest falls off");
+        assert!(download_stopped("old-59"));
+    }
 
     #[test]
     fn ads_and_mdn_replies_are_read_and_checked() {
@@ -2534,9 +2803,17 @@ mod tests {
     #[test]
     fn download_refuses_bad_kinds_and_addresses_before_any_network_use() {
         let dir = std::env::temp_dir();
-        assert!(download(&dir, "https://a.org/x.exe", "exe", "x").is_err());
-        assert!(download(&dir, "file:///etc/passwd", "pdf", "x").is_err());
-        assert!(download(&dir, "javascript:alert(1)", "txt", "x").is_err());
+        let get_it = |url: &str, ext: &str| {
+            let ask = DownloadAsk {
+                url: url.into(),
+                ext: ext.into(),
+                ..Default::default()
+            };
+            download(&dir, &ask, &|_, _| {})
+        };
+        assert!(get_it("https://a.org/x.exe", "exe").is_err());
+        assert!(get_it("file:///etc/passwd", "pdf").is_err());
+        assert!(get_it("javascript:alert(1)", "txt").is_err());
     }
 
     #[test]

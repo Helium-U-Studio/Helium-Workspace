@@ -140,6 +140,7 @@
   }
   // something good happened in the app: wake up, look pleased, say it
   function petReact(text) {
+    if (PANE) return paneAsk('petReact', text);
     if (!pet.el) return;
     pet.lastTouch = Date.now();
     pet.happyUntil = Date.now() + Pet.HAPPY_MS;
@@ -275,6 +276,7 @@
   }
   // (re)creates or removes the character to match the setting; safe to call at any time
   function petApply() {
+    if (PANE) return paneAsk('petApply');
     const p = petPrefs();
     petVrmDrop();
     if (pet.el) { pet.el.remove(); pet.el = null; }
@@ -298,10 +300,13 @@
   function petCard() {
     const p = petPrefs();
     const card = el('section', 'wg');
+    const turn = (v) => { p.on = v; save(); petApply(); paintWidgets(); if (v) petSay('Hello!'); };
+    // picking a character is asking to see it: the choices are always here, and picking one turns it on
+    const picked = () => { if (!p.on) return turn(true); save(); petApply(); paintWidgets(); };
     const head = el('div', 'wg-head');
-    head.append(el('h3', null, 'Character'), switchCtl(!!p.on, (v) => { p.on = v; save(); petApply(); paintWidgets(); if (v) petSay('Hello!'); }));
+    head.append(el('h3', null, 'Character'), switchCtl(!!p.on, turn));
     card.append(head);
-    if (!p.on) { card.append(el('div', 'set-hint', 'A little companion that lives on the window. Pet it, carry it, throw it.')); return card; }
+    if (!p.on) card.append(el('div', 'set-hint', 'A little companion that lives on the window. Pet it, carry it, throw it. Pick one, or use your own picture or model.'));
     const row = el('div', 'wg-row');
     const pick = el('select', 'lib-sort');
     pick.id = 'pet-kind';
@@ -314,7 +319,7 @@
       const f = file.files[0];
       file.value = '';
       if (!f) return;
-      try { p.img = await shrinkImage(f); p.kind = 'own'; save(); petApply(); paintWidgets(); } catch { toast('Could not use that picture.'); }
+      try { p.img = await shrinkImage(f); p.kind = 'own'; picked(); } catch { toast('Could not use that picture.'); }
     };
     const vfile = el('input');
     vfile.type = 'file'; vfile.accept = '.vrm'; vfile.hidden = true;
@@ -323,13 +328,24 @@
       if (pick.value === 'own' && !p.img) { pick.value = p.kind; return file.click(); }
       if (pick.value === 'vrm' && !petVrmOk(p.vrm)) { pick.value = p.kind; return vfile.click(); }
       if (pick.value === 'l2d' && !petL2dOk(p.l2d)) { pick.value = p.kind; return petL2dPick(); }
-      p.kind = pick.value; save(); petApply();
+      p.kind = pick.value; picked();
     };
     const call = el('button', 'btn ghost wg-mini', 'Call it over');
     call.id = 'pet-call';
     call.onclick = () => { pet.walkTo = null; pet.fly = null; pet.x = Math.max(0, Math.min(innerWidth - petW(), innerWidth / 2 - petW() / 2)); pet.y = petFloor(); petPlace(); petReact('Here!'); };
-    row.append(pick, call, file, vfile);
-    card.append(row, petSizeSlider());
+    row.append(pick, file, vfile);
+    if (p.on) row.append(call);
+    // the two things people look for first, as buttons rather than lines in a list
+    const own = el('div', 'wg-row');
+    for (const [label, tip, fn] of [['Add a picture…', 'A PNG, JPEG, GIF or WebP of your own', () => file.click()], ['Add a VRM model…', 'A 3D character of your own (.vrm)', () => vfile.click()], ['Add a Live2D model…', 'A Cubism 3 or newer model of your own', () => petL2dPick()]]) {
+      const b = el('button', 'btn ghost wg-mini', label);
+      b.type = 'button';
+      b.title = tip;
+      b.onclick = fn;
+      own.append(b);
+    }
+    own.id = 'pet-own';
+    card.append(row, own, petSizeSlider());
     if (p.kind === 'own') { const change = el('button', 'link', 'Choose another picture'); change.onclick = () => file.click(); card.append(change); }
     if (p.kind === 'l2d') {
       const change = el('button', 'link', 'Choose another Live2D model'); change.onclick = () => petL2dPick();

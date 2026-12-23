@@ -61,7 +61,7 @@
   }
   async function calcCopy(value) {
     const plain = Calc.format(value, { sci: calc.sci }); // no thin spaces, so it pastes as a number
-    try { if (api) await api.copyText(plain); else await navigator.clipboard.writeText(plain); toast(`Copied ${plain}`); } catch { toast('Could not copy.'); }
+    try { if (api) await api.copyText(plain); else await navigator.clipboard.writeText(plain); toast(`Copied “${plain}”`); } catch { toast('Could not copy.'); }
   }
   // Behaviour shared by the panel's input and the widget's: live answer, Enter, history with
   // the arrow keys, and "ans" filled in when a line starts with an operator.
@@ -223,6 +223,7 @@
     pop.append(head, input, outRow, pickers, keys, vars, hist, foot);
   }
   function openCalc(show) {
+    if (PANE) return paneAsk('openCalc', show);
     const pop = $('#calc-pop');
     pop.hidden = show === undefined ? !pop.hidden : !show;
     if (pop.hidden) return;

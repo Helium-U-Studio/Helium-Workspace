@@ -2,6 +2,37 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.3.1 — 2026-12-23
+### Added
+- **Split view: up to four sections side by side in the one window.** Drag Desktop, Calendar, Projects and the others from the bar at the top: to a side for a half, to a corner for a quarter, or onto one of the boxes that appear for another layout. Or press the split button at the top (Ctrl + \). Drag the line between two parts to resize them. What you change in one part shows in the others.
+- **Saved layouts.** Keep a split under a name and open it again with one press.
+- **Notes beside a PDF.** Open a Life Note next to the pages. Select text and press **To notes** to add it with its page number; pressing the page number goes back to that page.
+- **A real browser bar** in Internet, Lab › Online and Library › Browser: address and search, back, forward, reload, new tabs, and “keep this page as a site”. Open tabs are not saved when Helium closes.
+- **Pop-ups are blocked**, and the bar says so. For each site you can open one anyway, or let that site open them in new tabs.
+- **Downloads list**: what is running, done or failed, with Stop, Open and Try again. PDF, EPUB and text files you save from a web page go into your Library.
+- **A Dock on the Desktop**, with the sections and the programs you keep there. Icons grow under the pointer. Turn it off, or parts of it, in Customise.
+- **Icons you choose** for programs, web apps, files and folders on the Desktop: a picture, a colour, letters or an emoji. Right-click › Change icon.
+- **A new lo-fi station: Jazz café lo-fi.** Walking bass, brushed drums, a quiet café around you.
+### Changed
+- **Watch is now called Internet.** Your sites, collections and sign-ins are as you left them.
+- **The Desktop has a new look**: frosted cards, coloured icons, a big clock and a soft background. Every card, button and the web search are still there. Solid, Glass and Outline are in Customise; a look you had chosen stays.
+- **View in Library opens inside Helium**, in Library › Browser, instead of a separate window. So do web searches with “Show results here”.
+- Tick boxes and round buttons are drawn to match the app.
+- Sections, menus and dialogs move more softly. Settings › Motion turns this off.
+- Search, Private and music are at the right of the top bar in every section.
+- The Low priority label is teal, so it no longer looks like the card behind it.
+### Fixed
+- **Papers from PubMed Central would not download.** Their usual links stopped working, so Helium now fetches the article from PubMed Central’s own copy first, then tries the other free copies. If all fail, the row says why.
+- A download that took longer than 20 seconds was cut off.
+- **“Can’t reach this page” in Internet.** On Windows, a video player inside a page could be sent to an address that does not exist as soon as it made a sound. Pop-ups could also replace the page you were on.
+- **Typing in Library › Code opened Widgets, Reminders and other panels.** Letters typed in the editor now stay in it.
+- **The character choices were hidden** while the character was off. The list, your own picture, VRM and Live2D are always there now, and picking one turns it on.
+- While Private is on, messages said only “Notification”, even when something had failed. They now say what happened, with names, addresses and file names covered. At Strict they still say only “Notification”.
+- A card on screen when you turned Private on stayed blank after you turned it off.
+### Good to know
+- Internet can be open in one part of a split at a time.
+- The Windows fix for “Can’t reach this page” is worked out from the code and has not been tried on a Windows computer yet.
+
 ## 3.3.0 — 2026-12-23
 ### Added
 - **Claude can edit almost everything in Helium**, through the MCP button. It can now read, add, change and delete events, tasks, categories, reminders and alarms; projects, boards, lists, cards and milestones; documentation pages, Library documents, Life Notes, sticky notes and the Lab notebook; sheets, flashcards, habits, templates, Lab plates and timers; Desktop icons, music links and ordinary settings.

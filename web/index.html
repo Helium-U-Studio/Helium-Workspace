@@ -16,7 +16,7 @@
         <button data-mode="notes" title="Sticky notes">Notes</button>
         <button data-mode="library" title="Library and Life Notes (L)">Library</button>
         <button data-mode="lab" title="Lab: Sequence ID, sequences, colonies, timers, dilutions, notebook, ID key">Lab</button>
-        <button data-mode="watch" title="Watch: sites you add yourself, inside Helium (needs internet)">Watch</button>
+        <button data-mode="watch" title="Internet: web pages and sites you keep, inside Helium (needs internet)">Internet</button>
         <button data-mode="settings" class="gear" title="Settings (Ctrl+,)" aria-label="Settings"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.5 7.5 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg></button>
       </div>
     </div>
@@ -61,15 +61,19 @@
       <span class="hint">On this computer · Sequence ID searches need internet</span>
     </div>
     <div class="nav" id="watch-nav" hidden>
-      <div class="views watch-row" id="watch-groups" role="tablist" aria-label="Watch collections"></div>
+      <div class="views watch-row" id="watch-groups" role="tablist" aria-label="Collections of sites"></div>
       <span class="hint">Needs internet · T for Stage, Esc to leave</span>
     </div>
     <div class="nav" id="settings-nav" hidden><h1>Settings</h1></div>
-    <button class="music-btn" id="btn-search" title="Search everything (Ctrl+K)" aria-label="Search everything"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
-    <button class="music-btn pv-btn" id="btn-private" aria-pressed="false" aria-label="Private: streaming safe"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a12 12 0 0 1-3.2 4.3M6.6 6.6C4.4 8 2.9 10.1 2 12c1 2.5 5 7 10 7 1.7 0 3.3-.5 4.6-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg><span id="pv-label"></span></button>
-    <button class="music-btn" id="btn-music" title="Cozy music (P)" aria-label="Cozy music"><span class="eq"><i></i><i></i><i></i></span><svg class="mb-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 18.5a2.5 2.5 0 1 1-2-2.45V5.8l12-2.3v12a2.5 2.5 0 1 1-2-2.45V7.9l-8 1.55z"/></svg></button>
-    <div class="clock" id="clock" role="button" tabindex="0" title="Alarms (A)"><b id="clock-time"></b><span id="clock-date"></span><span class="clock-alarm" id="clock-alarm" hidden><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg><span id="clock-alarm-time"></span></span></div>
-    <button class="widgets-btn" id="btn-widgets" title="Widgets (W)" aria-label="Widgets"></button>
+    <!-- always at the right, in this order, in every section -->
+    <div class="bar-tools" id="bar-tools">
+      <button class="music-btn" id="btn-split" title="Side by side: up to four sections at once, and saved layouts" aria-label="Side by side" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M12 5v14M12 12h8.500"/></svg></button>
+      <button class="music-btn" id="btn-search" title="Search everything (Ctrl+K)" aria-label="Search everything"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button class="music-btn pv-btn" id="btn-private" aria-pressed="false" aria-label="Private: streaming safe"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a12 12 0 0 1-3.2 4.3M6.6 6.6C4.4 8 2.9 10.1 2 12c1 2.5 5 7 10 7 1.7 0 3.3-.5 4.6-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg><span id="pv-label"></span></button>
+      <button class="music-btn" id="btn-music" title="Cozy music (P)" aria-label="Cozy music"><span class="eq"><i></i><i></i><i></i></span><svg class="mb-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 18.5a2.5 2.5 0 1 1-2-2.45V5.8l12-2.3v12a2.5 2.5 0 1 1-2-2.45V7.9l-8 1.55z"/></svg></button>
+      <div class="clock" id="clock" role="button" tabindex="0" title="Alarms (A)"><b id="clock-time"></b><span id="clock-date"></span><span class="clock-alarm" id="clock-alarm" hidden><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg><span id="clock-alarm-time"></span></span></div>
+      <button class="widgets-btn" id="btn-widgets" title="Widgets (W)" aria-label="Widgets"></button>
+    </div>
     <div class="views" id="views" role="tablist">
       <button data-view="day" title="Day (D)">Day</button>
       <button data-view="week" title="Week (W)">Week</button>
@@ -197,6 +201,10 @@
           </select></div>
         <div class="field"><label for="f-category">Category</label><select id="f-category"></select></div>
       </div>
+      <div class="field pv-ticks" id="f-sensitive-field" role="group" aria-label="While you stream">
+        <label class="pv-check" for="f-sensitive"><input type="checkbox" id="f-sensitive"><span><b>Sensitive</b><small>Covered while Private is on</small></span></label>
+        <label class="pv-check" for="f-streamhide"><input type="checkbox" id="f-streamhide"><span><b>Hide while streaming</b><small>Not drawn at all while Private is on: not in search or counts either</small></span></label>
+      </div>
       <div class="field"><label>Colour</label><div class="swatches" id="f-colors"></div></div>
       <div class="row">
         <div class="field small" id="f-priority-field"><label for="f-priority">Priority</label>
@@ -206,9 +214,6 @@
           </select></div>
         <div class="field small" id="f-project-field"><label for="f-project">VS Code project</label>
           <select id="f-project"></select></div>
-        <div class="field small" id="f-sensitive-field"><label class="pv-check" for="f-sensitive"><input type="checkbox" id="f-sensitive"> Sensitive</label>
-          <span class="set-hint">Covered while Private is on</span>
-          <label class="pv-check" for="f-streamhide" title="Not drawn at all while Private is on: no row, no bar, not in search or counts"><input type="checkbox" id="f-streamhide"> Hide while streaming</label></div>
         <div class="field" id="f-board-field"><label for="f-board">Board · list</label>
           <div class="pair"><select id="f-board"></select><select id="f-list"></select></div></div>
         <div class="field small" id="f-milestone-field"><label for="f-milestone">Milestone</label>
@@ -327,6 +332,18 @@
       </div>
     </div>
   </div>
+  <div id="split-pop" role="dialog" aria-label="Side by side" hidden></div>
+  <div id="split-layer" hidden></div>
+  <div class="overlay" id="dl-overlay" hidden>
+    <div class="modal dl-box" role="dialog" aria-modal="true" aria-labelledby="dl-title">
+      <div class="modal-head">
+        <h2 id="dl-title">Downloads</h2>
+        <button type="button" class="icon-btn" id="dl-close" aria-label="Close">&#x2715;</button>
+      </div>
+      <div id="dl-list" class="dl-list" aria-live="polite"></div>
+      <div class="modal-foot"><span class="set-hint">Saved into your Library, on this computer</span><div class="spacer"></div><button type="button" class="btn ghost" id="dl-clear">Clear the list</button></div>
+    </div>
+  </div>
   <div class="overlay" id="restore-overlay" hidden>
     <div class="modal" role="dialog" aria-labelledby="restore-title">
       <div class="modal-head">
@@ -387,6 +404,8 @@
     </div>
   </div>
 
+  <script src="cover.js"></script>
+  <script src="splits.js"></script>
   <script src="recurrence.js"></script>
   <script src="ics.js"></script>
   <script src="remind.js"></script>

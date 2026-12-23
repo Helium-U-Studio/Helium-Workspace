@@ -214,6 +214,7 @@
     lockUI.plain = setTimeout(() => { lockUI.plain = 0; api.lockReminders(lockPlainList()).catch((e) => console.warn('lock reminders', e)); }, LOCK_PLAIN_DELAY_MS);
   }
   async function lockNowAction() {
+    if (PANE) return paneAsk('lockNowAction');
     if (!lockUI.st || !lockUI.st.enabled || !api) return toast('Turn on the workspace lock in Settings › Privacy first.');
     if (lockUI.busy) return;
     lockUI.busy = true;

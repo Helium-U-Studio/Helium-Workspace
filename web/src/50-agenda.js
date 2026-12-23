@@ -126,6 +126,7 @@
     sec('Focus', ...parts, go);
   }
   function agendaOpen(day = new Date()) {
+    if (PANE) return paneAsk('agendaOpen', day);
     agenda.day = R.startOfDay(day);
     if (!agenda.box) {
       const box = el('div', 'agenda-full');

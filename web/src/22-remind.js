@@ -116,6 +116,7 @@
   }
   // Opens the clock panel on Reminders; with a reminder, straight into editing it.
   function openReminders(r) {
+    if (PANE) return paneAsk('openReminders', r);
     openAlarms(true, 'reminders');
     if (r) { remindEdit = { ...r }; renderAlarms(); }
   }

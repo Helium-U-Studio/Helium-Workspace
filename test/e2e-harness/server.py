@@ -345,8 +345,22 @@ def _unpaywall(h, q):
     return h.send_json(UNPAYWALL)
 
 
+@get("/pmc-cloud")
+def _pmc_cloud(h, q):
+    """PubMed Central's cloud listing: two versions of PMC1, nothing for any other article."""
+    prefix = q.get("prefix", [""])[0]
+    found = ["PMC1.1/", "PMC1.2/"] if prefix == "PMC1." else []
+    return h.send(200, "<ListBucketResult>" + "".join(f"<CommonPrefixes><Prefix>{p}</Prefix></CommonPrefixes>" for p in found) + "</ListBucketResult>", "application/xml")
+
+
 @get("/file.pdf")
 def _file_pdf(h, q):
+    came_from = q.get("from", [""])[0]
+    # as in 2026: Europe PMC's own PDF links answer 404, so PMC's cloud copy has to be used
+    if "europepmc.org" in came_from or came_from.endswith("/PMC1.2.pdf"):
+        return h.send(404, "not found", "text/plain")
+    if "slow" in came_from:
+        time.sleep(1.5)
     return h.send(200, pdf_bytes(("Modelling growth and lag",)), "application/pdf")
 
 
@@ -425,7 +439,7 @@ def watch_page(title, body):
             f"<script>fetch('/watch/seen?page=' + encodeURIComponent(location.pathname)).catch(function () {{}});</script></body></html>")
 
 
-WATCH_CMDS = ["load_data", "save_data", "library_set_text", "open_data_folder", "reader_open", "watch_open",
+WATCH_CMDS = ["load_data", "save_data", "library_set_text", "open_data_folder", "watch_go", "online_download", "watch_open",
               "watch_clear_data", "watch_open_in_opera_gx", "launcher_open", "copy_text", "lock_now", "test_report", "test_exit",
               "plugin:event|emit", "plugin:window|close"]
 
@@ -439,6 +453,11 @@ def _watch_a(h, q):
             "v.onplaying = function () { fetch('/watch/seen?page=playing'); };"
             "v.onpause = function () { fetch('/watch/seen?page=paused'); };</script>")
     return h.send(200, watch_page("Watch A", body), "text/html; charset=utf-8")
+
+
+@get("/watch/paper.pdf")
+def _watch_paper(h, q):
+    return _paper(h, q)
 
 
 @get("/watch/b")

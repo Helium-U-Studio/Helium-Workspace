@@ -62,6 +62,8 @@
   function setMode(m) {
     if (m !== state.mode) raStop(); // reading aloud belongs to the section it started in
     if (state.mode === m) return;
+    if (PANE && !HOST.mode(PANE, m)) return toast('Internet is already open in another part. It can be in one at a time.', null, { safe: true });
+    if (state.mode === 'split') splitLeave(); // the parts close; the split button brings them back
     if (state.mode === 'boards') pgLeave(); // Projects › Documentation lets its editor's timer go
     if (state.mode === 'library' && typeof codeLeave === 'function') codeLeave(); // Library › Code lets its editor go
     state.mode = m;
@@ -75,13 +77,22 @@
     }
     save();
     render({ resetScroll: true });
+    viewIn();
+  }
+  // a section fades in when you go to it (styles.css; never with less motion, nor over a web page)
+  function viewIn() {
+    if (calmMotion() || watchIsShown()) return;
+    for (const n of [$('#view'), $('.sidebar')]) { n.classList.remove('view-in'); void n.offsetWidth; n.classList.add('view-in'); }
+    clearTimeout(viewIn.t);
+    viewIn.t = setTimeout(() => document.querySelectorAll('.view-in').forEach((n) => n.classList.remove('view-in')), 260);
   }
 
   function goto(date, view) {
     state.cursor = R.startOfDay(date);
     state.miniCursor = null;
     let reset = false;
-    if (state.mode !== 'calendar') { state.mode = 'calendar'; reset = true; }
+    if (state.mode === 'split') splitLeave();
+    if (state.mode !== 'calendar') { if (PANE) HOST.mode(PANE, 'calendar'); state.mode = 'calendar'; reset = true; }
     if (view && view !== state.view) { state.view = view; reset = true; }
     if (reset) save();
     render({ resetScroll: reset });

@@ -772,7 +772,7 @@
       if (libUI.tab === 'code') cl.stale = true; // as a click on the tab does
       renderLibrary();
     }), { passive: false });
-    if (!api) return;
+    if (!api || PANE) return;
     // files removed last time are really deleted now (until then Ctrl + Z could bring them back)
     const used = new Set(LIB().items.map((x) => x.file).filter(Boolean));
     const trash = (LIB().trash || []).filter((f) => !used.has(f));

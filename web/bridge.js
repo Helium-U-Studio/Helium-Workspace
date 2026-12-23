@@ -2,11 +2,20 @@
 // window.calendarAPI it had under Electron, plus a CozyMusic player that is driven by Rust.
 (() => {
   'use strict';
-  const T = window.__TAURI__;
+  // a part of a split view (74-split.js) is a page inside the page, and uses the outer one's connection
+  const PANE = window !== window.parent;
+  let T = window.__TAURI__;
+  if (PANE) { try { T = window.parent.__TAURI__ || T; } catch { /* not ours */ } }
   if (!T) return; // opened in a plain browser: app.js falls back to local storage
   const inv = T.core.invoke;
   let codeProject = null; // see codeUse below
-  const listen = T.event.listen;
+  const heard = new Set(); // what this page listens to; a part of a split view stops them all when it closes
+  let gone = false; // closed while a listener was still being set up: it is stopped as soon as it is there
+  const listen = (name, cb) => T.event.listen(name, cb).then((un) => {
+    if (gone) { un(); return () => {}; }
+    heard.add(un);
+    return () => { heard.delete(un); un(); };
+  });
   const ua = navigator.userAgent;
   const platform = /Macintosh|Mac OS X/.test(ua) ? 'darwin' : /Windows/.test(ua) ? 'win32' : 'linux';
 
@@ -18,6 +27,7 @@
 
   window.calendarAPI = {
     platform,
+    letGo: () => { gone = true; for (const un of heard) un(); heard.clear(); },
     load: () => inv('load_data'),
     dataStatus: () => inv('data_status'),
     // 3.2 updates (updates.rs)
@@ -86,7 +96,10 @@
     exportEverything: (name) => inv('export_everything', { name }),
     // the online library (needs internet) and the terminal launcher
     onlineSearch: (source, query, newest) => inv('online_search', { source, query, newest: !!newest }),
-    onlineDownload: (url, ext, title) => inv('online_download', { url, ext, title }),
+    // { id, url, others, ext, title }; progress comes as onDownloadProgress({ id, got, total })
+    onlineDownload: (ask) => inv('online_download', { ask }),
+    onlineDownloadStop: (id) => inv('online_download_stop', { id }),
+    onDownloadProgress: (cb) => listenOnly('download-progress', cb),
     openTerminal: (admin) => inv('open_terminal', { admin: !!admin }),
     openSnippingTool: (video) => inv('open_snipping_tool', { video: !!video }),
     youtubeTitles: (ids) => inv('youtube_titles', { ids }),
@@ -164,13 +177,16 @@
     seqAlignments: (rid, hit) => inv('seq_alignments', { rid, hit }),
     seqTaxonomy: (ids, email) => inv('seq_taxonomy', { ids, email }),
     // "View in Library": the app's own reader window
-    readerOpen: (url) => inv('reader_open', { url }),
     webappOpen: (id, name, url) => inv('webapp_open', { id, name, url }),
     // Watch (2.8): tabs inside the main window (watch.rs); absent from builds without the feature
     watchOpen: (id, url, bounds) => inv('watch_open', { id, url, bounds }),
     watchBounds: (label, bounds) => inv('watch_bounds', { label, bounds }),
     watchShown: (label, shown) => inv('watch_shown', { label, shown }),
     watchHideAll: () => inv('watch_hide_all'),
+    watchGo: (label, url) => inv('watch_go', { label, url }),
+    watchStep: (label, what) => inv('watch_step', { label, what }),
+    onWatchPage: (cb) => listenOnly('watch-page', cb),
+    onWatchPopup: (cb) => listenOnly('watch-popup', cb),
     watchPause: (label) => inv('watch_pause', { label }),
     watchClose: (label) => inv('watch_close', { label }),
     // 2.9: sleep, pause (Windows), mute, and whether the keeper webview is there
@@ -272,6 +288,7 @@
     { id: 'lofi', name: 'Lo-fi beats', blurb: 'Warm keys, soft drums, vinyl crackle' },
     { id: 'lofi-night', name: 'Late-night lo-fi', blurb: 'Slower, minor-key and dreamy' },
     { id: 'lofi-rain', name: 'Lo-fi & rain', blurb: 'The beats, with rain on the window' },
+    { id: 'lofi-cafe', name: 'Jazz café lo-fi', blurb: 'Walking bass, brushed drums, a quiet café around you' },
     { id: 'rain', name: 'Rain on the window', blurb: 'Drops tapping on the glass' },
     { id: 'storm', name: 'Heavy rain & thunder', blurb: 'A downpour with distant thunder' },
     { id: 'forest', name: 'Forest', blurb: 'Birdsong, rustling leaves, a little stream' },
@@ -308,7 +325,7 @@
   };
 
   // ---------- window frame: our own buttons on Windows and Linux; macOS keeps its traffic lights ----------
-  document.addEventListener('DOMContentLoaded', () => {
+  if (!PANE) document.addEventListener('DOMContentLoaded', () => {
     // empty parts of the title bar move the window (buttons and fields inside stay clickable)
     document.querySelectorAll('.titlebar, .titlebar .brand, .titlebar .nav, .titlebar h1')
       .forEach((el) => el.setAttribute('data-tauri-drag-region', ''));

@@ -79,12 +79,13 @@
       if (!text.trim()) return toast('This PDF has no text to read (it may be scanned pictures).');
       raStart(text, `${it.title}, from page ${from + 1}`);
     };
-    bar.append(info, zoomOut, zoomTxt, zoomIn, find, findNote, say, ...(it.vault ? [] : [hlBtn, color, list]));
+    bar.append(info, zoomOut, zoomTxt, zoomIn, find, findNote, say, ...(it.vault ? [] : [hlBtn, color, list, ...pdfNoteWire(p, pages)]));
     const side = el('div', 'pdf-side'); side.hidden = true;
     const main = el('div', 'pdf-body');
-    main.append(pages, side);
+    main.append(pages, side, ...(p.notes ? [p.notes] : [])); // a vault PDF has no notes beside it: a note is not in the vault
     wrap.append(bar, main);
     body.append(wrap);
+    if (p.notes && state.settings.pdfNotes === true) pdfNoteOpen(p, true);
     const setZoom = (z) => { p.zoom = z; zoomTxt.textContent = `${Math.round(z * 100)}%`; pdfLayout(p); };
     zoomIn.onclick = () => setZoom(PDF_ZOOMS.find((z) => z > p.zoom + 0.01) || p.zoom);
     zoomOut.onclick = () => setZoom([...PDF_ZOOMS].reverse().find((z) => z < p.zoom - 0.01) || p.zoom);
@@ -104,6 +105,7 @@
       const s = document.getSelection();
       const ok = s && !s.isCollapsed && s.rangeCount && pages.contains(s.anchorNode) && pages.contains(s.focusNode);
       hlBtn.disabled = !ok;
+      if (p.sendBtn) p.sendBtn.disabled = !ok;
       hlBtn.title = ok ? 'Highlight the selected text' : 'Select some text first';
     };
     document.addEventListener('selectionchange', p.onSel);
@@ -266,6 +268,7 @@
     const side = p.wrap.querySelector('.pdf-side');
     const redraw = () => { save(); pdfMarks(p, pg); if (!side.hidden) pdfSide(p, side); };
     showMenu(x, y, [
+      p.notes && { label: 'Add to the note beside', fn: () => pdfNoteSend(p, h.text, h.page, h.note) },
       { label: h.note ? 'Change the note…' : 'Add a note…', fn: () => askName({ heading: 'Note on this highlight', name: h.note || '', maxLength: 1000, placeholder: 'Your note', onSave: (t) => { h.note = t.trim(); redraw(); } }) },
       ...PDF_COLORS.map(([c, n]) => ({ label: `${h.color === c ? '✓' : '  '} ${n}`, fn: () => { h.color = c; redraw(); } })),
       null,

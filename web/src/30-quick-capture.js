@@ -8,6 +8,7 @@
 
   const quickRead = () => Remind.parse($('#qc-input').value, new Date());
   function openQuick(restore) {
+    if (PANE) return paneAsk('openQuick', restore);
     quickRestore = restore === 'hide' || restore === 'minimize' ? restore : '';
     $('#qc-input').value = '';
     $('#qc-hint').textContent = QUICK_HINT;

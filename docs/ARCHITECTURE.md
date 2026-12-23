@@ -796,16 +796,14 @@ when Shuffle is on) and loads the player with up to 200 songs at a time through 
 `loadPlaylist` command; picking a song outside the loaded 200, Next at the last and Previous at
 the first load a new 200. When the list cannot be read, the earlier 200-at-a-time paging is used.
 
-## The reader window ("View in Library")
+## Web app windows (reader.rs)
 
-`reader.rs` opens one window, label `reader`, at an http(s) address (`WebviewUrl::External`).
-It is in no capability file, so pages in it cannot call the app's commands (the in-app test tries
-and checks that nothing arrives). `on_navigation` allows http and https only; links meant for a
-new window and `window.open` are turned into ordinary navigation by a small page script, with
-`on_new_window` as a fallback. Downloads land in a temporary folder; PDF, EPUB and text files are
-copied into the Library with `library::import` and the main page is told (`reader-saved`), and
-anything else moves to the Downloads folder. On Windows it uses the same WebView2 arguments as the
-main window (`WV2_ARGS`), which WebView2 requires.
+`reader.rs` opens the windows of your web apps: one window each, label `web-<id>`, at an http(s) address
+(`WebviewUrl::External`). They are in no capability file, so pages in them cannot call the app's commands. Until
+3.3.0 the same code also opened a reader window for "View in Library"; that is a tab in Library › Browser now
+(decision 049). `download_to`, `library_kind` and `download_done` are shared with the tabs in `watch.rs`: a PDF,
+EPUB or text file is written to a temporary folder of Helium's own, copied into the Library with `library::import`,
+and the page is told (`reader-saved`).
 
 ### Sequence ID in 3.0.1
 `rank()` returns `missing`, the genera in the result that the trait table has no entry for, and
@@ -820,7 +818,9 @@ merged with `settings.prefs.traitTable` through `tableWith()`, which is what `re
 ### The Lab's sections (3.0.1)
 `LAB_SECTIONS` and `LAB_TABS` in `web/src/46-lab.js` hold the two levels: a section's id and name, and each tool with the section it belongs to. The title-bar strip (`#lab-sections`) shows the sections; `labToolList()` builds the tool list (`#lab-tabs`) in the side panel from the section showing. `labSectionOf(tool)` keeps any old entry point working: `goLab('api')` sets both the tool and its section. `goLabSection(sec)` remembers the last tool used in each section. The tools' buttons keep `data-lab-tab`, so existing links and checks are unaffected.
 
-## Watch and Stage mode (2.8)
+## Internet (Watch in the code) and Stage mode (2.8)
+On screen this section is called Internet since 3.3.1. The code, the profile folder and the saved data keep the name `watch`.
+
 Watch (`web/src/60-watch.js`, `src-tauri/src/watch.rs`, decision 025) shows sites the user added, each in a tab that is a real browser view inside the main window. The page owns the list (`settings.prefs.watch`, see DATA.md) and a black `.watch-stage` box; Rust lays the tab's child webview over that box and never lets the two talk.
 
 ```mermaid
@@ -1594,3 +1594,99 @@ A picture's life: in use → (no page names it at start-up) → `.unused/` → b
   page up by id (`now()`) rather than holding on to the one it was drawn with.
 - **A dialog that writes into text being edited** passes `stay: true` to `askName`, which skips the usual
   redraw: a redraw would replace the text's element and the caret with it.
+
+## Internet's browser bar, pop-ups and downloads (3.3.1, decision 049)
+`60b-browser-bar.js` (page) and `watch.rs` (Rust). The page cannot read a tab; it hears about it.
+
+```mermaid
+sequenceDiagram
+  participant S as Site in a tab
+  participant R as watch.rs
+  participant P as Page (60b-browser-bar.js)
+  participant L as Library
+  P->>R: watch_go(label, address) / watch_step(back, forward, reload, stop)
+  R-->>P: watch-page {label, url, title?, loading?}
+  S->>R: a clicked link that asks for a new window (/open? signal, top page only)
+  R-->>P: watch-popup {link: true}
+  P->>P: a new open tab
+  S->>R: window.open, or a link in a frame (on_new_window)
+  R-->>S: refused; the page stays where it is
+  R-->>P: watch-popup {link: false}
+  alt the site may open pop-ups (settings.prefs.popupSites)
+    P->>P: a new tab, behind, at most one per 1.5 s
+  else
+    P->>P: "1 pop-up blocked" in the bar
+  end
+  S->>R: a file
+  alt PDF, EPUB or text
+    R->>L: library::import
+    R-->>P: reader-saved
+  else
+    R-->>P: watch-download (offer the person's own browser)
+  end
+```
+
+- **Frames never navigate to the signal host.** On Windows wry runs page scripts in every frame, and a frame's
+  navigation does not pass `on_navigation`. Until 3.3.0 a player in a frame sent itself to `helium-watch.invalid` as
+  soon as it was heard and showed "can't reach this page". A frame now posts its keys to the top page. A unit test
+  (`only_the_top_page_ever_navigates_to_signal`) holds this.
+- **Open tabs** (`tabUI.temps`) live in memory only; saved sites are in `settings.prefs.watch`.
+- On Linux all webviews of one profile share download events and the first one made (the keeper) is asked, so the
+  keeper has the same `download_rule` as the tabs.
+
+## Downloads (3.3.1)
+`28b-downloads.js` keeps one list (`settings.downloads`, the last 40) for the box, the rows in Library › Online and
+the browser bar. `online.rs download` tries links in turn: PMC's cloud copy (`pmc_versions` reads the listing), the
+result's own link, then the other free PDFs any source gave (`otherUrls`), at most six. Each has 15 minutes in all
+and 20 seconds to connect, answer, or send the next piece. The file is checked by its first bytes before it is kept.
+`download-progress` events carry `{id, got, total}`. Stop sets a flag the reading loop looks at.
+
+## Split view (3.3.1, decision 050)
+```mermaid
+flowchart LR
+  subgraph W[Main window: the host page]
+    D[(state: all data)]
+    T[timers, reminders, undo, file, assistants, music]
+    S[74-split.js]
+    subgraph F1[frame p1: index.html#pane=p1]
+      A[75-pane.js + one section]
+    end
+    subgraph F2[frame p2]
+      B[75-pane.js + one section]
+    end
+  end
+  A -- "saved(refs, place)" --> S
+  S -- "adopt(refs)" --> B
+  S --> D
+  D --> T
+  A -- "run(name): undo, search, widgets, alarms…" --> S
+  F1 -. Tauri bridge of the host .-> R[Rust]
+```
+
+- **A part is this same page in a same-origin frame.** `PANE` (00-core.js) is its id, or null. A part loads no data
+  file, writes none, and starts no timers: `wireWindow()` (90-clock-wiring.js) is what only the host does.
+- **Data is shared by reference** (`SPLIT_SHARED`). `save()` in a part hands its references to the host, which saves
+  and calls `adopt` in the others. A part redraws 160 ms later, or when typing, a dialog, a drag or a player is over.
+- **Lifetimes.** `splitStop` stops a part (editors, tabs, PDF, Tauri listeners through `calendarAPI.letGo`) before its
+  frame is removed. Objects a part made would keep its whole page in memory, so `splitReown` then copies the shared
+  data into the host's own objects.
+- **Web pages** are placed at the part's box plus the frame's offset (`heliumHost.offset`), and give way while the host
+  shows something or moves the parts. Open web tabs change hands with the page that shows them (`watchHandOver`).
+- **Private** covers the parts under the same veil, before it lifts.
+- The rules of layouts, dividers and edges are in `web/splits.js` (pure, tested).
+
+```mermaid
+stateDiagram-v2
+  [*] --> Whole
+  Whole --> Dragging: a section dragged 7 px
+  Dragging --> Whole: Escape, or dropped in the middle
+  Dragging --> Split: dropped at an edge or on a box
+  Whole --> Split: the split button, a saved layout, Ctrl + backslash
+  Split --> Split: resize, swap, change a section, another layout
+  Split --> Whole: a section pressed at the top, or one part left
+```
+
+## The Desktop's Dock and chosen icons (3.3.1)
+`44b-desk-dock.js`: `deskFace(it)` draws an icon (yours, then the program's, then a letter) for the Desktop, folders
+and the Dock. `dockGrow` keeps one animation frame at most and works from where the icons rest. Nothing runs when the
+Dock is off or motion is reduced.

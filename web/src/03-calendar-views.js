@@ -49,6 +49,7 @@
     $('#library-nav').hidden = m !== 'library';
     if (m !== 'library') libSel.clear();
     $('#side-boards').hidden = m !== 'boards';
+    if (m === 'split') return splitPaint(); // up to four sections side by side (74-split.js)
     if (m === 'boards') return renderBoards();
     if (m === 'library') { document.title = `${libUI.tab === 'life' ? 'Life Notes' : libUI.tab === 'cards' ? 'Flashcards' : libUI.tab === 'sheets' ? 'Sheets' : libUI.tab === 'code' ? 'Code' : libUI.tab === 'vault' ? 'Vault' : libUI.tab === 'online' ? 'Online library' : 'Library'} — Helium Workspace`; return renderLibrary(); }
     if (m === 'desktop') { document.title = 'Desktop — Helium Workspace'; return renderDesktop(); }

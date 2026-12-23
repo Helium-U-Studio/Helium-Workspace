@@ -396,7 +396,7 @@
   function labSchedule() {
     clearTimeout(labUI.tick); labUI.tick = 0;
     const now = Date.now();
-    for (const t of lab().timers) if (t.endsAt && !t.done && t.endsAt <= now) labRing(t, false);
+    if (!PANE) for (const t of lab().timers) if (t.endsAt && !t.done && t.endsAt <= now) labRing(t, false); // only the window rings
     const running = lab().timers.filter((t) => t.endsAt && !t.done);
     if (!running.length) return;
     const visible = state.mode === 'lab' && !document.hidden;
@@ -417,7 +417,7 @@
     save();
     const body = missed ? `It finished at ${new Date(t.doneAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, while Helium was closed.` : 'Your lab timer is done.';
     if (api) api.notify({ title: `${t.name} done`, body }).catch(() => {});
-    toast(`⏰ ${t.name} done`);
+    toast(`⏰ “${t.name}” done`);
     if (!missed) { sfx('win'); clearTimeout(labUI.ring); labUI.ring = setTimeout(() => { labUI.ring = 0; sfx('win'); }, 900); }
     if (!missed) { ambHold('lab', true); setTimeout(() => ambHold('lab', false), AMB_LAB_PAUSE_MS); }
     labRingCount++;
@@ -426,6 +426,7 @@
   let labRingCount = 0;
   // started with the app: timers that ended while it was closed are marked done
   function labTimersStart() {
+    if (PANE) return paneAsk('labTimersStart');
     for (const t of lab().timers) if (t.endsAt && t.endsAt <= Date.now() && !t.done) labRing(t, true);
     labSchedule();
   }

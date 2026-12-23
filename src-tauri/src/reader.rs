@@ -1,6 +1,7 @@
-//! "View in Library": web pages shown in the app's own reader window instead of the browser.
+//! The windows of your web apps (2.7), and what happens to a file downloaded in one or in a tab.
 //!
-//! One window, label "reader". It shows the real site, and every link followed inside it stays in
+//! Up to 3.3.0 "View in Library" also opened a window of this kind; it is a tab in Library ›
+//! Browser now (watch.rs). A web app has its own window, label `web-` and its id. It shows the real site, and every link followed inside it stays in
 //! it (pages that try to open a new window open in the reader instead). It is given no
 //! capabilities, so pages in it cannot call any of the app's commands. Only http and https pages
 //! load; downloads of PDF, EPUB and text files go into the Library, anything else into the
@@ -11,7 +12,6 @@ use serde_json::json;
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
-pub const LABEL: &str = "reader";
 const SIZE: (f64, f64) = (1100.0, 820.0);
 const LIBRARY_KINDS: [&str; 3] = ["pdf", "epub", "txt"];
 
@@ -34,22 +34,60 @@ pub fn allowed(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|h| !h.is_empty())
 }
 
+/// Whether a file of this name goes into the Library: PDF, EPUB or plain text.
+pub fn library_kind(name: &str) -> bool {
+    std::path::Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .is_some_and(|e| LIBRARY_KINDS.contains(&e.as_str()))
+}
+
+/// Where a download called `name` is written while it arrives: a folder of our own, with a name
+/// that holds nothing but letters, digits, spaces and `._-`.
+pub fn download_to(name: &str) -> Option<PathBuf> {
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || "._- ".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    // long names keep their end, which holds the kind
+    let skip = clean.chars().count().saturating_sub(120);
+    let clean: String = clean.chars().skip(skip).collect();
+    let dir = downloads_folder();
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join(clean.trim_start_matches('.')))
+}
+
+/// A download in a tab ended: kept in the Library, or said to have failed.
+pub fn download_done<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    data_dir: &std::path::Path,
+    path: Option<PathBuf>,
+    ok: bool,
+) {
+    match path {
+        Some(p) if ok => finish_download(app, data_dir, p),
+        _ => {
+            let _ = app.emit_to(
+                "main",
+                "reader-saved",
+                json!({ "error": "the download did not finish" }),
+            );
+        }
+    }
+}
+
 fn downloads_folder() -> PathBuf {
     std::env::temp_dir().join("HeliumReader")
 }
 
-/// Opens the reader at `url`, or moves the open reader there.
-pub fn open(
-    app: &AppHandle,
-    url: &str,
-    data_dir: PathBuf,
-    browser_args: &'static str,
-) -> Result<(), String> {
-    open_in(app, LABEL, "Helium Reader", url, data_dir, browser_args)
-}
-
 /// The label of a web app's window: `web-` and the app's id, which must be 1 to 24 lowercase
-/// letters and digits (the page makes them), so it can never name the main or reader window.
+/// letters and digits (the page makes them), so it can never name the main window.
 pub fn web_app_label(id: &str) -> Option<String> {
     let ok = !id.is_empty()
         && id.len() <= 24
@@ -137,21 +175,13 @@ fn open_in(
                     .and_then(|mut s| s.next_back().map(str::to_string))
                     .filter(|n| !n.is_empty())
                     .unwrap_or_else(|| "download".into());
-                let clean: String = name
-                    .chars()
-                    .map(|c| {
-                        if c.is_alphanumeric() || "._- ".contains(c) {
-                            c
-                        } else {
-                            '_'
-                        }
-                    })
-                    .take(120)
-                    .collect();
-                let dir = downloads_folder();
-                let _ = std::fs::create_dir_all(&dir);
-                *destination = dir.join(clean);
-                true
+                match download_to(&name) {
+                    Some(to) => {
+                        *destination = to;
+                        true
+                    }
+                    None => false,
+                }
             }
             tauri::webview::DownloadEvent::Finished { path, success, .. } => {
                 if let (true, Some(p)) = (success, path) {
@@ -219,7 +249,11 @@ fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
 }
 
 /// A finished download: papers and books into the Library, anything else into Downloads.
-fn finish_download(app: &AppHandle, data_dir: &std::path::Path, path: PathBuf) {
+fn finish_download<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    data_dir: &std::path::Path,
+    path: PathBuf,
+) {
     let ext = path
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
@@ -272,6 +306,26 @@ mod tests {
         }
         // even an id that spells a real window gets the web- prefix
         assert_eq!(web_app_label("main").as_deref(), Some("web-main"));
+    }
+
+    #[test]
+    fn a_download_is_written_in_our_folder_whatever_it_is_called() {
+        for bad in [
+            "../../x.pdf",
+            "..\\..\\x.pdf",
+            "/etc/x.pdf",
+            "a:b|c.pdf",
+            ".pdf",
+        ] {
+            let to = download_to(bad).expect("folder");
+            assert_eq!(to.parent(), Some(downloads_folder().as_path()), "{bad}");
+        }
+        let long = download_to(&format!("{}.pdf", "a".repeat(400))).expect("folder");
+        assert!(
+            library_kind(&long.to_string_lossy()),
+            "a long name keeps its kind"
+        );
+        assert!(library_kind("A.PDF") && !library_kind("a.pdf.exe") && !library_kind("pdf"));
     }
 
     #[test]

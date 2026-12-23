@@ -27,7 +27,7 @@
     const c = el('section', `hd-card hd-${id}`);
     c.dataset.card = id;
     const head = el('div', 'hd-head');
-    head.append(el('span', 'hd-ic', icon), el('h3', null, title));
+    head.append(APP_ICONS[id] ? appIcon(id, 'hd-ic') : el('span', 'hd-ic', icon), el('h3', null, title));
     if (open) {
       const b = el('button', 'btn ghost wg-mini hd-open', open[0]);
       b.onclick = open[1];
@@ -71,14 +71,14 @@
     app.append(el('span', null, '⌕'), el('span', null, 'Search everything in the app'), el('kbd', null, 'Ctrl K'));
     app.onclick = () => openPalette(true);
     const acts = el('div', 'hd-acts');
-    const act = (label, fn, tip) => { const b = el('button', 'hd-act', label); b.title = tip || label; b.onclick = fn; acts.append(b); };
-    act('+ Event', () => openEditor(null, { type: 'event' }), 'New event (N)');
-    act('+ Task', () => openEditor(null, { type: 'task' }), 'New task (K)');
-    act('+ Note', () => newNote(), 'New sticky note');
-    act('+ Document', () => { goLibrary('shelves'); newDocument(); }, 'New document in the Library');
-    act('Day agenda', () => agendaOpen(), 'Today on one full screen (G)');
-    act('Quick capture', () => openQuick(), 'Jot something down (Ctrl + Alt + H from anywhere)');
-    act('Widgets', () => openWidgets(), 'Widgets (W)');
+    const act = (label, fn, tip, icon) => { const b = el('button', 'hd-act'); b.type = 'button'; if (icon) b.append(appIcon(icon, 'hd-act-ic')); b.append(el('span', null, label)); b.title = tip || label; b.onclick = fn; acts.append(b); };
+    act('+ Event', () => openEditor(null, { type: 'event' }), 'New event (N)', 'calendar');
+    act('+ Task', () => openEditor(null, { type: 'task' }), 'New task (K)', 'tasks');
+    act('+ Note', () => newNote(), 'New sticky note', 'notes');
+    act('+ Document', () => { goLibrary('shelves'); newDocument(); }, 'New document in the Library', 'library');
+    act('Day agenda', () => agendaOpen(), 'Today on one full screen (G)', 'today');
+    act('Quick capture', () => openQuick(), 'Jot something down (Ctrl + Alt + H from anywhere)', 'life');
+    act('Widgets', () => openWidgets(), 'Widgets (W)', 'status');
     const custom = el('button', 'hd-act ghost', 'Customise');
     custom.id = 'hd-customise';
     custom.title = 'Cards, their order and size, card style, the clock and more';

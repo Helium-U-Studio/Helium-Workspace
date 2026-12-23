@@ -23,6 +23,11 @@ pub const STATIONS: &[(&str, &str, &str)] = &[
         "Lo-fi & rain",
         "The beats, with rain on the window",
     ),
+    (
+        "lofi-cafe",
+        "Jazz caf\u{e9} lo-fi",
+        "Walking bass, brushed drums, a quiet caf\u{e9} around you",
+    ),
     ("rain", "Rain on the window", "Drops tapping on the glass"),
     (
         "storm",
@@ -445,6 +450,9 @@ struct LofiCfg {
     snare: f32,
     snare_gain: f32,
     key_len: f32,
+    /// A small jazz trio: a bass note on every beat that walks to the next chord, a ride cymbal
+    /// and brushes instead of the hats, chords played off the beat.
+    jazz: bool,
 }
 
 const DAY: LofiCfg = LofiCfg {
@@ -471,6 +479,7 @@ const DAY: LofiCfg = LofiCfg {
     snare: 1700.0,
     snare_gain: 0.22,
     key_len: 7.5,
+    jazz: false,
 };
 
 const NIGHT: LofiCfg = LofiCfg {
@@ -497,6 +506,34 @@ const NIGHT: LofiCfg = LofiCfg {
     snare: 2600.0,
     snare_gain: 0.15,
     key_len: 8.0,
+    jazz: false,
+};
+
+const CAFE: LofiCfg = LofiCfg {
+    bpm: 86.0,
+    // Cm9 F13 Bbmaj9 Gm9 / Ebmaj9 D7b9 Cm9 F7sus
+    progs: [
+        [
+            (36.0, [51.0, 58.0, 62.0, 67.0]),
+            (41.0, [51.0, 57.0, 62.0, 67.0]),
+            (34.0, [50.0, 57.0, 60.0, 65.0]),
+            (43.0, [53.0, 58.0, 62.0, 69.0]),
+        ],
+        [
+            (39.0, [55.0, 58.0, 62.0, 65.0]),
+            (38.0, [54.0, 60.0, 63.0, 69.0]),
+            (36.0, [51.0, 58.0, 62.0, 67.0]),
+            (41.0, [51.0, 58.0, 60.0, 67.0]),
+        ],
+    ],
+    melody: [70.0, 72.0, 74.0, 77.0, 79.0, 82.0],
+    tone: 3600.0,
+    hats: 1.0,
+    swing: 0.34,
+    snare: 2400.0,
+    snare_gain: 0.1,
+    key_len: 2.6,
+    jazz: true,
 };
 
 struct Lofi {
@@ -603,8 +640,12 @@ impl Station {
         let mut rain = None;
         let mut tone_hz = 20000.0;
         let kind = match id {
-            "lofi" | "lofi-night" | "lofi-rain" => {
-                let cfg: &'static LofiCfg = if id == "lofi-night" { &NIGHT } else { &DAY };
+            "lofi" | "lofi-night" | "lofi-rain" | "lofi-cafe" => {
+                let cfg: &'static LofiCfg = match id {
+                    "lofi-night" => &NIGHT,
+                    "lofi-cafe" => &CAFE,
+                    _ => &DAY,
+                };
                 tone_hz = cfg.tone;
                 lofi = Some(Lofi {
                     cfg,
@@ -615,6 +656,17 @@ impl Station {
                 });
                 if id == "lofi-rain" {
                     rain = Some(Rain::new(sr, false, 0.75, 0.0, &mut rng));
+                }
+                if cfg.jazz {
+                    // the room: low voices nobody can make out, coming and going
+                    beds.push(
+                        Bed::new(Noise::Pink, 0.03, vec![Biquad::bandpass(sr, 420.0, 0.8)])
+                            .swell(Lfo::new(sr, 0.11, 0.0), 0.014),
+                    );
+                    beds.push(
+                        Bed::new(Noise::Pink, 0.012, vec![Biquad::bandpass(sr, 1100.0, 1.2)])
+                            .swell(Lfo::new(sr, 0.37, 2.1), 0.009),
+                    );
                 }
                 Kind::Lofi
             }
@@ -688,6 +740,7 @@ impl Station {
                 "lofi" => 1.6,
                 "lofi-night" => 1.8,
                 "lofi-rain" => 1.3,
+                "lofi-cafe" => 1.7,
                 "rain" => 1.5,
                 "storm" => 0.9,
                 "forest" => 1.6,
@@ -807,6 +860,19 @@ impl Station {
         let mut melody_note = None;
         let r = &mut self.rng;
         let (r1, r2, r3, r4, r5) = (r.f(), r.f(), r.f(), r.f(), r.f());
+        if cfg.jazz {
+            let next_root = cfg.progs[((b + 1) / 4) % 2][(b + 1) % 4].0;
+            return self.trio_step(
+                cfg,
+                s,
+                st,
+                eighth,
+                root,
+                next_root,
+                &chord,
+                [r1, r2, r3, r4],
+            );
+        }
         if s.is_multiple_of(2) && r4 < 0.2 {
             let Some(lf) = self.lofi.as_mut() else { return };
             lf.note = (lf.note + (self.rng.range(-2.0, 2.0)).round() as i32)
@@ -874,6 +940,98 @@ impl Station {
             );
             let pan = self.rng.range(-0.6, 0.6);
             self.burst(Bus::Dry, d, dur, g, Biquad::bandpass(sr, f, 0.7), pan);
+        }
+    }
+
+    /// One eighth note of the jazz trio (`LofiCfg::jazz`). `s` is its place in the bar, `st` how
+    /// late the swing makes it, `r` four random numbers for this step.
+    #[allow(clippy::too_many_arguments)]
+    fn trio_step(
+        &mut self,
+        cfg: &'static LofiCfg,
+        s: u32,
+        st: f32,
+        eighth: f32,
+        root: f32,
+        next_root: f32,
+        chord: &[f32; 4],
+        r: [f32; 4],
+    ) {
+        let sr = self.sr;
+        // bass: root, a chord note, the fifth, then a half step from where it is going
+        if s.is_multiple_of(2) {
+            let third = chord[0] - 12.0 * ((chord[0] - root) / 12.0).floor();
+            let note = match s {
+                0 => root,
+                2 => third,
+                4 => root + 7.0,
+                _ => next_root + if r[0] < 0.5 { 1.0 } else { -1.0 },
+            };
+            self.bass(0.0, note, eighth * 1.9);
+        }
+        // piano: short chords, on the beat in one bar out of three, pushed off it in the others
+        let stab = match s {
+            0 => r[1] < 0.35,
+            1 => r[1] < 0.5,
+            3 | 5 => r[1] < 0.3,
+            6 => r[1] < 0.18,
+            _ => false,
+        };
+        if stab {
+            for (k, m) in chord.iter().enumerate() {
+                self.key(st + k as f32 * 0.008, *m, eighth * cfg.key_len, 0.055);
+            }
+        }
+        // ride cymbal: one, two-and, three, four-and
+        if matches!(s, 0 | 2 | 3 | 4 | 6 | 7) {
+            let loud = if s.is_multiple_of(4) { 0.022 } else { 0.03 };
+            self.burst(
+                Bus::Music,
+                st,
+                0.16,
+                loud * cfg.hats,
+                Biquad::bandpass(sr, 7200.0, 0.9),
+                0.3,
+            );
+        }
+        // brushes: a soft sweep across the bar, and a tap on two and four
+        if s.is_multiple_of(4) {
+            self.burst(
+                Bus::Music,
+                0.0,
+                eighth * 2.6,
+                0.02,
+                Biquad::bandpass(sr, 3200.0, 0.5),
+                -0.2,
+            );
+        }
+        if s == 2 || s == 6 {
+            self.burst(
+                Bus::Music,
+                0.0,
+                0.12,
+                cfg.snare_gain * 0.7,
+                Biquad::bandpass(sr, cfg.snare, 0.7),
+                -0.1,
+            );
+        }
+        if s == 0 || (s == 5 && r[2] < 0.25) {
+            self.kick(st);
+        }
+        // the piano's right hand
+        if r[3] < 0.22 {
+            let Some(lf) = self.lofi.as_mut() else { return };
+            lf.note = (lf.note + self.rng.range(-2.4, 2.4).round() as i32)
+                .clamp(0, cfg.melody.len() as i32 - 1);
+            let m = cfg.melody[lf.note as usize];
+            self.key(st, m, eighth * 2.2, 0.045);
+        }
+        // now and then, a cup on its saucer
+        if r[2] > 0.985 {
+            let (f, pan) = (self.rng.range(4200.0, 6400.0), self.rng.range(-0.8, 0.8));
+            for (at, g) in [(0.0, 0.05), (0.07, 0.03)] {
+                self.burst(Bus::Dry, at, 0.05, g, Biquad::bandpass(sr, f, 30.0), pan);
+            }
         }
     }
 
@@ -1238,7 +1396,7 @@ mod tests {
 
     #[test]
     fn voices_do_not_pile_up() {
-        for id in ["lofi-rain", "storm", "fire", "forest"] {
+        for id in ["lofi-rain", "lofi-cafe", "storm", "fire", "forest"] {
             let mut st = Station::new(id, 48000, 7).unwrap();
             let mut most = 0;
             for _ in 0..(48000 * 40) {

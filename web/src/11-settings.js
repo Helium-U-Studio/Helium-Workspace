@@ -16,6 +16,8 @@
     if (bg) root.setProperty('--notes-bg', bg); else root.removeProperty('--notes-bg');
     document.body.classList.toggle('notes-bg', !!bg);
     document.body.classList.toggle('notes-bg-light', !!bg && inkFor(bg) !== '#fff' && inkFor(bg) !== '#ffffff');
+    if (PANE) return; // the window, the sound and the clock are the host's
+    splitTellParts('settings');
     if (api) api.applySettings({ theme: s.theme, zoom: s.zoom, closeToTray: s.closeToTray, spellcheck: s.spellcheck });
     if (api && api.musicOutput) api.musicOutput(typeof s.soundOut === 'string' ? s.soundOut : '').catch(() => {});
     tickClock();
@@ -30,6 +32,7 @@
     if (key === 'quickCapture') return applyQuickHotkey().then(render);
     if (key === 'ytReroute') return applyReroute().then(render);
     applySettings();
+    if (PANE) paneAsk('applySettings');
     render();
   }
 

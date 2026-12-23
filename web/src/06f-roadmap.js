@@ -77,7 +77,7 @@
       reach.checked = m.done;
       reach.title = 'Reached';
       reach.setAttribute('aria-label', `${m.title.includes(PV_BAR) ? PV_SPOKEN : m.title}: reached`);
-      reach.onchange = () => { const before = snapshot(); state.events = state.events.map((x) => { if (x.id !== m.id) return x; const n = { ...x, updated: new Date().toISOString() }; if (reach.checked) n.reached = true; else delete n.reached; return n; }); save(); render(); undoable(reach.checked ? `Reached ${m.title}` : `${m.title} is open again`, before); };
+      reach.onchange = () => { const before = snapshot(); state.events = state.events.map((x) => { if (x.id !== m.id) return x; const n = { ...x, updated: new Date().toISOString() }; if (reach.checked) n.reached = true; else delete n.reached; return n; }); save(); render(); undoable(reach.checked ? `Reached “${m.title}”` : `“${m.title}” is open again`, before); };
       label.append(reach, t, el('span', m.end < today && !m.done ? 'over' : 'set-hint', prDay(m.end)), prMeter(p.done, p.total), el('span', 'set-hint', p.total ? `${p.done}/${p.total}` : ''));
       if (m.start >= sp.from && m.end <= sp.to) {
         const long = m.start !== m.end;

@@ -8,7 +8,7 @@
 - **Desktop** (the main page, opens first): your dashboard. A big clock and greeting, your note to self, web and app search, quick buttons (+ Event, + Task, + Note, + Document, Quick capture), and cards for Today, Tasks (tick them off right there), Focus, Boards, Continue reading, Flashcards, Notes, Life Notes and At a glance (music, vault, weather, Sequence ID, speech to text). Below them, your programs as icons in folders you make. **Customise** chooses which cards show.
 - **Clock** (click the time): alarms, reminders, focus timer, stopwatch, world clock.
 - **Widgets** (button right of the clock): weather, reminders, alarms, world clock, today, music, note to self.
-- **Search** (Ctrl+K, or `/`; a magnifier button also shows in the title bar when the window is wider than 1400 px): finds anything, and runs actions.
+- **Search** (Ctrl+K, or `/`; a magnifier button also shows in the top bar when there is room): finds anything, and runs actions.
 
 ## Shortcuts
 | Keys | Does |
@@ -34,9 +34,24 @@
 | Space+drag, middle-drag, wheel (Notes) | move around; Ctrl+wheel zooms |
 | Wheel over the top bar, or over a project's sections | the next or previous section |
 | Right-click | menu for whatever is under the pointer |
+| Ctrl + \ | split view: open the layouts, or go back to the last split |
 | Ctrl+, | settings |
 
 On macOS use Cmd in place of Ctrl.
+
+## Split view: sections side by side (3.3.1)
+- **Drag a section** (Desktop, Calendar, Projects, Notes, Library, Lab, Internet, Settings) from the bar at the top. Drop it at a side for half the window, in a corner for a quarter, at the bottom for the lower half, or on one of the little boxes that appear for another layout. A coloured area shows where it will go. Escape cancels.
+- **Or press the split button** at the top right and pick a layout. An empty part asks what goes in it. The same section can be in two parts (a PDF and a Life Note, say); Internet can be in one.
+- **Up to four parts.** Drag the line between them to resize, or focus it and use the arrow keys; double-click evens them out.
+- **Each part's bar:** press its name to change the section or swap parts, or drag it onto another part to swap. ☰ shows or hides its side panel, ⤢ gives it the whole window, ✕ closes it.
+- Everything is the same data: add an event in one part and it shows in the others. You can drag a card from Projects onto a day in the Calendar.
+- **Leaving:** press any section at the top and it takes the whole window. The split button › **Back to the last split** (or Ctrl + \) brings the parts back.
+- **Saved layouts:** split button › **Save this layout…**, give it a name, and open it again from the same place. Up to 12.
+
+## Notes beside a PDF (3.3.1)
+- Open a PDF in the Library and press **Notes beside**. Pick a Life Note or press **Start a note for this PDF**. The PDF remembers its note.
+- Select text and press **To notes**: it goes to the end of the note with its page number. Press the page number to go back there. A highlight's menu has **Add to the note beside**.
+- A PDF in the Vault has no notes beside it, because a note would be outside the Vault. Locked notes open in Life Notes.
 
 ## Search (Ctrl+K)
 - Type two or more letters. Results are grouped: events, tasks, board cards, reminders, sticky notes, Life Notes, Library.
@@ -201,7 +216,8 @@ Tick Rain, Wind, Waves, Fire crackle, or a noise, set each one's volume, and pre
 | Listing only | a record with no full text to point to | **Save citation** |
 
 - **Save citation** (on any result) keeps the title, authors, journal, DOI, link and summary in your Library as a document with a "My notes" section. For a paper you buy or get from your university, attach the PDF yourself with + Add files.
-- **View in Library** shows the page in the app's own reader window instead of your browser. Links you follow stay in the reader, and pages that would open a new window open there too. Back and Forward: Alt + Left / Right (Cmd + [ / ] on a Mac) or the window's menu, which also has **Open in browser**. A PDF, EPUB or text file you open from the reader goes straight into your Library; other downloads go to your Downloads folder. **Read online** still opens your browser.
+- **View in Library** shows the page in **Library › Browser**, inside Helium (a separate window until 3.3). A PDF you save there goes into your Library.
+- **If a download fails**, the row says why, with **Try again** and **Open its page**. Papers in PubMed Central come from its own copy first, then from the other free copies. The arrow beside Search opens **Downloads**: what is running, done and failed.
 - Click a title to show its summary. Downloaded items show **Open** instead of Download; it shows the paper in the Library.
 - The same paper found by several sources is shown once ("found in PubMed & PubMed Central, Preprints"). The line above the results counts what each source sent and names any that failed.
 - **Years** (on the left): show only results from a range of years.
@@ -245,7 +261,7 @@ Tick Rain, Wind, Waves, Fire crackle, or a noise, set each one's volume, and pre
 - **Snip the screen** and **Record the screen** open the Windows Snipping Tool instead (on a Mac, one button opens the Screenshot tool).
 
 ## Character, games and Updates
-- **Character** (Widgets → Character): switch it on and a bear appears at the bottom of the window. Click it (or press Enter on it) to pet it. Drag it to carry it; let go to drop it, or let go while moving to throw it. It bounces, squashes and settles. The characters are **Mika** and **Rin** (hair and coat swing as they move; their faces change when they are carried, pleased, startled or cross), **Bear** and **Panda**; move the pointer over one and it notices. Pick one of them or **My own picture** (a PNG, JPEG, GIF or WebP; the eyes and expressions only exist on the built-in two). **Size** makes the whole character bigger or smaller (60% to 300%; it never grows past most of the window). **Call it over** brings it to the middle. It naps after a minute and a half alone (sooner late at night) and wakes when touched. With "reduce motion" on in your system it does not wander, bounce or jiggle.
+- **Character** (Widgets → Character): pick one, or switch it on, and a bear appears at the bottom of the window. Click it (or press Enter on it) to pet it. Drag it to carry it; let go to drop it, or let go while moving to throw it. It bounces, squashes and settles. The characters are **Mika** and **Rin** (hair and coat swing as they move; their faces change when they are carried, pleased, startled or cross), **Bear** and **Panda**; move the pointer over one and it notices. Pick one of them or **My own picture** (a PNG, JPEG, GIF or WebP; the eyes and expressions only exist on the built-in two). **Size** makes the whole character bigger or smaller (60% to 300%; it never grows past most of the window). **Call it over** brings it to the middle. It naps after a minute and a half alone (sooner late at night) and wakes when touched. With "reduce motion" on in your system it does not wander, bounce or jiggle.
 - **Games** (Widgets → Games), nine tabs. **2048**: click the board, then arrow keys, W A S D, or swipe; **Undo** (or Z) takes back one move. **Mines**: click to open, right-click or F to flag; the first click is always safe. **Snake**: click the board, arrow keys or W A S D; Space pauses; it pauses by itself when you close the panel. **Pairs**: find the 8 pairs in as few moves as you can. **Sudoku**: Easy, Medium or Hard; click a cell (or use the arrow keys) and type 1–9, Backspace clears; clashes show in red; every puzzle has exactly one solution. **Blocks**: click the board; Left and Right move, Up turns, Down drops one row, Space drops all the way, P pauses (it also pauses when you close the panel or change tab). **Four in a row**: you are yellow; click a column or press 1–7; the computer answers; who starts takes turns. **Words**: guess the five-letter word in six tries: green is the right letter in the right place, gold is in the word elsewhere; type on your keyboard or click the letters. **Spot it**: click the tile that is a little lighter or darker; each level has more tiles and a smaller difference; three misses end the game. Each game keeps its best.
 - **News** (Widgets → News, needs internet): switch it on to see headlines from your feeds in one list, newest first, each with its source, how old it is and a line of summary. The chips under the buttons pick a single source (**All** goes back to everything) and × on a chip removes that feed, with Undo. **+ Feed** adds the https address of any RSS or Atom feed (up to 12). **more** shows ten more. Headlines refresh when you open the panel after 30 minutes, or with **Refresh**. Clicking one opens your browser. Only the feed addresses are contacted. The **Desktop** has a News card with the five latest headlines; **Customise** can hide it.
 - **Updates** (Settings → Updates → Open, or Ctrl+K): what changed in each version, and what is planned.
@@ -308,7 +324,7 @@ The vault keeps files encrypted on this computer. Without the password nobody ca
 ## Dropping files anywhere (3.0.1 test 4)
 - Drop any file, of any type and size, anywhere in Helium: it is kept in the Library. In the Library it goes on the shelf shown; elsewhere e-books go on **Books** and everything else on **Documents**. A note says where, with **Show**.
 - On the **Desktop** it also gets an icon, in the folder shown, or in a folder you drop it on. Double-click opens it; right-click has **Show in the Library** and **Show in folder**. Removing the icon keeps the Library file.
-- On a site page (**Watch**, **Lab › Online**, **Library › Browser**) the file goes to the Library too, not to the site. To upload to a site, use the site's own upload button.
+- On a site page (**Internet**, **Lab › Online**, **Library › Browser**) the file goes to the Library too, not to the site. To upload to a site, use the site's own upload button.
 - Places that use a file themselves still do: pictures on the notes space and on cards, Sequence ID's Sequence section and the Lab's sequence box (which also keep a Library copy).
 - Big files are saved in parts, so the app stays responsive. Folders cannot be dropped: drop the files inside, or use Library › + Add files.
 - Every Library file has **Show in folder** (beside **Open in its usual program**), which shows Helium's own copy in Explorer or Finder.
@@ -336,11 +352,11 @@ The vault keeps files encrypted on this computer. Without the password nobody ca
 
 ## Full screen and Stage (3.0.1 test 5)
 - **F11** puts Helium full screen (on a Mac, Cmd + Ctrl + F). Helium draws its own title bar, so full screen hides that too — and because the title bar holds the close and minimise buttons, a **Leave full screen (F11)** button appears in the top-right corner. It fades until you point at it. The side bar stays, so you can still move around.
-- **Stage** is the cinema view for one thing: a website in Watch, Lab › Online or Library › Browser, one of your own videos, or the YouTube player. The whole of Helium gets out of the way and the window goes full screen, so there is no border at all.
+- **Stage** is the cinema view for one thing: a website in Internet, Lab › Online or Library › Browser, one of your own videos, or the YouTube player. The whole of Helium gets out of the way and the window goes full screen, so there is no border at all.
   - **Turn it on**: the **Stage (T)** button under the site, the **T** key, right-click a tab → Stage, or double-click your own video.
   - **Turn it off**: **Esc**, **T** again, or the **Leave Stage (Esc)** button.
   - If you were already in full screen (F11) before Stage, leaving Stage keeps you there. If you were not, it puts the window back.
-  - Whether the site's own video fills the screen is up to the site: Helium cannot restyle someone else's player. Most have their own full-screen button, and in Watch that button puts Stage on too.
+  - Whether the site's own video fills the screen is up to the site: Helium cannot restyle someone else's player. Most have their own full-screen button, and in Internet that button puts Stage on too.
 - Alarms and reminders still appear in Stage and in full screen, as their usual small cards in the corner.
 
 ## Trait table (Lab → Forensic Microbiology → Trait table)
@@ -468,7 +484,7 @@ page, so Helium stays responsive while it does; Hard thinks for up to about 1.5 
 - The side panel: go to a section, open a folder (drop an icon on it to move it there), your web apps, and Desktop actions.
 - **Background…** (or Background on the hero): six gradients, your own two colours and angle, or a picture; **Soften** keeps text readable.
 - **+ Web app**: a site you use (a university portal, say). It opens in its own Helium window, needs internet, and remembers your sign-in on this computer. Right-click for Open in my browser and Edit.
-- **Show results here** under the search bar opens results in Helium's reader window.
+- **Show results here** under the search bar opens results in a tab in Internet, inside Helium.
 
 ## Habits, agenda, accessibility (2.7)
 - **Habits**: Desktop card and Widgets card. + Habit, choose weekdays (none = every day), tap the dots for the last seven days. 🔥 is the current streak; hover for best and the last 30 days.
@@ -496,6 +512,12 @@ Widgets › Character › **My Live2D character (2D)**. The first time, Helium a
 
 ## Templates (2.7 test 2)
 In the event, task or card editor, **Templates** fills the item in from a template (Lab session, Study block, Assignment, Bug to fix, Feature, or one of yours, marked ★), or saves what you have filled in as a template. In Life Notes, **From a template** (beside + New note) starts a note from one, and **Templates** in a note saves it as one. Remove your own from the same menus.
+
+## The Dock, and icons of your own (3.3.1)
+- **The Dock** at the bottom of the Desktop has the sections, then your things. It starts with your first few programs. Right-click any icon on the Desktop › **Keep in the Dock** or **Take off the Dock**, or drag it in. Up to 14 of your own.
+- **Customise** › Dock: hide it, leave out the sections, or stop the icons growing.
+- **Change icon…** (right-click a program, web app, file or folder): your own picture, a colour, or up to three letters or an emoji. **Its own icon** goes back.
+- **Card style** in Customise: Frosted (new), Solid, Glass or Outline.
 
 ## Desktop customisation (2.7 test 2)
 **Customise** on the Desktop: which cards show, their order (↑ ↓) and size (Automatic to Full width), the card style (Glass suits a background picture), spacing, the clock (big, small or hidden), a greeting with your name, the quick actions and the web search box. **Start from** gives Everything, Focused, Study and Minimal; **Surprise me** picks a look and a gradient. The side panel's **Pinned** holds boards, decks, Life Notes and Library items you pin; **Coming up** shows the next events.
@@ -533,7 +555,7 @@ Every download is checked: one that was not made by Helium U Studios, or was cha
 |---|---|
 | Weather | only after you turn it on; asks open-meteo.com |
 | Online library | only after you turn it on; asks ebi.ac.uk (Europe PMC), export.arxiv.org, gutendex.com, eutils.ncbi.nlm.nih.gov, api.crossref.org, doaj.org, openlibrary.org, and, if ticked, inspirehep.net, api.stackexchange.com and devforum.roblox.com; the site holding a file you download, and api.unpaywall.org when you press Find a free copy |
-| Web searches (Ctrl+K, Widgets, the Desktop) | only when you pick one; opens your browser, or the reader window with Show results here |
+| Web searches (Ctrl+K, Widgets, the Desktop) | only when you pick one; opens your browser, or a tab in Internet with Show results here |
 | Web apps (Desktop) | only when you open one; the site you added |
 | NASA ADS, MDN Web Docs (Online library) | only if ticked; api.adsabs.harvard.edu with your token, developer.mozilla.org |
 | Lab › Sequence ID | only when you press Search; NCBI BLAST |
@@ -617,11 +639,11 @@ are listed down the side panel, one under another, so a long name is never cut o
 Helium remembers the tool you last used in each section.
 
 ## Lab sites and Library › Browser (3.0.1, needs internet)
-The browser that Watch uses also sits in **Lab › Online › Lab sites** and in **Library › Browser**.
+The browser that Internet uses also sits in **Lab › Online › Lab sites** and in **Library › Browser**.
 Each of the three keeps **its own collections and its own sites**, so the Lab's sites do not clutter
-Watch. Sign-ins are shared: sign in to a site in the Lab and you are signed in to it in Watch too.
+Internet. Sign-ins are shared: sign in to a site in the Lab and you are signed in to it in Internet too.
 
-Each has **the same side panel as Watch** (3.0.1 test 3): its collections, each site with its state
+Each has **the same side panel as Internet** (3.0.1 test 3): its collections, each site with its state
 (Not opened, Active, Hidden, Sleeping), + Site and + Collection, and the Tabs tools (Unload hidden
 tabs, Stage, how soon hidden tabs sleep). Arrow keys move along the panel; right-click a site or a
 collection for its menu; drag sites between collections.
@@ -634,22 +656,24 @@ and **nothing is contacted until you open it**. You can add any other site with 
 Each of the three has room for 48 sites in 12 collections of its own, and the same address can be
 in more than one of them.
 
-Leaving the tool hides the site and keeps it loaded, exactly as Watch does, so coming back is instant.
+Leaving the tool hides the site and keeps it loaded, exactly as Internet does, so coming back is instant.
 Helium does not read these sites; it shows them.
 
-## Watch (2.8, collections and sleep in 2.9, needs internet)
+## Internet (called Watch until 3.3, needs internet)
 
-- Press **Watch** in the left bar, then **+ Site**, and type an address that starts with `https://` (YouTube, Twitch, a lecture player, anything). Nothing is preset. Each site gets a tab; it opens inside Helium's window, with its own sign-ins.
-- **Collections (2.9):** the top bar shows your collections (Movies, Music, Study…) and **+ Collection**; under it are the sites of the collection you picked, and **+ Site**. Watch opens on the collection and site you used last. Drag a site onto a collection to move it, or along the row to reorder; right-click for Move to, Rename and Remove. Your sites from 2.8 are in a collection called "Sites".
+- Press **Internet** in the left bar, then **+ Site**, and type an address that starts with `https://` (YouTube, Twitch, a lecture player, anything). Nothing is preset. Each site gets a tab; it opens inside Helium's window, with its own sign-ins.
+- **Collections (2.9):** the top bar shows your collections (Movies, Music, Study…) and **+ Collection**; under it are the sites of the collection you picked, and **+ Site**. Internet opens on the collection and site you used last. Drag a site onto a collection to move it, or along the row to reorder; right-click for Move to, Rename and Remove. Your sites from 2.8 are in a collection called "Sites".
 - **Hide while streaming (3.0):** right-click a site or collection › Hide while streaming: it is not listed at all while Private is on, and its page is hidden and muted.
-- **The side panel (2.9):** the left bar lists every collection with its sites under it, each with its state (a dot and a word) and a ♪ while it plays sound. Click a site to open it (in any collection), click a collection to show it, press its ▾ to fold it (remembered). Right-click for the same menus as the tabs; drag a site onto another collection or another site; × unloads a loaded site. ↑ ↓ move along the panel, → ← unfold and fold. Below: + Site and + Collection, **Unload hidden tabs**, **Stage (T)**, when hidden tabs go to sleep, and Clear Watch browsing data. With nine sites or more a **Filter sites** box appears.
+- **The side panel (2.9):** the left bar lists every collection with its sites under it, each with its state (a dot and a word) and a ♪ while it plays sound. Click a site to open it (in any collection), click a collection to show it, press its ▾ to fold it (remembered). Right-click for the same menus as the tabs; drag a site onto another collection or another site; × unloads a loaded site. ↑ ↓ move along the panel, → ← unfold and fold. Below: + Site and + Collection, **Unload hidden tabs**, **Stage (T)**, when hidden tabs go to sleep, and Clear browsing data. With nine sites or more a **Filter sites** box appears.
 - **Keys:** ← → and Home/End move along a row, ↓ ↑ between the two rows, Enter picks. **Ctrl+Tab** / **Ctrl+Shift+Tab** go to the next or previous site, even while you are typing or clicking inside a site.
 - **Each tab says what it is doing:** Not opened, Active, Hidden (loaded), Hidden (paused, Windows) or Sleeping (unloaded).
-- **Unload** (the × on a tab, the Unload button, or right-click › Unload, Unload all except this, Unload collection) stops a tab's page and sound and frees its memory, but keeps the tab: pick it again and it wakes on the page it was on, still signed in. Helium keeps at most 6 tabs loaded and puts the one you used longest ago to sleep, saying so. Hidden tabs also go to sleep after 10 minutes (Settings › Privacy › Watch: put hidden tabs to sleep: never, 5, 10 or 30 minutes), but never the one showing, never in Stage mode and never one playing sound.
-- Links that would open a new window open in the same tab. Watch does not download files: it says so and offers to open the link in your own browser.
+- **Unload** (the × on a tab, the Unload button, or right-click › Unload, Unload all except this, Unload collection) stops a tab's page and sound and frees its memory, but keeps the tab: pick it again and it wakes on the page it was on, still signed in. Helium keeps at most 6 tabs loaded and puts the one you used longest ago to sleep, saying so. Hidden tabs also go to sleep after 10 minutes (Settings › Privacy › Internet: put hidden tabs to sleep: never, 5, 10 or 30 minutes), but never the one showing, never in Stage mode and never one playing sound.
+- **The browser bar (3.3.1)**, also in Lab › Online and Library › Browser: type an address, or words to search for (with the first site of your web searches). ‹ › ⟳ go back, forward and reload. **+ New tab** opens a tab that is not kept when Helium closes; the star keeps its page as one of your sites.
+- **Links and pop-ups (3.3.1):** a link you click that asks for a new window opens in a new tab. Anything else that tries is a pop-up: it is blocked, the page you are on stays, and the bar says “1 pop-up blocked”. Press that to open it, or to let this site open pop-ups in new tabs from now on.
+- **Files (3.3.1):** PDF, EPUB and plain text files go into your Library. When a tab shows a PDF, the page-with-an-arrow button saves it there. Other kinds are not saved: Helium offers to open the link in your own browser.
 - **Open in Opera GX** opens the page the tab is on in Opera GX (it needs Opera GX on your Desktop, which happens by itself when it is installed). Opera GX itself cannot be put inside Helium: no program can host another browser.
 - Sites that use DRM (Netflix, Disney+, Prime Video and similar) may refuse to play inside Helium. That is their choice; Helium does not work around it.
-- Right-click a tab, or select it and press Delete, to remove it (Undo is offered). **Settings › Privacy › Clear Watch browsing data** signs you out of every Watch site and deletes what they stored. That data is not encrypted by the workspace lock.
+- Right-click a tab, or select it and press Delete, to remove it (Undo is offered). **Settings › Privacy › Clear browsing data** signs you out of every site and deletes what they stored. That data is not encrypted by the workspace lock.
 
 ## Assistants: connecting Claude (3.0, editing since 3.3)
 The quickest way in is the **MCP** button at the bottom left of the side bar. Its dot shows the state (grey Off, amber On, green Connected, pulsing amber when Claude is waiting for your Allow). Press it for the switch, the set-up steps with Copy buttons (Connect), the areas (Permissions) and what Claude asked for (Activity). The same controls are in Settings › Assistants.
@@ -667,7 +691,7 @@ If you used this before 3.3, your areas stay as they were (titles and dates only
 - **You see each change first.** Helium lists what would change, old value to new value. **Deny** is already chosen, so a key pressed by accident changes nothing. **Allow** keeps all of it. If you do not answer in about two minutes it closes and nothing is changed. If you have a window open, the question waits until you close it.
 - **Allow for 30 minutes** lets Claude add and change without asking. Deleting always asks. The MCP button then says **No asking**; stop it under Permissions › **Ask me each time again**. Something Claude reads could contain text meant to mislead it, so use this when you are watching.
 - **Undo:** Ctrl+Z takes back everything one question covered, except settings and music links.
-- **Never shared or changed:** Watch; the Vault, the lock, passwords, tokens and Gmail; anything Sensitive, locked, or on the streaming hide-list; what Claude itself is allowed to do; programs' paths, files and code; any setting that goes online.
+- **Never shared or changed:** Internet; the Vault, the lock, passwords, tokens and Gmail; anything Sensitive, locked, or on the streaming hide-list; what Claude itself is allowed to do; programs' paths, files and code; any setting that goes online.
 - Claude cannot add pictures or files.
 - Things to ask: “Make a project for my new game with a board, milestones and a design page”, “Move every High priority card that is overdue to In Progress”, “Tidy the Combat page and add a table of parry timings”.
 - What Claude reads becomes part of your chat with Claude (it goes to Anthropic). Helium itself sends nothing anywhere.
@@ -677,11 +701,11 @@ If you used this before 3.3, your areas stay as they were (titles and dates only
 ## The streaming hide-list (3.0)
 Stream privacy covers Sensitive things with a bar. The hide-list goes further: what is on it is **not drawn at all** while Private is on, as if it did not exist, and comes back when Private goes off.
 
-- **Put something on it:** right-click › **Hide while streaming**. Works on whole containers (a Life Notes topic, a workspace, a board, a calendar category in the Categories tab, a Library shelf or bookcase, a Watch collection, a Desktop folder, a flashcard deck, a project) and on single things (an event, task or card: also a box in the editor; a sticky note, a Life Note, a Library item, a Watch site, a Desktop icon, a sheet, a Lab notebook entry).
+- **Put something on it:** right-click › **Hide while streaming**. Works on whole containers (a Life Notes topic, a workspace, a board, a calendar category in the Categories tab, a Library shelf or bookcase, a Internet collection, a Desktop folder, a flashcard deck, a project) and on single things (an event, task or card: also a box in the editor; a sticky note, a Life Note, a Library item, a Internet site, a Desktop icon, a sheet, a Lab notebook entry).
 - **Word rules:** Settings › Stream privacy › **Words that hide things**, separated by commas (password, bank, address). Anything whose title, name, tag or note text has one of them at the start of a word is hidden.
 - Hidden things are left out of counts, Ctrl+K, the Desktop cards, the graph and the year review. Their reminders still fire, as “Notification” or held.
 - **Take something off:** right-click › Show while streaming (while Private is on it asks first), or Settings › Stream privacy › Show everything again.
-- Not checked for words: the insides of PDFs and other files, code files, and web pages in Watch.
+- Not checked for words: the insides of PDFs and other files, code files, and web pages in Internet.
 
 ## Windows Hello and encrypted files (2.9)
 
@@ -692,16 +716,16 @@ Stream privacy covers Sensitive things with a bar. The hide-list goes further: w
 ## Stream privacy (2.9)
 
 - Press **Private** in the top bar (the crossed-out eye, between search and music), or **Ctrl+Shift+H** from any program, before you stream or share a window. It turns on at once and the button turns red. Pressing it again asks “Show private content now?”: choose **Stay private** if you are still live.
-- While it is on, Helium hides, with solid bars (not blur, which can be undone): notifications (they say only “Notification”, or wait until you turn Private off: Settings › Stream privacy), passwords and recovery keys, anything you marked **Sensitive**, locked notes, your name on the Desktop, email addresses, file paths, the weather place, the Gmail card, Watch sites that are not marked safe, and Helium’s other windows. **Strict** hides every title of events, tasks, notes, cards and files too.
+- While it is on, Helium hides, with solid bars (not blur, which can be undone): notifications (they say only “Notification”, or wait until you turn Private off: Settings › Stream privacy; the short messages at the bottom still say what happened, with names, addresses and file names covered, and at Strict only “Notification”), passwords and recovery keys, anything you marked **Sensitive**, locked notes, your name on the Desktop, email addresses, file paths, the weather place, the Gmail card, Internet sites that are not marked safe, and Helium’s other windows. **Strict** hides every title of events, tasks, notes, cards and files too.
 - **Sensitive:** tick it in the event or task editor, or right-click a sticky note, Library item, Life Note or board › Mark Sensitive.
-- **Watch:** sites are covered while Private is on unless you right-click › Show while streaming, or mark the collection Safe to show.
+- **Internet:** sites are covered while Private is on unless you right-click › Show while streaming, or mark the collection Safe to show.
 - **What it cannot do:** Helium can only hide what Helium draws. If you share your whole screen, other programs’ notifications and windows still show. Share only the Helium window, or turn on Windows Focus Assist (Do not disturb). On Windows, Settings › Stream privacy › Hide Helium from screen shares makes Helium’s windows black in captures altogether.
 - Private stays on after a restart until you turn it off.
 
 ## Stage mode (2.8)
 
 - A cinema view: Helium's own bars and panels hide, the video fills the window and everything else goes dark. **T**, the **Stage** button or a double-click on the video goes in; **Esc** (or T again) comes out. It works with **F11** full screen, and either can be on without the other.
-- For a **Watch** tab, Stage gives the tab the whole window. How the site's own player then fills it is up to the site. If the site's own full-screen button is pressed, Stage follows it (Windows).
+- For a **Internet** tab, Stage gives the tab the whole window. How the site's own player then fills it is up to the site. If the site's own full-screen button is pressed, Stage follows it (Windows).
 - For your **own videos** in the Library (works offline): Space plays and pauses, ← and → jump 5 seconds, ↑ and ↓ change the volume. The volume you choose is kept for all your videos and sounds, and each video remembers where you stopped.
 - For the **YouTube player**: the ⛶ button on the player.
 - Reminders and alarms still show in Stage mode, as their usual small card in the corner.

@@ -160,7 +160,7 @@
     q('#music-pop .add-task').click();
     await wait(900);
     const tracks = [...document.querySelectorAll('.mp-track .mp-name')].map((n) => n.textContent);
-    await check('music: Rust lists the stations and a song added through Rust', st.length === 8 && tracks.includes('Song A'), `${st.length} stations, songs: ${tracks.join(', ')}`);
+    await check('music: Rust lists the stations and a song added through Rust', st.length === 9 && tracks.includes('Song A'), `${st.length} stations, songs: ${tracks.join(', ')}`);
   });
 
   await safe('music: playing works, or fails politely when there is no sound device', async () => {
@@ -1314,7 +1314,7 @@
       offCard && prefOff === false && suggested === 6 && topicRows.length === 6 && /Newest for “microbiology”/.test(topicHead) && cachedTopic === 6 && found.length === 6 && found[0] === 'Free download: Bacterial growth curves in mixed cultures',
       `off card ${offCard}; pref starts ${prefOff}; ${suggested} suggested topics; hot topic rows ${topicRows.length}; cached ${cachedTopic}; search found ${found.length}, first "${found[0]}"`);
     await check('online library: results, filter, download, refusal, citation, partial failure, source switch',
-      /3 free download · 1 free to read online · 1 publisher’s page · 1 listing only/.test(counts) && noScript && /Lag phase shortens/.test(summary) && onlyDownloads === 'Free download,Free download,Free download' && saved && /^Open\|/.test(nowOpen) && opens && /did not send the file itself/.test(refused) && notSaved && paidButtons === 'View in Library|Publisher’s page|Find a free copy|Save citation' && cited && /arXiv: arXiv answered with an error \(500\)/.test(note) && stillSome === 5 && withoutArxiv,
+      /3 free download · 1 free to read online · 1 publisher’s page · 1 listing only/.test(counts) && noScript && /Lag phase shortens/.test(summary) && onlyDownloads === 'Free download,Free download,Free download' && saved && /^Open\|/.test(nowOpen) && opens && /sent a web page instead of the file/.test(refused) && notSaved && paidButtons === 'View in Library|Publisher’s page|Find a free copy|Save citation' && cited && /arXiv: arXiv answered with an error \(500\)/.test(note) && stillSome === 5 && withoutArxiv,
       `off card ${offCard}; topics [${topicRows.join(', ')}] "${topicHead.slice(0, 60)}", cached ${cachedTopic}; found: ${found.join(' ; ')}; counts "${counts}"; shown as text ${noScript}; summary "${summary.slice(0, 40)}"; filter [${onlyDownloads}]; downloaded ${saved} -> buttons ${nowOpen}; fake file: "${refused.slice(0, 70)}", kept out ${notSaved}; paid buttons ${paidButtons}; citation ${cited}; failure note "${note}", others still ${stillSome}; arXiv off ${withoutArxiv}`);
   });
 
@@ -3020,38 +3020,310 @@
       `16S done ${ran}; block shown ${shown} [${genes}]; marker finished ${done}; "${result.slice(0, 120)}"; clash ${clashOk} "${clash.slice(0, 140)}"; ranking still 16S ${top}; kept ${kept}; short read refused ${refused}`);
   });
 
-  await safe('View in Library: pages open in the app’s reader, links and new windows stay there, a PDF goes into the Library, only web pages', async () => {
-    const W = async () => (await inv('test_window_url', { label: 'reader' })) || '';
-    const until = async (ok, ms = 6000) => { for (let t = 0; t < ms; t += 200) { if (await ok()) return true; await wait(200); } return false; };
-    const ev = (js) => inv('test_window_eval', { label: 'reader', js });
-    const before = (await inv('load_data')).library.items.length;
-    await inv('reader_open', { url: 'http://127.0.0.1:8766/reader1' });
-    const opened = await until(async () => /\/reader1$/.test(await W()));
-    await wait(600);
-    await ev("document.getElementById('next').click()");
-    const followed = await until(async () => /\/reader2$/.test(await W()));
-    await ev('history.back()');
-    const back = await until(async () => /\/reader1$/.test(await W()));
-    await wait(500);
-    await ev("document.getElementById('pop').click()");
-    const popStays = await until(async () => /\/reader3$/.test(await W()));
-    await ev('history.back()'); await until(async () => /\/reader1$/.test(await W())); await wait(500);
-    // the page cannot reach the app's commands (this line would show in the test output if it could)
-    await ev("try { window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke('test_report', { line: 'READER-IPC-LEAK' }); } catch (e) {}");
-    await ev("document.getElementById('pdf').click()");
-    const saved = await until(async () => (await inv('load_data')).library.items.length === before + 1, 8000);
-    const pdf = (await inv('load_data')).library.items.slice(-1)[0];
-    let refused;
-    try { await inv('reader_open', { url: 'file:///etc/passwd' }); refused = 'opened'; } catch (e) { refused = String(e); }
-    // the button on online results
+  await safe('Online downloads (3.3.1): a dead link falls back to PubMed Central’s own copy, a failure says why in its row with Try again, and messages still say what happened while Private is on', async () => {
+    const D = window.heliumDiagnostics;
+    const until = async (ok, ms = 9000) => { for (let t = 0; t < ms; t += 150) { if (await ok()) return true; await wait(150); } return false; };
+    await inv('load_data');
     q('#mode [data-mode=library]').click(); await wait(200); q('[data-lib-tab=online]').click(); await wait(300);
+    if (q('.lit-off')) { q('.lit-off .btn.primary').click(); await wait(300); }
+    // every source on, whatever the checks before this one left ticked
+    const all = q('[data-preset=""]'); if (all) { all.click(); await wait(300); }
+    const show = document.querySelector('#side-library [data-lit-filter=all]'); if (show) { show.click(); await wait(200); }
+    q('#lit-q').value = 'growth curves'; q('#lit-q').dispatchEvent(new Event('input')); q('form.lib-bar').requestSubmit();
+    const row = (words) => [...document.querySelectorAll('.lit-row')].find((r) => r.textContent.includes(words));
+    const btn = (r, name) => [...r.querySelectorAll('.btn')].find((b) => b.textContent === name);
+    await until(async () => !!row('Bacterial growth curves in mixed cultures'));
+    // its own link (europepmc.org) answers 404, and so does version 2 in the cloud: version 1 is kept
+    btn(row('Bacterial growth curves in mixed cultures'), 'Download').click();
+    const saved = await until(async () => (await inv('load_data')).library.items.some((x) => /^Bacterial growth curves/.test(x.title) && x.ext === 'pdf' && x.size > 500));
+    const nowOpen = await until(async () => !!btn(row('Bacterial growth curves in mixed cultures'), 'Open'));
+    const toastText = q('#toast').textContent;
+    // while Private is on: a download that fails still says so, with the names covered
+    await D.privacySetQuick(true); await wait(300);
+    (btn(row('Frankenstein'), 'Download') || btn(row('Frankenstein'), 'Try again')).click(); // it may have failed in a check before
+    const failed = await until(async () => /Could not download it:/.test((row('Frankenstein').querySelector('.lit-dl') || {}).textContent || ''));
+    const priv = q('#toast').textContent;
+    const plain = /^Could not download: The site sent a web page/.test(priv);
+    const again = !!btn(row('Frankenstein'), 'Try again') && !btn(row('Frankenstein'), 'Download');
+    await D.privacySet({ on: true, level: 'strict' }); await wait(300);
+    btn(row('Frankenstein') || [...document.querySelectorAll('.lit-row')].find((r) => btn(r, 'Try again')), 'Try again').click();
+    const strict = await until(async () => /^Notification/.test(q('#toast').textContent) && !q('#toast').hidden);
+    await D.privacySet({ on: false, level: 'standard' }); await wait(400);
+    // the Downloads box: newest first, both of them, and the list can be cleared
+    q('#lit-downloads').click(); await wait(200);
+    const list = [...document.querySelectorAll('#dl-list .dl-row')].map((r) => r.className.replace('dl-row dl-', '') + ':' + r.querySelector('.dl-title').textContent);
+    const keep = (await inv('load_data')).settings.downloads.length;
+    q('#dl-clear').click(); await wait(200);
+    const cleared = !document.querySelector('#dl-list .dl-row') && !!q('.dl-none');
+    q('#dl-overlay').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await wait(100);
+    const shut = q('#dl-overlay').hidden && !q('#dl-list').childElementCount;
+    q('[data-lib-tab=shelves]').click(); await wait(150); q('#mode [data-mode=calendar]').click(); await wait(100);
+    await check('Online downloads (3.3.1): a dead link falls back to PubMed Central’s own copy, a failure says why in its row with Try again, and messages still say what happened while Private is on',
+      saved && nowOpen && /^Saved “Bacterial growth/.test(toastText) && failed && plain && again && strict && /^failed:.*Frankenstein/.test(list[0]) && list.some((x) => /^done:Bacterial/.test(x)) && keep >= 2 && cleared && shut,
+      `saved ${saved}, Open ${nowOpen}, “${toastText}”; failure in the row ${failed}, toast while Private “${priv}”, try again ${again}; Strict says only Notification ${strict}; list [${list.join(' | ')}], kept ${keep}; cleared ${cleared}, shut ${shut}`);
+  });
+
+  if (document.body.classList.contains('pv-on')) { await window.heliumDiagnostics.privacySet({ on: false, level: 'standard' }); await wait(300); } // never left on for the checks that follow
+
+  await safe('Small fixes (3.3.1): plain keys stay in the code editor; the character’s choices are there while it is off; search, Private and music are at the right; ticks are drawn', async () => {
+    const D = window.heliumDiagnostics;
+    const until = async (ok, ms = 9000) => { for (let t = 0; t < ms; t += 150) { if (await ok()) return true; await wait(150); } return false; };
+    // the editor on Chromium types through EditContext: an ordinary div, deep inside .monaco-editor
+    const fake = document.createElement('div'); fake.className = 'monaco-editor'; const ed = document.createElement('div'); ed.className = 'native-edit-context'; ed.tabIndex = 0; fake.append(ed); document.body.append(fake);
+    q('#mode [data-mode=calendar]').click(); await wait(200);
+    const opened = [];
+    ed.focus();
+    for (const k of ['w', 'r', 'a', 'c', 'g', 'b', 'l', 'n', 'k', '/']) {
+      ed.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await wait(60);
+      if (document.body.dataset.mode !== 'calendar' || !q('#overlay').hidden || q('#widgets').classList.contains('open') || !q('#alarm-pop').hidden || !q('#calc-pop').hidden || !q('#palette').hidden || document.querySelector('.agenda-full, #agenda:not([hidden])')) opened.push(k);
+    }
+    fake.remove();
+    // the same key outside the editor still works
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true, cancelable: true })); await wait(150);
+    const works = document.body.dataset.mode === 'library';
+    // Widgets › Character while it is off: the list, and buttons for your own picture and models
+    q('#mode [data-mode=calendar]').click(); await wait(150);
+    q('#btn-widgets').click(); await wait(300);
+    const find = () => [...document.querySelectorAll('#widgets .wg')].find((c) => c.querySelector('h3') && c.querySelector('h3').textContent === 'Character');
+    if (find().querySelector('.switch input').checked) { find().querySelector('.switch input').click(); await wait(300); } // on from a check before
+    const card = find();
+    const off = card && !card.querySelector('.switch input').checked;
+    const kinds = card ? card.querySelectorAll('#pet-kind option').length : 0;
+    const own = card ? [...card.querySelectorAll('#pet-own .btn')].map((b) => b.textContent).join('|') : '';
+    let turnedOn = false;
+    if (card) { const p = card.querySelector('#pet-kind'); p.value = [...p.options].find((o) => !['own', 'vrm', 'l2d'].includes(o.value) && o.value !== p.value).value; p.dispatchEvent(new Event('change')); await wait(300); turnedOn = !!document.querySelector('.pet') && (await until(async () => (await inv('load_data')).settings.prefs.pet.on === true, 2000)); }
+    const sw = [...document.querySelectorAll('#widgets .wg')].find((c) => c.querySelector('h3') && c.querySelector('h3').textContent === 'Character').querySelector('.switch input'); sw.click(); await wait(200);
+    q('#btn-widgets').click(); await wait(250);
+    // the buttons at the right, in every section, in one order
+    const wrong = [];
+    for (const m of ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings']) {
+      q(`#mode [data-mode=${m}]`).click(); await wait(150);
+      const x = (s) => { const e = q(s); return e && e.offsetParent ? e.getBoundingClientRect() : null; };
+      const pr = x('#btn-private'), mu = x('#btn-music'), wg = x('#btn-widgets'), se = x('#btn-search'), tools = q('#bar-tools').getBoundingClientRect();
+      const views = x('#views'), win = x('#win-controls');
+      const end = views ? views.left : win ? win.left : innerWidth;
+      if (!pr || !mu || !wg || pr.left > mu.left || mu.left > wg.left || (se && se.left > pr.left) || end - tools.right > 40) wrong.push(`${m} ${Math.round(end - tools.right)}`);
+    }
+    q('#mode [data-mode=calendar]').click(); await wait(100);
+    // ticks: drawn by the app, still real boxes
+    q('#btn-new').click(); await wait(250);
+    const s = q('#f-sensitive'), look = getComputedStyle(s);
+    s.click(); const on = s.checked && getComputedStyle(s, '::before').transform !== 'none';
+    say('SHOT-1'); await wait(700);
+    const drawn = (look.appearance || look.webkitAppearance) === 'none' && parseFloat(look.width) === 18;
+    q('#f-close').click(); await wait(150);
+    if (!q('#confirm-overlay').hidden) { q('#confirm-yes').click(); await wait(100); }
+    void D;
+    await check('Small fixes (3.3.1): plain keys stay in the code editor; the character’s choices are there while it is off; search, Private and music are at the right; ticks are drawn',
+      !opened.length && works && off && kinds >= 7 && /Add a picture….Add a VRM model….Add a Live2D model…/.test(own) && turnedOn && !wrong.length && drawn && on,
+      `keys that acted from the editor [${opened}]; L outside it ${works}; character off ${off}, ${kinds} kinds, [${own}], picking turns it on ${turnedOn}; not at the right [${wrong.join(', ')}]; tick drawn ${drawn}, on ${on}`);
+  });
+
+  await safe('Split view (3.3.1): sections side by side in the one window, dragged or picked; a change in one shows in the others; undo, dividers, saved layouts, a web page in a part, and nothing left behind', async () => {
+    const D = window.heliumDiagnostics, S = () => D.split();
+    const until = async (ok, ms = 9000) => { for (let t = 0; t < ms; t += 100) { if (await ok()) return true; await wait(100); } return false; };
+    const ready = (n) => until(async () => S().parts.length >= n && S().parts.filter((p) => p && p.ready).length === n);
+    const frame = (i) => document.querySelector(`.split-part[data-cell="${i}"] iframe`);
+    const doc = (i) => frame(i).contentDocument;
+    q('#view').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); // a panel left open by a check before: a press outside closes it
+    q('#mode [data-mode=calendar]').click(); await wait(300);
+    // from the button: two halves, the calendar in the first; the empty part asks
+    q('#btn-split').click(); await wait(200);
+    [...document.querySelectorAll('#split-pop .split-mini')][0].querySelector('.split-cell').click(); await wait(200);
+    await ready(1);
+    const asks = !!document.querySelector('.split-part[data-cell="1"] .split-pick') && doc(0).body.dataset.mode === 'calendar';
+    document.querySelector('.split-part[data-cell="1"] [data-pick=desktop]').click();
+    const two = await ready(2) && doc(1).body.dataset.mode === 'desktop' && !!doc(1).querySelector('.hd-card');
+    const own = !doc(0).querySelector('.brand').offsetParent && !!doc(0).querySelector('#btn-today').offsetParent; // the part keeps its section's buttons, not the window's
+    // an event made in the calendar part is saved, and the Desktop part shows it
+    doc(0).querySelector('#btn-new').click(); await wait(250);
+    const title = doc(0).querySelector('#f-title');
+    title.value = 'Made in a part'; title.dispatchEvent(new Event('input', { bubbles: true }));
+    doc(0).querySelector('#f-allday').click(); await wait(80);
+    doc(0).querySelector('#form').requestSubmit();
+    const saved = await until(async () => (await inv('load_data')).events.some((e) => e.title === 'Made in a part'));
+    const shown = await until(async () => /Made in a part/.test(doc(1).querySelector('.hd-today').textContent), 4000);
+    await wait(600);
+    // undo from the other part takes it back everywhere
+    doc(1).body.dispatchEvent(new (frame(1).contentWindow.KeyboardEvent)('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    const undone = await until(async () => !(await inv('load_data')).events.some((e) => e.title === 'Made in a part')) && await until(async () => !/Made in a part/.test(doc(1).querySelector('.hd-today').textContent) && !/Made in a part/.test(doc(0).querySelector('#view').textContent), 4000);
+    // the divider, with the keys and with the pointer
+    const w0 = frame(0).getBoundingClientRect().width;
+    document.querySelector('.split-line').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })); await wait(350);
+    const w1 = frame(0).getBoundingClientRect().width;
+    const pe = (n, type, x, y) => n.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, pointerId: 77 }));
+    const line = document.querySelector('.split-line'); pe(line, 'pointerdown', w1, 300); pe(line, 'pointermove', innerWidth * 0.35, 300); pe(line, 'pointerup', innerWidth * 0.35, 300); await until(async () => Math.abs(frame(0).getBoundingClientRect().width - innerWidth * 0.35) < 14, 3000); // it slides there
+    const w2 = frame(0).getBoundingClientRect().width;
+    const sized = w1 > w0 + 15 && Math.abs(w2 - innerWidth * 0.35) < 14;
+    // Notes dragged from the bar onto the box for four quarters: the layout changes, the others stay
+    const drag = async (from, x, y) => { const r = from.getBoundingClientRect(); pe(from, 'pointerdown', r.left + 5, r.top + 5); pe(document, 'pointermove', r.left + 40, r.top + 40); await wait(150); const at = typeof x === 'function' ? x() : [x, y]; pe(document, 'pointermove', at[0], at[1]); await wait(250); const zone = !document.querySelector('.split-zone').hidden; pe(document, 'pointerup', at[0], at[1]); await wait(150); return zone; };
+    const zone = await drag(q('#mode [data-mode=notes]'), () => { say('SHOT-3'); const c = document.querySelector('#split-layer [data-cell="quarters:2"]').getBoundingClientRect(); return [c.left + 8, c.top + 8]; });
+    const four = await ready(3) && S().now.layout === 'quarters' && S().now.panes[2].mode === 'notes' && S().now.panes[0].mode === 'calendar' && S().now.panes[1].mode === 'desktop' && document.body.dataset.mode === 'split';
+    document.querySelector('.split-part[data-cell="3"] [data-pick=library]').click(); const all4 = await ready(4);
+    await wait(900); say('SHOT-4'); await wait(600);
+    // a web page in a part lies exactly over that part
+    q('#mode [data-mode=calendar]').click(); await wait(400);
+    const left = !S().on && document.querySelectorAll('iframe.split-frame').length === 0 && document.body.dataset.mode === 'calendar';
+    D.splitOpen({ layout: 'halves', panes: [{ mode: 'notes' }, { mode: 'watch' }] });
+    await ready(2);
+    const wd = frame(1).contentWindow.heliumDiagnostics;
+    await until(async () => { const a = doc(1).querySelector('#tab-start, #tab-address'); return !!a; });
+    await until(async () => { if (!wd.tabs().temps.length) wd.browseHere('http://127.0.0.1:8766/watch/a', 'watch'); return wd.tabs().temps.length === 1; }, 5000); // the stand-in's address may load once Rust has told the part of it
+    const webUp = await until(async () => { const l = Object.values(wd.watch().labels)[0]; return !!l && /\/watch\/a$/.test((await inv('test_window_url', { label: l })) || ''); });
+    await wait(700);
+    const box = doc(1).querySelector('.watch-stage').getBoundingClientRect(), fr = frame(1).getBoundingClientRect(), rect = wd.watch().rect;
+    const over = rect && Math.abs(rect.x - (box.left + fr.left)) <= 2 && Math.abs(rect.y - (box.top + fr.top)) <= 2 && Math.abs(rect.w - box.width) <= 2;
+    // only one part may have Internet; the host's menus make the page give way
+    frame(0).contentDocument.body.focus();
+    const label = Object.values(wd.watch().labels)[0];
+    // the music panel opened over the parts, then a press inside a part: it closes and the page comes back
+    q('#btn-music').click(); await wait(500);
+    const under = wd.watch().last === 'hidden';
+    doc(0).body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+    const pressed = under && await until(async () => q('#music-pop').hidden && /shown$/.test(wd.watch().last), 3000);
+    q('#btn-split').click(); await wait(500);
+    const gaveWay = pressed && wd.watch().last === 'hidden';
+    // save this layout by name
+    [...document.querySelectorAll('#split-pop .btn')].find((b) => /Save this layout/.test(b.textContent)).click(); await wait(200);
+    q('#name-input').value = 'Notes and web'; q('#name-form').requestSubmit(); await wait(300);
+    const kept = (await until(async () => { const p = (await inv('load_data')).settings.prefs; return p.splits && p.splits.length === 1 && p.splits[0].name === 'Notes and web'; }));
+    // Private on: the parts are covered as well
+    await D.privacySetQuick(true); await wait(300);
+    const covered = [0, 1].every((i) => doc(i).body.classList.contains('pv-on')) && wd.watch().last !== '' && /covered while Private/.test(doc(1).querySelector('#view').textContent);
+    await D.privacySetQuick(false); await wait(400);
+    // closed: its tab passes to the window; back again from the button
+    document.querySelector('.split-part[data-cell="0"] .split-head [aria-label="Close this part"]').click(); await wait(700);
+    const alone = !S().on && document.body.dataset.mode === 'watch' && Object.values(D.watch().labels)[0] === label;
+    q('#btn-split').click(); await wait(200);
+    document.querySelector('#split-pop .split-saved-go').click();
+    const again = await ready(2) && S().now.panes[0].mode === 'notes' && S().now.panes[1].mode === 'watch';
+    q('#mode [data-mode=calendar]').click(); await wait(400);
+    for (const l of await inv('watch_tabs')) await inv('watch_close', { label: l }).catch(() => {});
+    await inv('watch_clear_data').catch(() => {}); D.watchForget();
+    // opened and closed many times: no frames stay, and memory settles
+    const heard = () => window.__TAURI_INTERNALS__.callbacks.size; // a listener left behind would keep a closed part's whole page (found and fixed while making this)
+    const mem = [], h0 = heard();
+    for (let r = 0; r < 4; r++) { for (let i = 0; i < 8; i++) { D.splitOpen({ layout: 'halves', panes: [{ mode: 'calendar' }, { mode: 'notes' }] }); await ready(2); q('#mode [data-mode=calendar]').click(); await wait(40); } await wait(1800); mem.push(await inv('test_mem')); }
+    const clean = document.querySelectorAll('iframe').length === document.querySelectorAll('iframe:not(.split-frame)').length && mem[3] - mem[1] < 60 && heard() - h0 <= 4;
+    await check('Split view (3.3.1): sections side by side in the one window, dragged or picked; a change in one shows in the others; undo, dividers, saved layouts, a web page in a part, and nothing left behind',
+      asks && two && own && saved && shown && undone && sized && zone && four && all4 && left && webUp && over && gaveWay && kept && covered && alone && again && clean,
+      `asks what goes there ${asks}; two parts ${two}, own bars ${own}; saved ${saved}, shown in the other ${shown}, undone everywhere ${undone}; divider ${Math.round(w0)} → ${Math.round(w1)} → ${Math.round(w2)}; drag zone ${zone}, quarters ${four}, four parts ${all4}; left ${left}; web page ${webUp}, on its box ${over}, gives way ${gaveWay}; saved layout ${kept}; Private covers parts ${covered}; one left ${alone}; back ${again}; memory ${mem.map((m) => Math.round(m)).join(' → ')} MB, listeners ${h0} → ${heard()}, clean ${clean}`);
+  });
+
+  await safe('Desktop (3.3.1): the frosted look with every card, the web search and the actions still there; the Dock opens sections and keeps your programs; an icon of your own', async () => {
+    const D = window.heliumDiagnostics;
+    const until = async (ok, ms = 5000) => { for (let t = 0; t < ms; t += 100) { if (await ok()) return true; await wait(100); } return false; };
+    q('#mode [data-mode=desktop]').click(); await wait(500);
+    say('SHOT-5'); await wait(700);
+    const cards = [...document.querySelectorAll('.hd-card')].map((c) => c.dataset.card);
+    const nothingGone = ['today', 'tasks', 'focus', 'boards', 'reading', 'flash', 'notes', 'life', 'habits', 'news', 'status'].every((c) => cards.includes(c)) && !!q('.hd-web .web-input') && !!q('.hd-find') && [...document.querySelectorAll('.hd-act')].map((b) => b.textContent).join('|') === '+ Event|+ Task|+ Note|+ Document|Day agenda|Quick capture|Widgets|Customise|Background' && !!q('.dt-grid') && !!q('.dt-bar');
+    const frost = !!q('.hd-style-frost');
+    // saved before 3.3.1 with the plain look: moved to the new one once; Outline was a choice and stays
+    const moved = D.cleanDesktop({ look: { style: 'solid' } }).look.style === 'frost' && D.cleanDesktop({ look: { style: 'outline' } }).look.style === 'outline' && D.cleanDesktop({ look: { style: 'solid', v: 2 } }).look.style === 'solid';
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const c = D.cleanDesktop({ items: [{ id: 'a', kind: 'folder', name: 'F', face: { icon: png, colour: '#FF0000', glyph: ' ab cd' }, dock: true }, { id: 'b', kind: 'folder', name: 'G', face: { icon: 'data:text/html,x', colour: 'red', glyph: '   ' }, dock: 'yes' }] }).items;
+    const cleaned = c[0].face.icon === png && c[0].face.colour === '#ff0000' && c[0].face.glyph === 'abc' && c[0].dock === true && !c[1].face && !c[1].dock;
+    const sections = [...document.querySelectorAll('.dock [data-goto]')].length === 7;
+    document.querySelector('.dock [data-goto=notes]').click(); await wait(300);
+    const goes = document.body.dataset.mode === 'notes';
+    q('#mode [data-mode=desktop]').click(); await wait(400);
+    // a folder with a colour and a letter, kept in the Dock from its menu
+    [...document.querySelectorAll('.dt-bar .btn')].find((b) => b.textContent === 'New folder').click(); await wait(150);
+    q('#name-input').value = 'Coursework'; q('#name-form').requestSubmit(); await wait(400);
+    const tile = () => [...document.querySelectorAll('.dt-tile')].find((t) => /Coursework/.test(t.textContent));
+    const menu = async (label) => { tile().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })); await wait(120); [...document.querySelectorAll('#ctx-menu .ctx-item')].find((b) => b.textContent === label).click(); await wait(250); };
+    await menu('Change icon…');
+    document.querySelectorAll('.dfc-colours .swatch')[4].click();
+    const g = document.querySelector('.dfc input[aria-label="Letters or an emoji"]'); g.value = 'CW'; g.dispatchEvent(new Event('input'));
+    document.querySelector('.dfc').requestSubmit(); await wait(300);
+    const own = /CW/.test(tile().textContent) && !!tile().querySelector('.dt-folder-glyph');
+    await menu('Keep in the Dock');
+    const inDock = D.dock().mine.includes('Coursework') && await until(async () => (await inv('load_data')).desktop.items.some((x) => x.name === 'Coursework' && x.dock === true && x.face && x.face.glyph === 'CW'));
+    say('SHOT-6'); await wait(600);
+    q('#mode [data-mode=calendar]').click(); await wait(150);
+    await check('Desktop (3.3.1): the frosted look with every card, the web search and the actions still there; the Dock opens sections and keeps your programs; an icon of your own',
+      nothingGone && frost && moved && cleaned && sections && goes && own && inDock,
+      `cards [${cards}], nothing gone ${nothingGone}; frosted ${frost}, older looks ${moved}; cleaned ${cleaned}; Dock sections ${sections}, opens ${goes}; own icon ${own}; kept in the Dock ${inDock}`);
+  });
+
+  await safe('View in Library (3.3.1): the page opens in Library › Browser, in this window; address bar, back and forward; pop-ups are held back or opened in tabs; a PDF goes into the Library', async () => {
+    const D = window.heliumDiagnostics, T = () => D.tabs(), W = () => D.watch();
+    const until = async (ok, ms = 8000) => { for (let t = 0; t < ms; t += 150) { if (await ok()) return true; await wait(150); } return false; };
+    const at = async (label) => (await inv('test_window_url', { label })) || '';
+    const windows = async () => (await inv('test_window_url', { label: 'reader' })) || '';
+    await until(async () => { q('#mode [data-mode=library]').click(); await wait(150); q('[data-lib-tab=browser]').click(); await wait(250); return true; });
+    q('[data-lib-tab=online]').click(); await wait(300);
+    D.browseHere('http://127.0.0.1:8766/watch/a', 'library');
+    const id = T().temps.find((x) => x.surface === 'library').id;
+    const opened = await until(async () => !!W().labels[id] && /\/watch\/a$/.test(await at(W().labels[id])));
+    const label = W().labels[id];
+    const inside = q('[data-lib-tab=browser]').classList.contains('active') && document.body.dataset.mode === 'library' && !(await windows());
+    const shows = await until(async () => q('#tab-address').value === 'http://127.0.0.1:8766/watch/a' && /Watch A/.test(q('#watch-tabs .temp .watch-name').textContent));
+    // the address bar goes somewhere; back and forward
+    q('#tab-address').value = 'http://127.0.0.1:8766/watch/b'; q('.tab-form').requestSubmit();
+    const went = await until(async () => /\/watch\/b$/.test(await at(label)) && q('#tab-address').value.endsWith('/watch/b'));
+    await wait(700); q('#tab-back').click(); const back = await until(async () => /\/watch\/a$/.test(await at(label)));
+    await wait(400); q('#tab-forward').click(); const fwd = await until(async () => /\/watch\/b$/.test(await at(label)));
+    await wait(700); q('#tab-back').click(); await until(async () => /\/watch\/a$/.test(await at(label)));
+    // a pop-up: held back, said so, and the page stays; allowed for the site, it opens in a tab
+    await inv('test_emit', { name: 'watch-popup', payload: { label, url: 'http://127.0.0.1:8766/watch/b?ad=1', link: false } });
+    const held = await until(async () => /1 pop-up blocked/.test(q('#tab-popups').textContent)) && T().temps.length === 1 && /\/watch\/a$/.test(await at(label));
+    q('#tab-popups').click(); await wait(250);
+    const menu = [...document.querySelectorAll('#ctx-menu .ctx-item')].map((b) => b.textContent);
+    [...document.querySelectorAll('#ctx-menu .ctx-item')].find((b) => /Open them in new tabs/.test(b.textContent)).click(); await wait(300);
+    await inv('test_emit', { name: 'watch-popup', payload: { label, url: 'http://127.0.0.1:8766/watch/b?ad=2', link: false } });
+    const letOpen = await until(async () => T().temps.length === 2) && W().sel === id && (await inv('load_data')).settings.prefs.popupSites.includes('127.0.0.1');
+    // words, addresses, and what is never opened
+    const A = D.tabAddress;
+    const words = [A('growth curves').startsWith('https://www.google.com/search?q=growth%20curves'), A('example.org') === 'https://example.org/', A('http://example.org/x') === 'https://example.org/x', A('javascript:alert(1)') === null, A('file:///etc/passwd') === null, A('what is node.js') !== null && A('what is node.js').includes('google'), A('') === null];
+    // a PDF downloaded in the tab goes into the Library, and into the downloads list
+    const before = (await inv('load_data')).library.items.length;
+    await inv('test_window_eval', { label, js: "location.href = 'http://127.0.0.1:8766/watch/paper.pdf'" });
+    const saved = await until(async () => (await inv('load_data')).library.items.length === before + 1, 9000);
+    const pdf = (await inv('load_data')).library.items.slice(-1)[0];
+    const listed = D.downloads().some((d) => d.state === 'done' && pdf && d.item === pdf.id);
+    // keep the tab as a site: same tab, now saved
+    q('#tab-keep').click(); await wait(300);
+    const kept = T().temps.length === 1 && W().sites.some((s) => s.id === id) && W().labels[id] === label;
+    // the button on online results opens here too
+    q('[data-lib-tab=online]').click(); await wait(300);
+    if (q('.lit-off')) { q('.lit-off .btn.primary').click(); await wait(300); }
     q('#lit-q').value = 'growth'; q('#lit-q').dispatchEvent(new Event('input')); q('form.lib-bar').requestSubmit(); await wait(3200);
     const button = [...document.querySelectorAll('.lit-row .btn')].some((b) => b.textContent === 'View in Library');
+    q('[data-lib-tab=browser]').click(); await wait(300); // the kept site goes again, for the checks after this one
+    { const pick = document.querySelector(`#watch-tabs [data-site="${id}"]`); if (pick) { pick.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })); await wait(300); } }
+    for (const t of T().temps) { await inv('watch_close', { label: 'watch-' + t.id }).catch(() => {}); }
+    await inv('watch_clear_data').catch(() => {}); D.watchForget();
     q('[data-lib-tab=shelves]').click(); await wait(150); q('#mode [data-mode=calendar]').click(); await wait(100);
-    await inv('test_window_close', { label: 'reader' }); await wait(300);
-    await check('View in Library: pages open in the app’s reader, links and new windows stay there, a PDF goes into the Library, only web pages',
-      opened && followed && back && popStays && saved && pdf && pdf.ext === 'pdf' && /Only web pages/.test(refused) && button,
-      `opened ${opened}; link followed in the reader ${followed}; back ${back}; new-window link stays ${popStays}; PDF into the Library ${saved} (${pdf && pdf.title}); file address ${refused}; button on results ${button}`);
+    await check('View in Library (3.3.1): the page opens in Library › Browser, in this window; address bar, back and forward; pop-ups are held back or opened in tabs; a PDF goes into the Library',
+      opened && inside && shows && went && back && fwd && held && menu.length >= 3 && letOpen && words.every(Boolean) && saved && pdf && pdf.ext === 'pdf' && listed && kept && button,
+      `opened ${opened}; inside ${inside}; bar shows it ${shows}; address bar ${went}, back ${back}, forward ${fwd}; pop-up held ${held} [${menu.join(' | ')}]; allowed opens a tab ${letOpen}; words [${words}]; PDF ${saved} (${pdf && pdf.title}), listed ${listed}; kept as a site ${kept}; button ${button}`);
+  });
+
+  await safe('Notes beside a PDF (3.3.1): a Life Note opens next to the pages, selected text goes into it with its page number, the PDF remembers its note', async () => {
+    const bytes = Uint8Array.from(atob(TWO_PAGES_PDF), (c) => c.charCodeAt(0));
+    const until = async (ok, ms = 8000) => { for (let t = 0; t < ms; t += 100) { if (await ok()) return true; await wait(100); } return false; };
+    q('#mode [data-mode=library]').click(); await wait(200);
+    const id = await window.heliumDiagnostics.libAdd(new File([bytes], 'Beside.pdf', { type: 'application/pdf' }));
+    window.heliumDiagnostics.libOpen(id);
+    await until(async () => !!document.querySelector('.pdf-page .textLayer span'));
+    q('#pdf-notes').click(); await wait(150);
+    const asks = !q('.pdf-notes').hidden && /Start a note/.test(q('.pdf-notes').textContent);
+    const spans = [...document.querySelectorAll('.pdf-page .textLayer span')].filter((s) => s.textContent.trim());
+    const r = document.createRange(); r.selectNodeContents(spans[0]); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); await wait(150);
+    const words = spans[0].textContent.trim();
+    q('#pdf-send').click(); await wait(400);
+    const post = () => window.heliumDiagnostics.lifeOf(id);
+    const sent = !!post() && post().html.includes(words) && /<i>\(p\. 1\)<\/i>/.test(post().html) && /^Notes: Beside/.test(post().title) && q('.pdf-notes .life-body').textContent.includes(words);
+    const body = q('.pdf-notes .life-body'); body.focus(); body.insertAdjacentHTML('beforeend', '<p>my own words</p>'); body.dispatchEvent(new Event('input', { bubbles: true }));
+    const typed = await until(async () => (await inv('load_data')).life.posts.some((p) => p.html.includes('my own words') && p.html.includes(words)));
+    q('.lib-reader .btn').click(); await wait(250); window.heliumDiagnostics.libOpen(id); await wait(500);
+    const back = !q('.pdf-notes').hidden && /my own words/.test(q('.pdf-notes').textContent);
+    q('#pdf-notes').click(); await wait(100);
+    const shut = q('.pdf-notes').hidden && !q('.pdf-notes').childElementCount;
+    q('.lib-reader .btn').click(); await wait(150); q('#mode [data-mode=calendar]').click(); await wait(100);
+    await check('Notes beside a PDF (3.3.1): a Life Note opens next to the pages, selected text goes into it with its page number, the PDF remembers its note',
+      asks && sent && typed && back && shut, `offers to start one ${asks}; “${words.slice(0, 30)}” sent ${sent}; typing saved ${typed}; remembered ${back}; closed empty ${shut}`);
   });
 
   await safe('PDF reader: pages drawn, text you can select, highlights kept, find, Ctrl+K finds words inside, let go when closed', async () => {
@@ -3939,9 +4211,9 @@
     const minimal = window.heliumDiagnostics.dashboard().cards.join(',') === 'today,tasks' && !q('.hd-acts .hd-act:not(.ghost)');
     window.heliumDiagnostics.deskSurprise(7); await wait(200);
     const bg = window.heliumDiagnostics.deskBg().setting;
-    const surprised = bg.kind === 'gradient' && ['solid', 'glass', 'outline'].some((x) => q('.hd').classList.contains(`hd-style-${x}`));
+    const surprised = bg.kind === 'gradient' && ['frost', 'solid', 'glass', 'outline'].some((x) => q('.hd').classList.contains(`hd-style-${x}`));
     q('.dcu [data-dcu=reset]').click(); await wait(200);
-    const reset = window.heliumDiagnostics.dashboard().cards.length === 11 && window.heliumDiagnostics.deskLook().look.style === 'solid' && !!q('.hd-clock');
+    const reset = window.heliumDiagnostics.dashboard().cards.length === 11 && window.heliumDiagnostics.deskLook().look.style === 'frost' && !!q('.hd-clock');
     q('.dcu .modal-head .icon-btn').click(); await wait(100);
     // pin a Life Note from the picker, then open it from the side panel
     [...document.querySelectorAll('#side-desk .ds-row')].find((r) => r.classList.contains('ds-add')).click(); await wait(200);
@@ -5422,12 +5694,14 @@
     const rect = W().rect;
     const box = q('.watch-stage').getBoundingClientRect();
     const placed = !!rect && Math.abs(rect.w - box.width) <= 2 && rect.h <= box.height + 2 && W().last.endsWith('|shown');
-    // a link meant for a new window loads in the same tab; no new webview appears
-    await ev("document.getElementById('pop').click()");
-    const popInTab = await until(async () => ((await read('watch-log.json')) || []).some((x) => x.page === '/watch/b')) && (await tabsOpen()).length === 1;
+    // a link clicked that asks for a new window opens in a new tab, and page A stays (3.3.1); then it is closed
+    await ev("location.assign('https://helium-watch.invalid/open?' + encodeURIComponent(document.getElementById('pop').href))"); // what the page script sends for a real click
+    const popInTab = await until(async () => ((await read('watch-log.json')) || []).some((x) => x.page === '/watch/b')) && await until(async () => (await tabsOpen()).length === 2 && window.heliumDiagnostics.tabs().temps.length === 1, 4000);
+    q('#watch-tabs .watch-site.temp .watch-unload').click(); await wait(400);
+    document.querySelector(`[data-site="${label.slice(6)}"]`).click(); await wait(400);
     // a download is refused, and said so
     await ev("location.href = '/watch/file.zip'"); 
-    const noDownload = await until(async () => /Watch does not download files/.test(q('#toast').textContent) && !q('#toast').hidden, 5000);
+    const noDownload = await until(async () => /Only PDF, EPUB and text files are saved here/.test(q('#toast').textContent) && !q('#toast').hidden, 5000);
     // Stage mode from the app's keyboard: T in, Esc out; the tab gets the whole window
     q('#view .watch-stage').focus();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true })); await wait(400);
@@ -5476,14 +5750,14 @@
     const reopened = await until(async () => (await tabsOpen()).length === 2, 6000);
     // Settings › Privacy › Clear Watch browsing data: every tab closes, the folder goes
     q('[data-mode=settings]').click(); await wait(600);
-    const row = [...document.querySelectorAll('#view .btn')].find((b) => b.textContent === 'Clear Watch browsing data');
+    const row = [...document.querySelectorAll('#view .btn')].find((b) => b.textContent === 'Clear browsing data');
     if (row) row.click();
     await wait(300);
     if (!q('#confirm-overlay').hidden) q('#confirm-yes').click();
-    await until(async () => /Watch browsing data/.test(q('#toast').textContent), 5000);
+    await until(async () => /browsing data/.test(q('#toast').textContent), 5000);
     const clearedToast = q('#toast').textContent;
     const files = await inv('test_dir_files', { path: '/tmp/e2e/data/watch-profile' }).catch(() => []);
-    const cleared = !!row && (await tabsOpen()).length === 0 && files.length === 0 && /Cleared|no Watch browsing data/.test(clearedToast);
+    const cleared = !!row && (await tabsOpen()).length === 0 && files.length === 0 && /Cleared|no browsing data/.test(clearedToast);
     // scrolling past Watch opens no site; stopping on it does (3.1.1)
     const notch = async (ms) => { q('#mode').dispatchEvent(new WheelEvent('wheel', { deltaY: -120, deltaMode: 0, bubbles: true, cancelable: true })); await wait(ms); };
     await notch(200);
@@ -5662,7 +5936,7 @@
       if (expectAsleep && !capToast) capToast = q('#toast').textContent;
     }
     const capNow = `${W().open.length} open, asleep ${expectAsleep ? W().sleeping[expectAsleep] !== undefined : 'none'}, states ${W().sites.filter((x) => /^B\d$|^Page|^SPA/.test(x.name)).map((x) => x.name + ':' + W().states[x.id]).join(' ')}`;
-    const capSlept = W().open.length === 6 && !!expectAsleep && W().sleeping[expectAsleep] !== undefined && /to keep Watch to 6 open tabs/.test(capToast);
+    const capSlept = W().open.length === 6 && !!expectAsleep && W().sleeping[expectAsleep] !== undefined && /to keep to 6 open tabs/.test(capToast);
     // 6. auto-sleep: a hidden tab sleeps after its minutes; never the active one, never one playing, never in Stage
     const active = W().sel;
     const hiddenIds = W().open.filter((id) => id !== active);
@@ -6373,7 +6647,7 @@
     res.push(`limits for each surface ${limitsEach}`);
     // Watch keeps its own panel
     q('[data-mode=watch]').click(); await wait(500);
-    const watchOwn = !q('#side-watch').hidden && q('#side-watch .ds-h').textContent === 'Watch' && !q('#side-watch .ws-panel');
+    const watchOwn = !q('#side-watch').hidden && q('#side-watch .ds-h').textContent === 'Internet' && !q('#side-watch .ws-panel');
     res.push(`Watch panel its own ${watchOwn}`);
     for (const id of [...W().open]) await window.heliumDiagnostics.watchUnloadNow(id);
     q('[data-mode=calendar]').click(); await wait(200);

@@ -55,6 +55,10 @@
     updates: 'ask', // 'ask' (not answered yet) | 'on' (look once a day) | 'off' (only when asked) (73-updates.js)
     updateSkip: '', updateLooked: 0, // a version not to mention again; when Helium last looked (ms)
   };
+  // A part of a split view is this page in a frame (74-split.js, 75-pane.js): PANE is its id there
+  // and HOST what the outer page lets it ask for. Both null in the ordinary window.
+  const PANE = (() => { const m = /^#pane=(p\d+)$/.exec(location.hash); try { return m && window.parent !== window && window.parent.heliumHost ? m[1] : null; } catch { return null; } })();
+  const HOST = PANE ? window.parent.heliumHost : null;
   const DEFAULT_LISTS = ['To Do', 'In Progress', 'Done'];
 
   const state = {
@@ -80,6 +84,7 @@
     life: { topics: [], posts: [] },
     flash: { decks: [], cards: [] }, // flashcards: decks { id, name }, cards { id, deck, front, back, ease, interval, reps, lapses, due, created }
     focus: { phase: 'idle', running: false, endsAt: 0, left: 0, task: null, project: null }, // the focus timer; phase idle | work | break
+    downloads: [], // files saved from the internet into the Library, the last few (28b-downloads.js)
     lit: { topics: {} }, // hot topics: name -> { at, items, notes }, the last fetch kept for offline reading
     seqRuns: [], // Lab › Sequence ID runs (39-seqid.js)
     lab: { timers: [], plates: [], notebook: [] }, // Lab bench tools (46-lab.js)
@@ -171,6 +176,7 @@
 
   // ---------- storage ----------
   async function load() {
+    if (PANE) { if (api && api.privacyGet) { try { pvApply(await api.privacyGet()); } catch { pvApply({ on: true }); } } return paneLoad(); }
     let data;
     // Stream privacy first, before anything is drawn; if it cannot be read, Private is on
     if (api && api.privacyGet) { try { pvApply(await api.privacyGet()); } catch { pvApply({ on: true }); } }
@@ -238,6 +244,7 @@
     if (s.lit && s.lit.topics && typeof s.lit.topics === 'object') {
       for (const t of state.settings.onlineTopics) { const c = s.lit.topics[t]; if (c && Array.isArray(c.items) && Number.isFinite(c.at)) state.lit.topics[t] = { at: c.at, items: c.items.slice(0, 40), notes: [] }; }
     }
+    state.downloads = cleanDownloads(s.downloads);
     state.boardId = s.boardId || null;
     state.projectId = typeof s.projectId === 'string' ? s.projectId : null;
     if (PR_TABS.some(([id]) => id === s.projTab)) state.projTab = s.projTab;
@@ -272,8 +279,8 @@
     online: state.online,
     library: state.library,
     life: state.life,
-    settings: { view: state.view, tab: state.tab, mode: state.mode === 'settings' ? 'calendar' : state.mode, boardId: state.boardId, projectId: state.projectId, projTab: state.projTab,
-      hideUncat: state.hideUncat, notesView: state.notesView, stopwatch: state.stopwatch, focus: state.focus, lit: state.lit, calc: calcSaved(), prefs: state.settings },
+    settings: { view: state.view, tab: state.tab, mode: state.mode === 'settings' ? 'calendar' : state.mode === 'split' ? 'desktop' : state.mode, boardId: state.boardId, projectId: state.projectId, projTab: state.projTab,
+      hideUncat: state.hideUncat, notesView: state.notesView, stopwatch: state.stopwatch, focus: state.focus, lit: state.lit, downloads: state.downloads, calc: calcSaved(), prefs: state.settings },
   });
   // One write at a time. The backend runs each save on its own worker thread, so two saves sent
   // close together could otherwise land in either order and leave the older copy on disk.
@@ -328,15 +335,18 @@
   // visible pause every time something refreshed in the background, 2.9 test 4).
   function save(opts) {
     if (readOnly) return;
+    if (PANE) return paneSave(opts); // a part of a split view: the host saves
     if (!(opts && opts.quiet)) scheduleHistory();
     dataVersion++;
     memo.clear();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { saveTimer = 0; writeData(); }, SAVE_DELAY);
+    splitPush(opts && opts.from); // the parts of a split view follow
     lockAfterSave(); // the workspace lock keeps the coming reminders readable (47-lock.js)
   }
   // Writes any change still waiting for the timer, now. Used before a backup or restore.
   async function flushSave() {
+    if (PANE) return paneAsk('flushSave');
     if (!saveTimer) return;
     clearTimeout(saveTimer);
     saveTimer = 0;

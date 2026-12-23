@@ -139,7 +139,7 @@
     if (bc) bc.shelves.push(shelf);
     save();
     renderLibrary();
-    undoable(bc ? `Moved “${shelf}” into ${bc.name}` : `Took “${shelf}” out of its bookcase`, before);
+    undoable(bc ? `Moved “${shelf}” into “${bc.name}”` : `Took “${shelf}” out of its bookcase`, before);
   }
   function newShelfIn(bc) {
     askName({ heading: `New shelf in ${bc.name}`, name: '', onSave: (n) => {

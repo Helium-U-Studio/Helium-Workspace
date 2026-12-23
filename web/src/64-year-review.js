@@ -68,6 +68,7 @@
   }
 
   function yrOpen(year) {
+    if (PANE) return paneAsk('yrOpen', year);
     const years = Review.years(yrData());
     const now = new Date().getFullYear();
     if (!years.includes(now)) years.unshift(now);

@@ -133,7 +133,7 @@ src-tauri/
   src/online.rs   online library: literature search and checked downloads (opt-in)
   src/library.rs  library files and text extraction
   src/vault.rs    the vault and locked files (encryption; see docs/VAULT.md)
-  src/watch.rs    Watch tabs: child webviews inside the main window (2.8)
+  src/watch.rs    Internet's tabs: child webviews inside the main window (2.8)
   src/projects.rs project folders and the checks on every path the page sends (2.8b)
   src/devlinks.rs starting VS Code and GitHub Desktop, no shell (2.8b)
   src/gitstatus.rs read-only git status with libgit2 (2.8b)

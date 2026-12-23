@@ -109,7 +109,7 @@
       const p = await a.projectsAdd();
       if (!p) return;
       await pjLoad(true);
-      toast(`Added ${p.name}.`);
+      toast(`Added “${p.name}”.`);
     } catch (e) { pjErr(e); }
   }
   async function pjVscode(p, path, line) {
@@ -120,7 +120,7 @@
   }
   function pjRemove(p) {
     askConfirm(`Take ${p.name} off your projects? Its folder and files stay exactly as they are.`, 'Remove', async () => {
-      try { await api.projectsRemove(p.id); delete pjUI.status[p.id]; delete pjUI.build[p.id]; if (state.settings.projectBuild) { delete state.settings.projectBuild[p.id]; save(); } await pjLoad(true); toast(`Removed ${p.name} from your projects.`); } catch (e) { pjErr(e); }
+      try { await api.projectsRemove(p.id); delete pjUI.status[p.id]; delete pjUI.build[p.id]; if (state.settings.projectBuild) { delete state.settings.projectBuild[p.id]; save(); } await pjLoad(true); toast(`Removed “${p.name}” from your projects.`); } catch (e) { pjErr(e); }
     });
   }
   function pjRename(p) {
@@ -439,7 +439,7 @@
   function pjSide(sec, row) {
     const list = el('div', 'ds-list');
     for (const p of vProjects()) {
-      const r = row('⌘', p.name, () => (p.present ? pjVscode(p) : toast(`${p.name}'s folder is not there right now.`)));
+      const r = row('⌘', p.name, () => (p.present ? pjVscode(p) : toast(`The folder of “${p.name}” is not there right now.`)));
       r.title = `${pvAttr(p.root)} · opens in VS Code · right-click for more`;
       r.oncontextmenu = (e) => { e.preventDefault(); pjMenu(p, e.clientX, e.clientY); };
       list.append(r);

@@ -34,7 +34,9 @@
       items.push({ id: x.id, kind: x.kind, name: String(x.name || (x.kind === 'folder' ? 'Folder' : x.kind === 'web' ? 'Web app' : 'Program')).slice(0, 80),
         ...(x.kind === 'app' ? { path: x.path, icon: validIcon(x.icon) ? x.icon : '' } : {}),
         ...(x.kind === 'web' ? { url: webAppUrl(x.url) } : {}),
-        ...(x.kind === 'file' ? { libFile: x.libFile, ext: String(x.ext || '').slice(0, 12) } : {}), parent: typeof x.parent === 'string' ? x.parent : null });
+        ...(x.kind === 'file' ? { libFile: x.libFile, ext: String(x.ext || '').slice(0, 12) } : {}), parent: typeof x.parent === 'string' ? x.parent : null,
+        // 3.3.1: an icon you chose, and whether it is kept in the Dock
+        ...(cleanDeskFace(x.face) ? { face: cleanDeskFace(x.face) } : {}), ...(x.dock === true ? { dock: true } : {}) });
     }
     // an item whose folder has gone (or a folder inside a folder) goes back on the Desktop
     const folders = new Set(items.filter((x) => x.kind === 'folder').map((x) => x.id));
@@ -152,11 +154,11 @@
     }
     if (it.kind === 'web') {
       if (!api || !api.webappOpen) return toast('Web apps need the desktop app.');
-      try { await api.webappOpen(webAppWin(it), it.name, it.url); } catch (e) { toast(`${it.name} could not open: ${String(e && e.message || e)}`); }
+      try { await api.webappOpen(webAppWin(it), it.name, it.url); } catch (e) { toast(`“${it.name}” could not open: ${String(e && e.message || e)}`); }
       return;
     }
     if (!api || !api.launcherOpen) return toast('Starting programs needs the desktop app.');
-    try { await api.launcherOpen(it.path); toast(`Starting ${it.name}…`); petReact('Have fun!'); } catch (e) { toast(String(e && e.message || e)); }
+    try { await api.launcherOpen(it.path); toast(`Starting “${it.name}”…`); petReact('Have fun!'); } catch (e) { toast(String(e && e.message || e)); }
   }
   async function deskPick() {
     if (!api || !api.launcherPick) return toast('This needs the desktop app.');
@@ -201,6 +203,8 @@
       it.kind === 'file' && deskLibItem(it) ? { label: 'Show in folder', fn: () => api.libraryReveal(it.libFile).catch((e) => toast('Could not show it: ' + (e && e.message || e))) } : false,
       it.kind === 'web' ? { label: 'Open in my browser', fn: () => api && api.openExternal(it.url).catch(() => toast('Could not open the browser.')) } : false,
       it.kind === 'web' ? { label: 'Edit name and address…', fn: () => deskWebForm(it) } : false,
+      { label: 'Change icon…', fn: () => deskFaceForm(it) },
+      deskLook().dock && (deskDockItems().some((d) => d.id === it.id) ? { label: 'Take off the Dock', fn: () => deskDockKeep(it, false) } : { label: 'Keep in the Dock', fn: () => deskDockKeep(it, true) }),
       { label: 'Rename', fn: () => askName({ heading: 'Rename', name: it.name, maxLength: 80, onSave: (n) => { it.name = n.trim() || it.name; save(); renderDesktop(); } }) },
       it.kind !== 'folder' && it.parent ? { label: 'Move to the Desktop', fn: () => deskMove(it.id, null) } : false,
       ...(it.kind !== 'folder' ? folders.filter((f) => f.id !== it.parent).map((f) => ({ label: `Move to “${f.name}”`, fn: () => deskMove(it.id, f.id) })) : []),
@@ -218,23 +222,7 @@
     tile.title = it.kind === 'folder' ? `${it.name} (folder)` : it.kind === 'web' ? `${it.name}\n${webHost(it.url)} · needs internet\nDouble-click to open` : it.kind === 'file' ? `${it.name}${it.ext ? `.${it.ext}` : ''}\nKept in your Library · double-click to open` : `${it.name}\nDouble-click to start`;
     if (it.kind === 'web') tile.classList.add('web');
     if (it.kind === 'file') tile.classList.add('file');
-    const pic = el('span', 'dt-icon');
-    if (it.kind === 'folder') {
-      pic.classList.add('dt-folder');
-      const inside = deskIn(it.id).slice(0, 4);
-      for (const x of inside) { const m = el('span', 'dt-mini'); if (x.icon) { const img = el('img'); img.src = x.icon; img.alt = ''; m.append(img); } else m.textContent = x.name[0] || '?'; pic.append(m); }
-    } else if (it.icon) {
-      const img = el('img'); img.src = it.icon; img.alt = ''; img.draggable = false; pic.append(img);
-    } else if (it.kind === 'file') {
-      // a file: a page with its kind on it (PDF, FASTA…)
-      pic.classList.add('dt-file');
-      pic.textContent = (it.ext || 'file').slice(0, 5).toUpperCase();
-    } else {
-      pic.classList.add('dt-letter');
-      pic.textContent = (it.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase();
-      let h = 0; for (const ch of it.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-      pic.style.background = DESKTOP_TILE_COLOURS[h % DESKTOP_TILE_COLOURS.length];
-    }
+    const pic = deskFace(it); // yours if you chose one (44b-desk-dock.js)
     tile.append(pic, el('span', 'dt-name', it.name));
     tile.onclick = () => { deskUI.sel = it.id; document.querySelectorAll('.dt-tile.sel').forEach((t) => t.classList.remove('sel')); tile.classList.add('sel'); };
     tile.ondblclick = () => deskOpen(it);
@@ -356,7 +344,9 @@
     };
     grid.onclick = (e) => { if (e.target === grid) { deskUI.sel = null; grid.querySelectorAll('.dt-tile.sel').forEach((t) => t.classList.remove('sel')); } };
     wrap.append(grid);
-    view.replaceChildren(wrap);
+    const dock = deskDock();
+    wrap.classList.toggle('with-dock', !!dock);
+    view.replaceChildren(...[wrap, dock].filter(Boolean));
     renderDesktopGrid();
     renderDeskSide();
     applyDeskBg();

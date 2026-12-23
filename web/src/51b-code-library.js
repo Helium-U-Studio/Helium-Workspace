@@ -103,10 +103,10 @@
       await api.codeWrite(path, t.model.getValue());
       t.saved = version;
       lspSaved(t);
-      if (!quiet) toast(`Saved ${codeBase(path)}.`);
+      if (!quiet) toast(`Saved “${codeBase(path)}”.`);
       return true;
     } catch (e) {
-      toast(`${codeBase(path)} was not saved: ${String(e && e.message || e)}`);
+      toast(`“${codeBase(path)}” was not saved: ${String(e && e.message || e)}`);
       return false;
     } finally {
       t.busy = false;
@@ -191,10 +191,10 @@
     for (const t of inside) codeCloseTab(t.path, true);
     await codeRefresh();
     renderLibrary();
-    toast(`Deleted ${codeBase(path)}.`, { label: 'Undo', fn: async () => { try { await api.codeUndelete(kept, path); await codeRefresh(); renderLibrary(); } catch (e) { toast(String(e && e.message || e)); } } });
+    toast(`Deleted “${codeBase(path)}”.`, { label: 'Undo', fn: async () => { try { await api.codeUndelete(kept, path); await codeRefresh(); renderLibrary(); } catch (e) { toast(String(e && e.message || e)); } } });
   }
   async function codeVsCode(path) {
-    try { await api.codeOpenVscode(path || null); toast(path ? `Opening ${codeBase(path)} in VS Code…` : 'Opening your code folder in VS Code…'); } catch (e) { toast(String(e && e.message || e)); }
+    try { await api.codeOpenVscode(path || null); toast(path ? `Opening “${codeBase(path)}” in VS Code…` : 'Opening your code folder in VS Code…'); } catch (e) { toast(String(e && e.message || e)); }
   }
   function codeMenu(t) {
     const row = t.closest('[data-code-path]');

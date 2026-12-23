@@ -460,7 +460,7 @@
       row.append(lab, seg);
       body.append(row);
     }
-    body.append(el('p', 'set-hint mcp-note', 'Never shared, whatever is turned on and whether or not Private is on: anything Sensitive, anything on the streaming hide-list, locked notes, the Vault, Watch, passwords and file paths. Claude cannot change these permissions either. What it adds, changes or deletes can be undone with Ctrl+Z, except settings and music links.'));
+    body.append(el('p', 'set-hint mcp-note', 'Never shared, whatever is turned on and whether or not Private is on: anything Sensitive, anything on the streaming hide-list, locked notes, the Vault, Internet, passwords and file paths. Claude cannot change these permissions either. What it adds, changes or deletes can be undone with Ctrl+Z, except settings and music links.'));
   }
   function mcpActivity(body) {
     if (asstUI.asking) body.append(el('p', 'mcp-asking', 'A question is waiting for your Allow or Deny.'));

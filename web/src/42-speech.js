@@ -153,7 +153,7 @@
   }
   async function sttImport() {
     if (sttUI.job) return;
-    try { const name = await api.sttImport(); if (name) toast(`Using ${name} for speech-to-text.`); } catch (e) { toast('That model could not be used: ' + e); }
+    try { const name = await api.sttImport(); if (name) toast(`Using “${name}” for speech-to-text.`); } catch (e) { toast('That model could not be used: ' + e); }
     await sttRefresh();
     sttRepaint();
   }

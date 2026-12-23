@@ -188,3 +188,21 @@ The message says why: the core file is not Live2D Cubism Core for Web, the model
 - **"Helium has a window open, so it could not ask":** close the editor or dialog that is open in Helium, then ask Claude again.
 - **"Something changed in Helium while the question was open":** nothing was kept. Ask again; Claude reads the new state first.
 - **Something Claude changed is wrong:** Ctrl+Z, or Settings › Data › Restore for something older.
+
+## Downloads from Library › Online (3.3.1)
+
+- **"The site sent a web page instead of the file":** the site wants a login or a click. Press **Open its page**: it opens in Library › Browser, and a PDF you save there goes into your Library.
+- **"answered with an error (404)":** no free copy could be fetched. The article may have been taken down, or its licence may not allow a PDF. **Find a free copy** on another result of the same paper may help.
+- **A download stopped by itself:** Helium was closed. Open Downloads and press Try again.
+
+## Internet (3.3.1)
+
+- **"Can't reach this page" where a video should be:** up to 3.3.0 on Windows, Helium itself could cause this. Reload the tab in 3.3.1. If it still shows, the site or its advert is not answering.
+- **A sign-in window does not open:** it is a pop-up. Press **Pop-ups** in the bar and pick **Open them in new tabs** for that site. A few sites need their window to talk back to the page, and that does not work in a tab: sign in on the site's own page instead.
+- **An open tab is gone after a restart:** open tabs are not kept. Press the star to keep a page as a site.
+
+## Split view (3.3.1)
+
+- **"Internet is already open in another part":** it can be in one part at a time. Library › Browser can be open beside it.
+- **A part shows no side panel:** it is narrower than 900 pixels. Press ☰ in the part's bar.
+- **It feels heavy with four parts:** each part is a whole page. Close one with ✕.

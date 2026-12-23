@@ -43,6 +43,7 @@
     save({ quiet: true });
   }
   function gmailSchedule() {
+    if (PANE) return paneAsk('gmailSchedule');
     clearInterval(gmail.timer);
     gmail.timer = 0;
     if (!gmailOn()) return;

@@ -36,10 +36,13 @@
     if (!['calendar', 'notes', 'settings'].includes(state.mode)) { try { renderMini(); renderSidePanel(); } catch (e) { console.error(e); } }
     try { paintWidgets(); } catch { /* the panel may not be built yet */ }
     if (state.mode === 'watch') watchPrivacyApply();
+    // the parts of a split view are drawn again too, before the veil goes
+    await Promise.all(splitUI.parts.filter((p) => p && p.pane).map((p) => p.pane.privacy({ on: PV.on, level: PV.level, notices: PV.notices, hotkey: PV.hotkey, hideFromCapture: PV.hideFromCapture }).catch(() => {})));
     for (let i = 0; i < PV_VEIL_FRAMES; i++) await new Promise((r) => requestAnimationFrame(r));
     veil.hidden = true;
   }
   async function pvSet(on, opts = {}) {
+    if (PANE) return paneAsk('pvSet', on, opts);
     if (!api || !api.privacySet) { pvApply({ ...PV, on }); return pvRedraw(); }
     const veil = $('#pv-veil');
     if (on) { veil.hidden = false; PV.on = true; document.body.classList.add('pv-on'); PV.retitle && PV.retitle(); } // on: covered before Rust even answers
@@ -71,10 +74,17 @@
   // and, when Private goes off, cards drawn while it was on are drawn again in full
   function pvAlertsRedraw() {
     document.querySelectorAll('#alerts .alert').forEach((a) => {
-      if (!PV.on) { const rebuild = a._pvRebuild; if (rebuild) { a.remove(); rebuild(); } return; }
+      if (!PV.on) {
+        const rebuild = a._pvRebuild;
+        if (rebuild) { a.remove(); rebuild(); }
+        else if (a._pvWords) { for (const [n, kids] of a._pvWords) n.replaceChildren(...kids); a._pvWords = null; }
+        return;
+      }
       if (!a._pvRebuild && a.dataset.key) a._pvRebuild = null; // one shown before Private: its words go now
-      a.querySelectorAll('.a-title, .a-when').forEach((n) => n.replaceChildren());
+      // the words leave the page and wait here (before 3.3.1 they were lost, and an empty card stayed)
       const k = a.querySelector('.a-kind');
+      if (!a._pvWords && !a._pvRebuild) a._pvWords = [...a.querySelectorAll('.a-title, .a-when, .a-kind')].map((n) => [n, [...n.childNodes]]);
+      a.querySelectorAll('.a-title, .a-when').forEach((n) => n.replaceChildren());
       if (k) k.textContent = PV_GENERIC;
     });
     if ($('#alarm-ring') && !$('#alarm-ring').hidden && PV.on) $('#ar-label').textContent = PV_GENERIC;
@@ -92,7 +102,7 @@
   function pvSettingsRows() {
     const rows = [
       { label: 'Private (streaming safe)', hint: PV.on ? 'On. Turning it off asks first.' : `Off. The button at the top, or ${PV.hotkey} from any program, turns it on at once.`, button: PV.on ? 'Turn off…' : 'Turn on', action: pvToggle },
-      { label: 'What Private hides', hint: 'Standard: secrets, anything marked Sensitive, locked notes, your name, email addresses, file paths, the weather place, the Gmail card, private Watch sites and Helium’s other windows. Strict: every title of events, tasks, notes, cards and files as well.',
+      { label: 'What Private hides', hint: 'Standard: secrets, anything marked Sensitive, locked notes, your name, email addresses, file paths, the weather place, the Gmail card, private web sites and Helium’s other windows. Strict: every title of events, tasks, notes, cards and files as well.',
         options: [['standard', 'Standard'], ['strict', 'Strict']], get: () => PV.level, set: (v) => pvSet(PV.on, { level: v }) },
       { label: 'Notifications while Private is on', hint: 'Reminders, alarms, lab timers, focus timers and Gmail alerts.',
         options: [['generic', 'Show “Notification” with no text'], ['hold', 'Hold them until Private is off']], get: () => PV.notices, set: (v) => pvSet(PV.on, { notices: v }) },

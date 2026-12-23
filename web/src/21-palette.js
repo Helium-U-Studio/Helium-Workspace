@@ -256,6 +256,7 @@
   }
 
   function openPalette(show, preset) {
+    if (PANE) return paneAsk('openPalette', show, preset);
     const o = $('#palette');
     const open = show === undefined ? o.hidden : !!show;
     clearTimeout(palTimer);
@@ -295,14 +296,14 @@
   // ---------- web searches offered in Ctrl+K, the Widgets card and the Desktop (they open the browser; nothing is fetched here) ----------
   const SEARCH_SCOPES_MAX_SITES = 10;
   const WEB_PREFIX = /^\?\s*/;
-  // where results open: the browser, or (Show results here) the Helium Reader window
-  const webInApp = () => !!(api && api.readerOpen && state.settings.webInApp);
+  // where results open: your browser, or (Show results here) a tab in Internet
+  const webInApp = () => !!(watchHas() && state.settings.webInApp);
   function webSearch(scope, text) {
     const words = String(text || '').trim().slice(0, 500);
     if (!words) return toast('Type what to search for first.');
     if (!api) return toast('This needs the desktop app.');
-    const open = webInApp() ? api.readerOpen(scope.url(words)) : api.openExternal(scope.url(words));
-    open.then(() => { if (!$('#palette').hidden) openPalette(false); }).catch(() => toast(webInApp() ? 'Could not open the reader window.' : 'Could not open the browser.'));
+    if (webInApp()) { if (!$('#palette').hidden) openPalette(false); return browseHere(scope.url(words), 'watch', words); }
+    api.openExternal(scope.url(words)).then(() => { if (!$('#palette').hidden) openPalette(false); }).catch(() => toast('Could not open the browser.'));
   }
   const webRows = (text) => searchScopes().map((sc) => ({ kind: 'action', title: `${sc.label} for “${text.slice(0, 60)}”`, hint: webInApp() ? 'opens here' : 'opens browser', fn: () => webSearch(sc, text) }));
   // A search box for the web: words, which site, and Search. Used by the Widgets card and the Desktop.
@@ -326,10 +327,10 @@
     const opts = el('div', 'web-opts');
     const here = el('label', 'web-here');
     const tick = el('input');
-    tick.type = 'checkbox'; tick.checked = webInApp(); tick.disabled = !(api && api.readerOpen);
+    tick.type = 'checkbox'; tick.checked = webInApp(); tick.disabled = !watchHas();
     tick.onchange = () => { state.settings.webInApp = tick.checked; save(); document.querySelectorAll('.web-here input').forEach((t) => { t.checked = tick.checked; }); };
     here.append(tick, document.createTextNode(' Show results here'));
-    here.title = 'Open results in Helium’s own reader window instead of your browser';
+    here.title = 'Open results in a tab in Internet, inside Helium, instead of your browser';
     const more = el('button', 'web-more', 'Sites…');
     more.type = 'button'; more.title = 'Choose the sites listed here'; more.setAttribute('aria-label', 'Choose the sites listed here');
     more.onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); searchScopesMenu(r.left, r.bottom + 4); };

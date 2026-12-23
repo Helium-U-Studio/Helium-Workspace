@@ -21,6 +21,10 @@
 //! hidden "keeper" webview on Watch's profile keeps the browser process, and with it session-only
 //! sign-ins, alive while every tab sleeps.
 //!
+//! 3.3.1: on screen this section is called Internet; the code keeps the name Watch (its labels, its
+//! profile folder and the saved data are all named so). Each tab has an address bar (`go`, `step`,
+//! `watch-page` events). A pop-up no longer replaces the page it came from: see `on_new_window`.
+//!
 //! Threading: every function here is called from an async command (creating a webview from a
 //! synchronous command deadlocks on Windows, wry#583). Webviews are owned by Tauri and found by
 //! label; this module keeps no handles of its own, so closing a tab is the only thing that ends it.
@@ -32,7 +36,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tauri::{
-    webview::{DownloadEvent, NewWindowResponse, WebviewBuilder},
+    webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder},
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, Runtime, Url, WebviewUrl,
 };
 
@@ -57,27 +61,53 @@ pub const KEEPER_LABEL: &str = "watchkeep";
 /// Folder depth walked when measuring the profile before deleting it.
 const SIZE_DEPTH: usize = 12;
 
-/// Run in every Watch page (it has no access to the app). Keeps new-window links in the tab, and
-/// passes T (outside text boxes), Esc and F11 to the app for Stage mode.
+/// Run in every page of a tab (it has no access to the app). It passes T (outside text boxes), Esc,
+/// F11 and Ctrl+Tab to the app, says when the page is heard, and hands over the links a person
+/// clicks that ask for a new window, so they can open in a new tab.
+///
+/// On Windows this also runs inside every frame of the page (wry always adds scripts to frames
+/// there), and a frame is not covered by `on_navigation`. Up to 3.3.0 a player in a frame therefore
+/// left its own page for the reserved address as soon as it made a sound, and showed "can't reach
+/// this page, IP address could not be found". So only the top page may signal: a frame hands its
+/// keys to it with `postMessage`, and never navigates.
+///
+/// Pop-ups (`window.open`, and links in frames) are not touched here: they reach `on_new_window`.
 const PAGE_SCRIPT: &str = r#"(function () {
   var host = 'https://helium-watch.invalid/key/';
+  var top = window === window.top;
+  var KEYS = ['t', 'escape', 'f11', 'ctrltab', 'ctrlshifttab'];
+  function signal(what) {
+    if (top) { try { location.assign(host + what); } catch (err) { /* refused, as it should be */ } }
+    else { try { window.top.postMessage({ heliumKey: what }, '*'); } catch (err) { /* the frame is shut off */ } }
+  }
+  if (top) window.addEventListener('message', function (e) {
+    var k = e.data && e.data.heliumKey;
+    if (typeof k === 'string' && KEYS.indexOf(k) >= 0) signal(k);
+  });
   document.addEventListener('keydown', function (e) {
-    var t = e.target, typing = t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName || ''));
+    var t = e.target, typing = t && (t.isContentEditable || t.editContext || /^(input|textarea|select)$/i.test(t.tagName || ''));
     var k = e.key === 'Tab' && e.ctrlKey && !e.altKey && !e.metaKey ? (e.shiftKey ? 'ctrlshifttab' : 'ctrltab')
       : e.key === 'Escape' ? 'escape' : e.key === 'F11' ? 'f11' : (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 't' || e.key === 'T')) ? 't' : '';
     if (!k) return;
     if (k === 'ctrltab' || k === 'ctrlshifttab') { e.preventDefault(); e.stopPropagation(); }
     if (k === 'escape' && document.fullscreenElement) return; // the page's own fullscreen goes first
-    try { location.assign(host + k); } catch (err) { /* refused, as it should be */ }
+    signal(k);
     if (k !== 'escape') e.preventDefault();
   }, true);
-  document.addEventListener('click', function (e) {
-    var a = e.target && e.target.closest && e.target.closest('a[target]');
-    if (a && a.target !== '_self' && a.href) a.target = '_self';
-  }, true);
-  window.open = function (u) { if (u) location.href = new URL(String(u), location.href).href; return window; };
-  // sound: is any audio or video playing, unmuted? Reported when it changes (Windows also reports
-  // it natively, with Web Audio included; the app takes either)
+  if (!top) return;
+  // a link you click that asks for a new window opens in a new tab. An empty link laid over the
+  // page (an advert's trick) is left to the pop-up rules.
+  function link(e) {
+    if (!e.isTrusted || e.defaultPrevented) return;
+    var a = e.target && e.target.closest && e.target.closest('a[href]');
+    if (!a || !/^https?:$/.test(a.protocol)) return;
+    var wants = e.button === 1 || e.ctrlKey || e.metaKey || (a.target && !/^_(self|parent|top)$/i.test(a.target));
+    if (!wants || !(a.textContent.trim() || a.querySelector('img,svg,picture,video'))) return;
+    e.preventDefault();
+    try { location.assign('https://helium-watch.invalid/open?' + encodeURIComponent(a.href)); } catch (err) { /* refused, as it should be */ }
+  }
+  window.addEventListener('click', link);
+  window.addEventListener('auxclick', function (e) { if (e.button === 1) link(e); });
   var loud = false, timer = 0;
   function check() {
     timer = 0;
@@ -85,7 +115,7 @@ const PAGE_SCRIPT: &str = r#"(function () {
     document.querySelectorAll('video,audio').forEach(function (m) { if (!m.paused && !m.ended && !m.muted && m.volume > 0) now = true; });
     if (now === loud) return;
     loud = now;
-    try { location.assign(host + (now ? 'audio-on' : 'audio-off')); } catch (err) { /* refused, as it should be */ }
+    signal(now ? 'audio-on' : 'audio-off');
   }
   ['playing', 'pause', 'ended', 'emptied', 'volumechange'].forEach(function (n) {
     document.addEventListener(n, function () { if (!timer) timer = setTimeout(check, 250); }, true);
@@ -165,7 +195,7 @@ pub fn test_base() -> Option<String> {
 pub fn parse_site(text: &str) -> Result<Url, String> {
     let url = Url::parse(text.trim()).map_err(|_| "That is not a web address.".to_string())?;
     if !allowed(&url) {
-        return Err("A Watch site has to start with https://".into());
+        return Err("A site has to start with https://".into());
     }
     Ok(url)
 }
@@ -177,6 +207,40 @@ pub fn signal_key(url: &Url) -> Option<&'static str> {
     }
     let last = url.path_segments()?.next_back()?.to_ascii_lowercase();
     SIGNAL_KEYS.iter().copied().find(|k| *k == last)
+}
+
+/// The link in a `/open?…` signal, when it is one a tab may load.
+pub fn signal_link(url: &Url) -> Option<Url> {
+    if url.scheme() != "https" || url.host_str() != Some(SIGNAL_HOST) || url.path() != "/open" {
+        return None;
+    }
+    let text = percent_decode(url.query()?)?;
+    let link = Url::parse(&text).ok()?;
+    // an http link is asked for over https, like everything a tab opens
+    let link = if link.scheme() == "http" && !allowed(&link) {
+        Url::parse(&text.replacen("http://", "https://", 1)).ok()?
+    } else {
+        link
+    };
+    allowed(&link).then_some(link)
+}
+
+/// Undoes `encodeURIComponent`. None for anything that is not UTF-8 or is cut short.
+fn percent_decode(text: &str) -> Option<String> {
+    let b = text.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = b.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 pub fn profile(data_dir: &Path) -> PathBuf {
@@ -200,10 +264,8 @@ pub fn open<R: Runtime>(
     data_dir: &Path,
     #[allow(unused_variables)] browser_args: &str,
 ) -> Result<String, String> {
-    let label = label(id).ok_or("That Watch site has a bad id.")?;
-    let bounds = bounds
-        .clean()
-        .ok_or("That is not a place for a Watch tab.")?;
+    let label = label(id).ok_or("That site has a bad id.")?;
+    let bounds = bounds.clean().ok_or("That is not a place for a tab.")?;
     if let Some(w) = app.get_webview(&label) {
         w.set_bounds(bounds.rect()).map_err(|e| e.to_string())?;
         w.show().map_err(|e| e.to_string())?;
@@ -212,7 +274,7 @@ pub fn open<R: Runtime>(
         return Ok(label);
     }
     if open_labels(app).len() >= MAX_OPEN {
-        return Err(format!("{MAX_OPEN} Watch tabs are open. Close one first."));
+        return Err(format!("{MAX_OPEN} tabs are open. Close one first."));
     }
     let url = parse_site(url)?;
     ensure_keeper(app, data_dir, browser_args);
@@ -223,8 +285,6 @@ pub fn open<R: Runtime>(
     let nav_label = label.clone();
     let new_app = app.clone();
     let new_label = label.clone();
-    let dl_app = app.clone();
-    let dl_label = label.clone();
     let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
         .data_directory(profile(data_dir))
         .initialization_script(PAGE_SCRIPT)
@@ -237,26 +297,35 @@ pub fn open<R: Runtime>(
                 );
                 return false;
             }
+            if u.host_str() == Some(SIGNAL_HOST) {
+                // a link the person clicked that asks for a new tab
+                if let Some(link) = signal_link(u) {
+                    tell_popup(&nav_app, &nav_label, &link, true);
+                }
+                return false;
+            }
             allowed(u)
         })
+        // Everything else that asks for a new window: it never opens one, and it never replaces the
+        // page it came from. The app says a pop-up was blocked, or opens a tab where you allowed it.
         .on_new_window(move |u, _| {
             if allowed(&u) {
-                if let Some(w) = new_app.get_webview(&new_label) {
-                    let _ = w.navigate(u);
-                }
+                tell_popup(&new_app, &new_label, &u, false);
             }
             NewWindowResponse::Deny
         })
-        .on_download(move |_, ev| {
-            if let DownloadEvent::Requested { url, .. } = ev {
-                let _ = dl_app.emit_to(
-                    "main",
-                    "watch-download",
-                    json!({ "label": dl_label, "url": url.as_str() }),
-                );
-            }
-            false
-        });
+        .on_page_load(|w, load| {
+            tell_page(&w, load.event() == PageLoadEvent::Started, load.url());
+        })
+        .on_document_title_changed(|w, title| {
+            let title: String = title.chars().filter(|c| !c.is_control()).take(120).collect();
+            let _ = w.emit_to(
+                "main",
+                "watch-page",
+                json!({ "label": w.label(), "title": title, "url": w.url().ok().filter(allowed).map(|u| u.to_string()) }),
+            );
+        })
+        .on_download(download_rule(app.clone(), label.clone(), data_dir.to_path_buf()));
     #[cfg(target_os = "windows")]
     let builder = builder.additional_browser_args(browser_args);
     let pos = LogicalPosition::new(bounds.x, bounds.y);
@@ -269,6 +338,111 @@ pub fn open<R: Runtime>(
     #[cfg(not(target_os = "windows"))]
     let _ = view;
     Ok(label)
+}
+
+/// Tells the page a tab asked for a new window. `link`: a link the person clicked.
+fn tell_popup<R: Runtime>(app: &AppHandle<R>, label: &str, url: &Url, link: bool) {
+    let _ = app.emit_to(
+        "main",
+        "watch-popup",
+        json!({ "label": label, "url": url.as_str(), "link": link }),
+    );
+}
+
+/// Tells the page where a tab is, for the address bar.
+fn tell_page<R: Runtime>(w: &tauri::Webview<R>, loading: bool, url: &Url) {
+    if allowed(url) {
+        let _ = w.emit_to(
+            "main",
+            "watch-page",
+            json!({ "label": w.label(), "url": url.as_str(), "loading": loading }),
+        );
+    }
+}
+
+/// What happens to a file a tab wants to save: PDF, EPUB and plain text go into the Library; other
+/// files are refused, and the page offers your own browser for them.
+///
+/// The keeper has the same rule. On Linux every webview of one profile shares its download events,
+/// and the first webview made (the keeper) is the one asked; `label` is empty for it.
+fn download_rule<R: Runtime>(
+    app: AppHandle<R>,
+    label: String,
+    data_dir: PathBuf,
+) -> impl Fn(tauri::Webview<R>, DownloadEvent<'_>) -> bool + Send + Sync + 'static {
+    // what was let through, by address: a refused download is also reported as finished (and failed)
+    let taken = std::sync::Mutex::new(Vec::<String>::new());
+    move |_, ev| match ev {
+        DownloadEvent::Requested { url, destination } => {
+            if let Some(name) = library_name(destination, &url) {
+                if let Some(to) = crate::reader::download_to(&name) {
+                    *destination = to;
+                    if let Ok(mut t) = taken.lock() {
+                        t.push(url.to_string());
+                    }
+                    let _ = app.emit_to(
+                        "main",
+                        "watch-download",
+                        json!({ "label": label, "url": url.as_str(), "library": name }),
+                    );
+                    return true;
+                }
+            }
+            let _ = app.emit_to(
+                "main",
+                "watch-download",
+                json!({ "label": label, "url": url.as_str() }),
+            );
+            false
+        }
+        DownloadEvent::Finished { url, path, success } => {
+            let ours = taken.lock().is_ok_and(|mut t| {
+                let at = t.iter().position(|u| *u == url.as_str());
+                at.map(|i| t.swap_remove(i)).is_some()
+            });
+            if ours {
+                crate::reader::download_done(&app, &data_dir, path, success);
+            }
+            true
+        }
+        _ => true,
+    }
+}
+
+/// The name a download gets when it belongs in the Library (PDF, EPUB, plain text), else none.
+/// The browser's own suggestion comes first: it knows the name the site sent.
+fn library_name(suggested: &Path, url: &Url) -> Option<String> {
+    let from_url = url
+        .path_segments()
+        .and_then(|mut s| s.next_back().map(str::to_string))
+        .unwrap_or_default();
+    let suggested = suggested
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    [suggested, from_url]
+        .into_iter()
+        .find(|n| crate::reader::library_kind(n))
+}
+
+/// Goes to an address in an open tab (the address bar). Only addresses a tab may load.
+pub fn go<R: Runtime>(app: &AppHandle<R>, label: &str, url: &str) -> Result<(), String> {
+    let url = parse_site(url)?;
+    let w = watch_view(app, label).ok_or("That tab is not open.")?;
+    w.navigate(url).map_err(|e| e.to_string())
+}
+
+/// Back, forward, reload or stop. Anything else is refused.
+pub fn step<R: Runtime>(app: &AppHandle<R>, label: &str, what: &str) -> Result<(), String> {
+    let w = watch_view(app, label).ok_or("That tab is not open.")?;
+    match what {
+        "back" => w.eval("history.back()"),
+        "forward" => w.eval("history.forward()"),
+        "stop" => w.eval("window.stop()"),
+        "reload" => w.reload(),
+        _ => return Err("A tab cannot do that.".into()),
+    }
+    .map_err(|e| e.to_string())
 }
 
 /// Windows only: the page's own fullscreen button reported to the app (for Stage mode), and
@@ -392,7 +566,7 @@ pub fn suspend<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<(), String
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
     use webview2_com::TrySuspendCompletedHandler;
     use windows::core::Interface;
-    let view = watch_view(app, label).ok_or("That Watch tab is not open.")?;
+    let view = watch_view(app, label).ok_or("That tab is not open.")?;
     let app = app.clone();
     let label = label.to_string();
     view.with_webview(move |pw| {
@@ -463,7 +637,7 @@ fn resume<R: Runtime>(view: &tauri::Webview<R>) {
 /// Mutes or unmutes a tab (Stream privacy covers a private site). Windows mutes the whole page,
 /// Web Audio included; elsewhere every audio and video element is muted.
 pub fn set_muted<R: Runtime>(app: &AppHandle<R>, label: &str, on: bool) -> Result<(), String> {
-    let view = watch_view(app, label).ok_or("That Watch tab is not open.")?;
+    let view = watch_view(app, label).ok_or("That tab is not open.")?;
     #[cfg(target_os = "windows")]
     {
         use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
@@ -494,12 +668,10 @@ pub fn set_bounds<R: Runtime>(
     label: &str,
     bounds: Bounds,
 ) -> Result<(), String> {
-    let bounds = bounds
-        .clean()
-        .ok_or("That is not a place for a Watch tab.")?;
+    let bounds = bounds.clean().ok_or("That is not a place for a tab.")?;
     match watch_view(app, label) {
         Some(w) => w.set_bounds(bounds.rect()).map_err(|e| e.to_string()),
-        None => Err("That Watch tab is not open.".into()),
+        None => Err("That tab is not open.".into()),
     }
 }
 
@@ -507,7 +679,7 @@ pub fn set_bounds<R: Runtime>(
 pub fn set_shown<R: Runtime>(app: &AppHandle<R>, label: &str, shown: bool) -> Result<(), String> {
     match watch_view(app, label) {
         Some(w) => if shown { w.show() } else { w.hide() }.map_err(|e| e.to_string()),
-        None => Err("That Watch tab is not open.".into()),
+        None => Err("That tab is not open.".into()),
     }
 }
 
@@ -519,7 +691,7 @@ const PAUSE_SCRIPT: &str = "document.querySelectorAll('video,audio').forEach(fun
 pub fn pause_media<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<(), String> {
     match watch_view(app, label) {
         Some(w) => w.eval(PAUSE_SCRIPT).map_err(|e| e.to_string()),
-        None => Err("That Watch tab is not open.".into()),
+        None => Err("That tab is not open.".into()),
     }
 }
 
@@ -582,21 +754,15 @@ fn ensure_keeper<R: Runtime>(
     // On Linux every webview on one profile shares one web context, and downloads are reported
     // to the context, so the keeper (made first) hears the tabs' downloads: it refuses them and
     // tells the page, as a tab does.
-    let dl_app = app.clone();
     let builder = WebviewBuilder::new(KEEPER_LABEL, WebviewUrl::External(blank))
         .data_directory(profile(data_dir))
         .on_navigation(|u| u.as_str() == "about:blank")
         .on_new_window(|_, _| NewWindowResponse::Deny)
-        .on_download(move |_, ev| {
-            if let DownloadEvent::Requested { url, .. } = ev {
-                let _ = dl_app.emit_to(
-                    "main",
-                    "watch-download",
-                    json!({ "label": "", "url": url.as_str() }),
-                );
-            }
-            false
-        });
+        .on_download(download_rule(
+            app.clone(),
+            String::new(),
+            data_dir.to_path_buf(),
+        ));
     #[cfg(target_os = "windows")]
     let builder = builder.additional_browser_args(browser_args);
     if let Ok(k) = main.add_child(
@@ -671,7 +837,7 @@ pub fn clear_profile(data_dir: &Path) -> Result<u64, String> {
     }
     let size = dir_size(&dir, 0);
     fs::remove_dir_all(&dir)
-        .map_err(|e| format!("Some of it is still in use ({e}). Close Watch and try again."))?;
+        .map_err(|e| format!("Some of it is still in use ({e}). Close Internet and try again."))?;
     Ok(size)
 }
 
@@ -766,6 +932,67 @@ mod tests {
             !allowed(&u("https://helium-watch.invalid/key/t")),
             "the signal host never loads"
         );
+    }
+
+    #[test]
+    fn a_clicked_link_is_read_back_and_checked() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        let link = |s: &str| signal_link(&u(s)).map(|l| l.to_string());
+        assert_eq!(
+            link(
+                "https://helium-watch.invalid/open?https%3A%2F%2Fexample.org%2Fa%3Fb%3Dc%26d%3D%25"
+            ),
+            Some("https://example.org/a?b=c&d=%".into())
+        );
+        assert_eq!(
+            link("https://helium-watch.invalid/open?http%3A%2F%2Fexample.org%2F"),
+            Some("https://example.org/".into()),
+            "asked for over https"
+        );
+        for bad in [
+            "https://helium-watch.invalid/open",
+            "https://helium-watch.invalid/open?",
+            "https://helium-watch.invalid/open?javascript%3Aalert(1)",
+            "https://helium-watch.invalid/open?file%3A%2F%2F%2Fetc%2Fpasswd",
+            "https://helium-watch.invalid/open?https%3A%2F%2Fhelium-watch.invalid%2Fkey%2Ft",
+            "https://helium-watch.invalid/open?https%3A%2F%2Fexample.org%2F%E0%A4",
+            "https://helium-watch.invalid/open?%2",
+            "https://example.org/open?https%3A%2F%2Fexample.org",
+        ] {
+            assert_eq!(link(bad), None, "{bad}");
+        }
+    }
+
+    // A frame's page must never be sent to the reserved address: on Windows this script runs in
+    // frames too, and a player that did so showed "can't reach this page" (fixed in 3.3.1).
+    #[test]
+    fn only_the_top_page_ever_navigates_to_signal() {
+        let uses: Vec<_> = PAGE_SCRIPT.match_indices("location.assign").collect();
+        assert_eq!(uses.len(), 2);
+        assert!(PAGE_SCRIPT.contains("if (top) { try { location.assign(host + what)"));
+        let link = PAGE_SCRIPT.find("helium-watch.invalid/open?").unwrap();
+        let frames_stop = PAGE_SCRIPT.find("if (!top) return;").unwrap();
+        assert!(frames_stop < link, "a frame has left the script by then");
+        assert!(
+            !PAGE_SCRIPT.contains("window.open ="),
+            "a pop-up never replaces the page"
+        );
+    }
+
+    #[test]
+    fn papers_and_books_are_named_for_the_library() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        let name = |p: &str, url: &str| library_name(Path::new(p), &u(url));
+        assert_eq!(
+            name("/tmp/Paper one.pdf", "https://a.org/get?id=1").as_deref(),
+            Some("Paper one.pdf")
+        );
+        assert_eq!(
+            name("", "https://a.org/x/book.EPUB").as_deref(),
+            Some("book.EPUB")
+        );
+        assert_eq!(name("/tmp/setup.exe", "https://a.org/setup.exe"), None);
+        assert_eq!(name("", "https://a.org/"), None);
     }
 
     #[test]

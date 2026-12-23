@@ -16,7 +16,7 @@
     try {
       const saved = await api.librarySave(new File([blob], name, { type: blob.type }));
       addLibraryFiles([saved]);
-      toast(`Saved to your Library: ${name}`, { label: 'Open', fn: () => { setMode('library'); libUI.tab = 'shelves'; renderLibrary(); } });
+      toast(`Saved to your Library: “${name}”`, { label: 'Open', fn: () => { setMode('library'); libUI.tab = 'shelves'; renderLibrary(); } });
       return true;
     } catch (e) { toast('Could not save it: ' + (e && e.message || e)); return false; }
   }

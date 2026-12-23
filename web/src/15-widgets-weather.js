@@ -327,6 +327,7 @@
   }
 
   function paintWidgets() {
+    if (PANE) return undefined; // Widgets are the host's
     return slow('draw widgets', () => keepPlace(() => paintWidgetsNow(), $('#widgets-body')));
   }
   function paintWidgetsNow() {
@@ -339,12 +340,14 @@
     body.replaceChildren(...[webSearchCard(), noteToSelfCard(), habitsCard(), weatherCard(), remindersCard(), calcCard(), newsCard(), gmailCard(), sttCard(), fidgetCard(), petCard(), gamesCard(), ambientCard(), toolsCard(), clockToolsCard(), worldCardSmall(), todayCard(), musicCard()].filter(Boolean));
   }
   function openWidgets() {
+    if (PANE) return paneAsk('openWidgets');
     $('#widgets').hidden = false;
     requestAnimationFrame(() => $('#widgets').classList.add('open'));
     paintWidgets();
     refreshWeather();
   }
   function closeWidgets() {
+    if (PANE) return paneAsk('closeWidgets');
     const p = $('#widgets');
     p.classList.remove('open');
     chessEndWorker(); // the computer stops thinking with the panel shut; it picks up when the Games card is shown again

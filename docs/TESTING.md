@@ -307,3 +307,23 @@ To check for growth by hand: Task Manager › Helium Workspace, note the memory,
   175 of 176 (the one that fails is "built-in screen capture", as before). 100 changes among 10,000 cards are worked
   out in about 70 ms in Node. **Not run on Windows or macOS.** The Mac layout was drawn on Linux; the place of the
   Mac's own window buttons was not seen.
+
+## 3.3.1: split view, Internet, downloads, the Desktop
+- `npm run test:js`: `test/cover.test.js` (what a message may say while Private is on; it also reads every message in the
+  source and fails on a name that is not in curly quotes) and `test/splits.test.js` (layouts, dividers, edges, saved ones).
+- `cargo test`: `a_pmc_article_is_fetched_from_pmcs_own_copy_first`, `a_stopped_download_is_remembered_once`,
+  `only_the_top_page_ever_navigates_to_signal`, `a_clicked_link_is_read_back_and_checked`,
+  `papers_and_books_are_named_for_the_library`, `a_download_is_written_in_our_folder_whatever_it_is_called`, and the new
+  station in `every_station_makes_clean_sound` and `voices_do_not_pile_up`.
+- In the app: "Online downloads (3.3.1)" (the stand-in answers 404 for Europe PMC's links, as in 2026, and for the newest
+  cloud version), "Small fixes (3.3.1)", "Split view (3.3.1)", "Desktop (3.3.1)", "View in Library (3.3.1)" and "Notes
+  beside a PDF (3.3.1)". The pop-up events are sent by `test_emit`, because a real one needs a real click.
+- Growth over time: "Split view" opens and closes a split 32 times and counts Tauri's listeners; they must not grow. A longer
+  run by hand (140 times) went from 567 to 613 MB with the listeners flat at 14. Before the fix found by this check it went
+  from 605 to 914 MB in 180.
+- By hand on Windows: play a video that is inside a frame (an embedded player) in Internet: it keeps playing with sound. A
+  site that opens an advert keeps its page. Drag a section to each side, each corner and onto a box. Put Internet beside
+  Notes and resize: the page follows. Type `wrac` in Library › Code. Download a PubMed Central paper.
+- Run on 23 Dec 2026, on Linux: 236 JS tests, 179 Rust tests (2 ignored) and 3 helper tests passed; in the app 180 of 181
+  (the one that fails is "built-in screen capture", as before). The Windows code was linted from Linux
+  (`cargo clippy --target x86_64-pc-windows-gnu`) and is clean. **Not run on Windows or macOS.**

@@ -120,6 +120,7 @@
   const seqError = (e) => { const m = String(e && e.message || e); return m === 'offline' ? 'No internet connection. Try again when you are online.' : m; };
   // looks at every waiting run; each one asks NCBI only when its time has come
   function seqSchedule() {
+    if (PANE) return paneAsk('seqSchedule');
     clearTimeout(seqUI.timer);
     seqUI.timer = 0;
     if (!seqRuns().some((r) => r.status === 'waiting' || (r.chim && r.chim.status === 'running') || (r.marker && r.marker.status === 'waiting'))) return;

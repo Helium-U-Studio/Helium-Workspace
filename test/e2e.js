@@ -2319,7 +2319,7 @@
     [...document.querySelectorAll('.sh-cbar .btn')].find((b) => b.textContent === 'Chart this').click(); await wait(100);
     const sel = q('.sh-cbar select'); sel.value = 'growth'; sel.dispatchEvent(new Event('change')); await wait(100);
     const svg = q('.sh-chart svg');
-    const drawn = !!svg && svg.querySelectorAll('circle').length === 3 && !!svg.querySelector('path') && /log/.test(svg.textContent) && /OD600/.test(svg.textContent) && !svg.querySelector('script');
+    const drawn = !!svg && svg.querySelectorAll('circle').length === 4 && /* three points and the legend's */ !!svg.querySelector('path') && /log/.test(svg.textContent) && /OD600/.test(svg.textContent) && !svg.querySelector('script');
     // Delete clears the selection; Undo brings it back
     td('C1').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); window.dispatchEvent(new MouseEvent('mouseup')); await wait(20);
     q('.sh-scroll').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })); await wait(50);
@@ -2333,7 +2333,7 @@
     const saved = d.sheets.length === 1 && d.sheets[0].cells.B5 === '=SUM(B2:B4)' && !('C1' in d.sheets[0].cells) && d.sheets[0].chart.type === 'growth' && d.sheets[0].chart.from === 'A1' && d.sheets[0].chart.to === 'B4';
     // the chart as a picture on the notes space
     const notesBefore = d.notes.length;
-    [...document.querySelectorAll('.sh-cbar .btn')].find((b) => b.textContent === 'Put on notes').click(); await wait(1500);
+    q('#sh-pic').click(); await wait(100); [...document.querySelectorAll('#ctx-menu .ctx-item')].find((b) => b.textContent === 'Put on notes').click(); await wait(1500);
     d = await inv('load_data');
     const onNotes = d.notes.length === notesBefore + 1 && d.notes[d.notes.length - 1].kind === 'image';
     // a FASTA file becomes a sheet of names, lengths and GC content
@@ -2351,6 +2351,47 @@
     await check('Sheets: typing values and formulas, errors shown, charts drawn and put on the notes space, FASTA import, saved',
       empty && shown === '1.05|#DIV/0|0.7' && range === 'A1:B4' && drawn && cleared && moved && saved && onNotes && !/^failed/.test(fasta),
       `empty state ${empty}; B5, C1, C2 show ${shown}; range ${range}; growth chart drawn ${drawn}; Delete clears ${cleared}; arrows move ${moved}; saved ${saved}; on the notes space ${onNotes}; FASTA ${fasta}`);
+  });
+
+  await safe('Sheet charts (3.4.2): only the filled cells, the right bottom axis, live as you type, values under the pointer, picking columns', async () => {
+    q('[data-mode=library]').click(); await wait(200); q('[data-lib-tab=sheets]').click(); await wait(250);
+    [...document.querySelectorAll('.lib-side-add')].find((b) => b.textContent === '+ New sheet').click(); await wait(300);
+    const td = (c, r) => q(`.sh-grid td[data-c="${c}"][data-r="${r}"]`), down = (n, more = {}) => { n.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ...more })); window.dispatchEvent(new MouseEvent('mouseup')); };
+    const press = (label) => { [...document.querySelectorAll('.sh-cbar .btn')].find((b) => b.textContent === label).click(); return wait(80); };
+    const note = () => q('.sh-cnote').textContent, words = () => [...document.querySelectorAll('.sh-svg text')].map((t) => t.textContent), lines = () => document.querySelectorAll('.sh-svg path[fill=none]').length;
+    const pickIn = (sel, v) => { const n = q(sel); n.value = v; n.dispatchEvent(new Event('change')); return wait(80); };
+    const tell = /Type some numbers/.test(words().join());
+    const paste = (text) => { const dt = new DataTransfer(); dt.setData('text/plain', text); q('.sh-scroll').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return wait(100); };
+    down(td(0, 0)); await paste('1\t2\t3\t4\n2\t3\t4\t5\n3\t4\t5\t6\n4\t5\t6\t7\n1\t6\t7\t8');
+    const live = lines() === 4 && /A1:D5/.test(note()); // charted without a press; 1 2 3 4 1 is data
+    // more cells than were filled
+    down(td(0, 0)); down(td(5, 9), { shiftKey: true }); await wait(50); await press('Chart this'); await pickIn('.sh-cbar select', 'growth');
+    const trimmed = lines() === 4 && !words().some((t) => /Column [EF]/.test(t)) && /Drawn from A1:D5/.test(note()) && q('.sh-crange').value === 'A1:F10';
+    await pickIn('.sh-cx', 'first'); const asked = lines() === 3 && /Column A is the bottom axis/.test(note()); await pickIn('.sh-cx', '');
+    await pickIn('.sh-cby', 'rows'); const byRows = lines() === 4 && /Row 1 is the bottom axis/.test(note()) && words().includes('Row 5'); await pickIn('.sh-cby', '');
+    // cells without numbers do not take the chart away
+    down(td(6, 9)); down(td(7, 17), { shiftKey: true }); await wait(50); await press('Chart this'); const kept = lines() === 4 && q('.sh-crange').value === 'A1:F10';
+    down(td(1, 2)); await wait(30); await press('Chart this'); const block = q('.sh-crange').value === '' && /A1:D5/.test(note());
+    // columns by their letters
+    down(q('.sh-grid th[data-col="1"]')); down(q('.sh-grid th[data-col="2"]'), { shiftKey: true }); await wait(50); const cols = q('.sh-ref').textContent === 'B1:C5'; await press('Chart this');
+    const two = lines() === 1 && /Column B is the bottom axis/.test(note());
+    const marks = q('.sh-grid th[data-col="2"]').classList.contains('ch-s') && document.querySelectorAll('.sh-grid td.ch-t').length === 2;
+    // typed cells
+    const cells = q('.sh-crange'); const type = async (v) => { cells.focus(); cells.value = v; cells.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await wait(80); };
+    await type('nonsense'); const refused = cells.value === 'B1:C5'; await type('d5:a1'); const typed = /A1:D5/.test(note()) && window.heliumDiagnostics.sheet().chart.from === 'A1';
+    await type(''); cells.blur(); await wait(50); down(td(0, 5)); await paste('5\t9\t9\t9'); const grows = /A1:D6/.test(note());
+    // the values under the pointer
+    const box = q('.sh-svg').getBoundingClientRect(); q('.sh-chart').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: box.left + box.width - 24, clientY: box.top + box.height / 2 })); await wait(30);
+    const tip = !q('.sh-tip').hidden && /9/.test(q('.sh-tip').textContent) && document.querySelectorAll('.sh-tiprow').length === 4;
+    q('.sh-chart').dispatchEvent(new PointerEvent('pointerleave')); const away = q('.sh-tip').hidden;
+    // text from a cell is never markup
+    down(td(1, 0)); await paste('<img src=x onerror=alert(1)>'); const inert = !q('.sh-svg img') && words().some((t) => t.startsWith('<img'));
+    q('.sh-fold').click(); await wait(200); const folded = !q('.sh-svg') && !!q('.sh-grid'); q('.sh-fold').click(); await wait(200); const back = !!q('.sh-svg svg');
+    await wait(400); const saved = (await inv('load_data')).sheets.find((x) => x.id === window.heliumDiagnostics.sheet().id); const kind = saved.chart.type === 'growth' && !saved.chart.from && !('x' in saved.chart);
+    [...document.querySelectorAll('.sh-wrap .lib-bar .btn')].find((b) => b.textContent === 'Delete sheet').click(); await wait(200);
+    q('[data-lib-tab=shelves]').click(); await wait(150); q('[data-mode=calendar]').click(); await wait(100);
+    const all = { tell, live, trimmed, asked, byRows, kept, block, cols, two, marks, refused, typed, grows, tip, away, inert, folded, back, kind };
+    await check('Sheet charts (3.4.2): only the filled cells, the right bottom axis, live as you type, values under the pointer, picking columns', Object.values(all).every(Boolean), JSON.stringify(all));
   });
 
   await safe('Sheets: more than one chart per sheet, and a chart put on a board card', async () => {
@@ -2375,7 +2416,7 @@
     let onCard = 'no card';
     if (card) {
       const n0 = (card.attach || []).length;
-      q('#sh-oncard').click(); await wait(150);
+      q('#sh-pic').click(); await wait(100); [...document.querySelectorAll('#ctx-menu .ctx-item')].find((b) => /^Put on a card/.test(b.textContent)).click(); await wait(150);
       const item = [...document.querySelectorAll('#ctx-menu .ctx-item')].find((b) => b.textContent === String(card.title).slice(0, 60));
       if (item) item.click();
       await wait(1500);
@@ -3340,6 +3381,37 @@
       good && size && glides && /^sw-(left|right)$/.test(kind) && done, `${JSON.stringify(seen)}; scale ${w.scale}, no card ${w.noCard}; switch glides ${glides} ${kind}, done ${done}`);
   });
 
+  await safe('The background keeps moving (3.4.2): through scrolling, presses, the bounce, open panels and windows, Mission Control, other sections, another window in front and after Stage', async () => {
+    const D = window.heliumDiagnostics, W = () => D.wall(), seen = {};
+    await at332.look('water'); q('#mode [data-mode=desktop]').click(); await wait(400); D.wallFocus(true);
+    [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await at332.until(() => q('.dbg')); await wait(200);
+    [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === 'Aurora').click(); await wait(200); q('.dbg .modal-foot .btn').click(); await wait(600);
+    // how much of the time that went by the background moved on, while `act` was done every 60 ms
+    const during = async (name, act, ms = 1500) => { const a = W(), t = performance.now(); while (performance.now() - t < ms) { act(); await wait(60); } const b = W(), gone = (performance.now() - t) / 1000; seen[name] = [Math.round((b.time - a.time) / gone * 100), b.draws - a.draws]; };
+    const wrap = () => q('.dt-wrap'); let k = 0;
+    await during('nothing', () => {});
+    await during('scrolling', () => { wrap().scrollTop = 200 + 150 * Math.sin(k++ / 3); });
+    await during('pressing', () => wrap().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 77, button: 2 })));
+    wrap().scrollTop = 1e6; await wait(200);
+    await during('bouncing', () => wrap().dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true })));
+    await at332.until(() => !D.feel().bouncing, 3000); wrap().scrollTop = 0;
+    q('#btn-cc').click(); await wait(300); await during('Control Centre', () => {}); q('#btn-cc').click(); await wait(300);
+    q('#btn-widgets').click(); await wait(300); await during('Widgets', () => {}); q('#widgets-close').click(); await wait(300);
+    q('#btn-new').click(); await wait(300); await during('a window', () => {}); q('#f-close').click(); await wait(300);
+    at332.key('F3'); await wait(400); const mc = !!q('.mc'); await during('Mission Control', () => {}); q('.mc').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await at332.until(() => !q('.mc'), 2000); const gone = !q('.mc');
+    for (const m of ['calendar', 'boards', 'settings']) { q(`#mode [data-mode=${m}]`).click(); await wait(400); await during(m, () => {}); }
+    q('#mode [data-mode=desktop]').click(); await wait(400); await during('back', () => {});
+    D.wallFocus(false); await wait(200); await during('another window in front', () => {}); D.wallFocus(true);
+    // Stage hides it whole, so it rests there, and goes on as soon as Stage is left
+    const film = document.createElement('video'); q('#view').append(film); const sb = D.stageWire(film); sb.click(); await wait(400);
+    const a = W().time; await wait(300); const rests = W().time === a && document.body.classList.contains('stage'); sb.click(); sb.remove(); film.remove(); await wait(300); await during('after Stage', () => {});
+    [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await at332.until(() => q('.dbg')); await wait(200);
+    [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === 'Default').click(); await wait(100); q('.dbg .modal-foot .btn').click(); await wait(200);
+    await at332.look('current');
+    await check('The background keeps moving (3.4.2): through scrolling, presses, the bounce, open panels and windows, Mission Control, other sections, another window in front and after Stage',
+      mc && gone && rests && Object.values(seen).every(([moved, draws]) => moved > 70 && draws >= 1), `% of the time moving, drawings: ${JSON.stringify(seen)}; Mission Control ${mc}, shut ${gone}; rests under Stage ${rests}`);
+  });
+
   await safe('Backgrounds (3.4.1): sharp unless blurred; blur behind glass from none; light colours of their own; pictures of them to choose from; a video is kept as one', async () => {
     const D = window.heliumDiagnostics, open = async () => { [...document.querySelectorAll('#side-desk .ds-row')].find((r) => /Background/.test(r.textContent)).click(); await at332.until(() => q('.dbg')); await wait(200); };
     const pic = (name) => [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === name), slide = (key, v) => { const r = q(`.dbg [data-dbg=${key}]`); r.value = String(v); r.dispatchEvent(new Event('input')); };
@@ -3453,7 +3525,7 @@
     await check('The greeting (3.4): a name from Settings, nothing after it when empty, and a line from history that a click changes', hello && other && none, `hello ${hello}, another ${other}, no name ${none}`);
   });
 
-  await safe('Living wallpapers (3.3.2): picked from Background, they move on the Desktop only while Helium is in front, stand still with less motion, and go without a trace', async () => {
+  await safe('Living wallpapers (3.3.2): picked from Background, they move, also behind another window, stand still with less motion, and go without a trace', async () => {
     const D = window.heliumDiagnostics, W = () => D.wall();
     D.wallFocus(true);
     q('#mode [data-mode=desktop]').click(); await wait(300);
@@ -3472,7 +3544,7 @@
     const gone = !W().on && !W().moving; // the current look shows it on the Desktop alone
     q('#mode [data-mode=desktop]').click(); await wait(400);
     D.wallFocus(false); await wait(300); const t2 = W().time; await wait(500);
-    const waits = W().time === t2 && !W().moving;
+    const behind = W().time > t2 && W().moving; // since 3.4.2 another window in front does not stop it
     D.wallFocus(true); await wait(300);
     const again = W().moving;
     await at332.choose('Motion', 'reduce'); q('#mode [data-mode=desktop]').click(); await wait(500);
@@ -3489,9 +3561,9 @@
     [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === 'Default').click(); await wait(200);
     [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await wait(200);
     const off = !W().on && !q('#wall');
-    await check('Living wallpapers (3.3.2): picked from Background, they move on the Desktop only while Helium is in front, stand still with less motion, and go without a trace',
-      four && day && moves && gone && waits && again && calm && safeBg && works && mem[2] - mem[1] < 60 && off,
-      `four different ${four} ${seen.map((s) => s[2]).join(' ')}; day ${day}; moves ${moves}; not in Calendar ${gone}; waits behind another app ${waits}, goes on ${again}; less motion ${calm}; cleaned ${safeBg}; 36 times: works ${works}, memory ${mem.join(' → ')} MB; off ${off}`);
+    await check('Living wallpapers (3.3.2): picked from Background, they move, also behind another window, stand still with less motion, and go without a trace',
+      four && day && moves && gone && behind && again && calm && safeBg && works && mem[2] - mem[1] < 60 && off,
+      `four different ${four} ${seen.map((s) => s[2]).join(' ')}; day ${day}; moves ${moves}; not in Calendar ${gone}; moves behind another app ${behind}, goes on ${again}; less motion ${calm}; cleaned ${safeBg}; 36 times: works ${works}, memory ${mem.join(' → ')} MB; off ${off}`);
   });
 
   await safe('Cards placed by hand (3.3.2): the first drag moves nothing else; put anywhere, pulled larger, by keyboard and menu; kept, undone, and laid out by themselves again', async () => {

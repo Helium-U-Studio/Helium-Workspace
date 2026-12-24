@@ -75,7 +75,7 @@ Desktop › **Background**.
 - **Blur**: of the background itself. Off shows every detail.
 - **Behind glass** (Glass and Water): how blurred it is behind cards, bars and menus. Off: it shows through clearly. Choosing **How clear** in Settings brings that setting's own blur back.
 - **Soften** lays the page's own colour over it, for easier reading.
-- What moves does so only while the Desktop is on screen and Helium is the window in front. "Less motion" keeps the living ones and videos still.
+- What moves keeps moving whatever you do: scroll, press, open things or click another program. It rests only while Helium is minimised. "Less motion" keeps the living ones and videos still.
 
 ## Cards where you want them (3.3.2)
 - **Drag a card by its top line** to put it anywhere; the others make room. **Pull its lower right corner** to resize it. Esc while dragging puts it back. Ctrl + Z undoes it.
@@ -436,8 +436,12 @@ Five tools over one sequence. All of them work with no internet, and nothing you
 - Keys: arrows move, Shift + arrows selects, Enter or F2 edits, Tab moves right, Delete clears, Ctrl + C copies, Ctrl + V pastes (from Excel or Sheets too).
 - **Import CSV** and **Export CSV** (comma, semicolon or tab). **From FASTA** turns a FASTA file into rows of name, length and GC%.
 - **Several charts**: the tabs above the chart switch between up to 6 charts per sheet; **+ Chart** adds one, ✕ removes the one shown.
-- **Put on a card…** attaches the chart as a picture to a board card you pick.
-- **Chart**: select the cells (first column = labels or x values), then pick Bar, Line, Scatter or **Growth curve (log scale)**. **Copy picture**, **Save PNG** or **Put on notes**.
+- **The chart draws itself** from the first block of numbers and grows as you add rows. Pick Bar, Line, Scatter or **Growth curve (log scale)**. Empty rows and columns are left out.
+- **To chart only some cells**, select them and press **Chart this**, or write them in the box beside it (`A1:D9`). With one cell selected it takes the whole block around it. An empty box means all the numbers again. The charted cells have a dashed frame, and each column's letter has the colour of its line.
+- **Bottom axis**: automatic uses the first column when it has a heading, holds words, or its numbers only go up (or only down). Otherwise that column is drawn too and the rows are counted. You can choose either yourself. **Each row is a series** turns the table round. A heading in the first row becomes the name.
+- **Point at the chart** to read the values. The line under it says which cells are drawn and what was left out.
+- **Picture ▾**: Copy picture, Save as PNG, Put on notes, or Put on a card… Pictures are dark on white.
+- **Pick whole columns or rows** by their letter or number (drag or Shift for more), everything with the corner or Ctrl + A. **Hide chart** gives the sheet the whole height.
 
 ## Gmail alerts (Widgets › Gmail; needs internet; Windows only)
 - **Set up**: type your Gmail address and an **app password**. Make one in your Google account: Security › 2-Step Verification (must be on) › App passwords. Your normal password will not work. **How to get an app password** opens that page.

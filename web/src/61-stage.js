@@ -122,6 +122,7 @@
     stageUI.before = document.activeElement;
     target.classList.add('stage-target');
     document.body.classList.add('stage', 'stage-' + kind);
+    wallRun(); // nobody sees the wallpaper under Stage
     if (kind === 'video') { target.focus({ preventScroll: true }); }
     // 3.0.1 test 5: Stage fills the screen, not only the window, and remembers what to go back to
     stageUI.fsBefore = appIsFullscreen();
@@ -133,6 +134,7 @@
     const { kind, el: target, before, fsBefore } = stageUI;
     if (target) target.classList.remove('stage-target');
     document.body.classList.remove('stage', 'stage-' + kind);
+    wallRun();
     stageUI.kind = ''; stageUI.el = null; stageUI.before = null; stageUI.fsBefore = null;
     if (fsBefore === false) appFullscreen(false, true); // they were not full screen before Stage
     if (before && before.isConnected && typeof before.focus === 'function') before.focus({ preventScroll: true });

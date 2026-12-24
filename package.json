@@ -1,6 +1,6 @@
 {
   "name": "calendar",
-  "version": "3.4.1",
+  "version": "3.4.2",
   "license": "MIT",
   "description": "Helium Workspace by Helium U Studios (Tauri + Rust)",
   "scripts": {

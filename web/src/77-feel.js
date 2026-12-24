@@ -82,7 +82,7 @@
       if (feel.bounce !== b) return;
       if (!b.n.isConnected || calmMotion()) return bounceEnd();
       const ms = Math.min(48, Math.max(0, now - b.last)); b.last = now;
-      wall.busy = Math.max(wall.busy, now + WALL_BUSY_MS); // the living wallpaper waits: all the time goes to this
+      wall.busy = Math.max(wall.busy, now + WALL_BUSY_MS); // how fast the living wallpaper is drawn is not judged by this
       if (!b.held) {
         if (now - b.wheel > BOUNCE_HOLD_MS) b.pull *= Math.exp(-ms / BOUNCE_LET_MS);
         const to = rubber(b.pull, BOUNCE_MAX_PX, 90);

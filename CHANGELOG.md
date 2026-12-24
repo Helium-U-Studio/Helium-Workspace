@@ -2,6 +2,23 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.4.2 — 2026-12-24
+### Added
+- **A sheet’s chart draws itself** from your numbers and grows as you add rows. Selecting cells is only needed to chart some of them, and you can also write them in a box, such as A1:D9.
+- **Point at a chart to read its values.** The charted cells have a dashed frame, and each column’s letter has the colour of its line.
+- **Choose the bottom axis**, make each row a line instead of each column, and name the side axis.
+- **Pick whole columns and rows** by their letter or number, everything with Ctrl + A, and hide the chart to see more of the sheet.
+### Fixed
+- **Charts counted empty cells.** They listed empty columns, stopped halfway across, and treated numbers along the bottom as words.
+- **A first column of plain numbers was missing from the chart.** It is now drawn too, unless it can be the bottom axis (it has a heading, or its numbers only go up).
+- The names no longer lie over the lines, a growth curve has steps between 1 and 10, and pressing Chart this on empty cells no longer takes the chart away.
+### Changed
+- **Charts are larger and have your theme’s colours.** As a picture they are still dark on white. The four picture buttons are one menu, Picture.
+- **The moving background never stops.** It used to wait while you scrolled, pressed something or had a panel open. Now it goes on through all of that, and also behind Mission Control, in other sections (Glass and Water) and when you click another program. Videos do the same.
+- It rests only when nobody can see it (Helium minimised, or something filling the screen in Stage) or with “Less motion”.
+### Good to know
+- It uses a little more power than before, because it also runs while another program is in front. A background that stands still uses none.
+
 ## 3.4.1 — 2026-12-23
 ### Added
 - **A fifth living background: Twinkling stars.** A clear sky where every star flares and fades in its own time.

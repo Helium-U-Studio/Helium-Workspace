@@ -279,10 +279,10 @@ body.look-g .widgets { top: 58px; right: 10px; bottom: 10px; border: 1px solid v
    ================================================================================================== */
 
 /* ----- things that float over a page: small menus, tool strips, pills, pop-ups ----- */
-body.look-g :is(.alert, .ar-box, .online-dock, .ink-bar, .note-format, .voice-pill, .flash-card, .fg-hub, .pet-say, .lock-card, .code-quick, .flash-picx, .ra-bar, .fs-pill, .split-bar, .fan-name, .mc-shot, .drop-veil-card, .split-ghost) {
+body.look-g :is(.alert, .ar-box, .online-dock, .ink-bar, .note-format, .voice-pill, .flash-card, .fg-hub, .pet-say, .lock-card, .code-quick, .flash-picx, .ra-bar, .fs-pill, .split-bar, .fan-name, .mc-shot, .drop-veil-card, .split-ghost, .sh-tip) {
   border-color: transparent; background: color-mix(in srgb, var(--g-frost, var(--panel)) var(--g-pop), transparent); box-shadow: var(--g-rim), 0 0 0 .5px #0000004d, 0 16px 40px -14px #000000a6;
   -webkit-backdrop-filter: blur(var(--g-blur)) saturate(1.7); backdrop-filter: blur(var(--g-blur)) saturate(1.7); --panel-2: color-mix(in srgb, var(--text) 9%, transparent); --line: color-mix(in srgb, var(--text) 17%, transparent); }
-body.look-glass :is(.alert, .ar-box, .online-dock, .ink-bar, .note-format, .code-quick, .ra-bar, .lock-card, .fg-hub, .flash-card, .drop-veil-card, .mc-shot, .split-ghost) { border-radius: 13px; }
+body.look-glass :is(.alert, .ar-box, .online-dock, .ink-bar, .note-format, .code-quick, .ra-bar, .lock-card, .fg-hub, .flash-card, .drop-veil-card, .mc-shot, .split-ghost, .sh-tip) { border-radius: 13px; }
 body.look-glass :is(.voice-pill, .fs-pill, .split-bar, .fan-name, .pet-say) { border-radius: 9px; }
 body.look-water :is(.alert, .ar-box, .online-dock, .code-quick, .lock-card, .fg-hub, .flash-card, .drop-veil-card, .mc-shot, .split-ghost) { border-radius: 28px; }
 body.look-water :is(.ink-bar, .note-format, .ra-bar, .voice-pill, .fs-pill, .split-bar, .fan-name) { border-radius: 99px; } body.look-water .pet-say { border-radius: 18px; }

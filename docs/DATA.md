@@ -146,6 +146,13 @@ Added in 3.4.0 (all optional; schema stays 9):
 | `desktop.look.quote` | boolean | the line under the greeting (true unless it is false) |
 | `desktop.cards.v` | 1 | set once the new cards (`clock`, `controls`, `mixer`) have been added to `hidden`, so they start off |
 
+Added in 3.4.2 (all optional; schema stays 9):
+
+| Where | Field | Notes |
+|---|---|---|
+| `sheets[].charts[]` | `x`: `"first"` or `"count"`; `by`: `"rows"`; `yName`: up to 60 characters | the bottom axis (not there: worked out), whether rows are the series, the name of the side axis. An empty `from` and `to` now means all the numbers |
+| `settings.prefs` | `sheetChart`: boolean, true | whether the chart is shown under the sheet |
+
 Added in 3.4.1 (all optional; schema stays 9):
 
 | Where | Field | Notes |

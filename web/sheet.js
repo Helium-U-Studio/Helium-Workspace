@@ -219,22 +219,85 @@
   // ---------- charts: the numbers in a range, as labels and series ----------
   // The first column holds the labels (or x values); each further column is one series, named
   // by its first row when that row is text.
-  function chartData(values, a, b) {
+  const blank = (v) => v === null || v === undefined || v === '';
+  const isText = (v) => typeof v === 'string' && v !== '' && !/^#(DIV\/0|CYCLE|NAME|REF|VALUE|NUM|ERR)$/.test(v);
+  /* What a chart draws from the cells a:b.
+     opt.by   'cols' (each column is a series, the usual) or 'rows'
+     opt.x    'first' (the first column is the bottom axis), 'count' (rows are counted, so the
+              first column is a series too), anything else: worked out
+     opt.sort in order of the bottom axis when that is numbers (for lines)
+     Empty rows and columns are left out wherever they are: a selection is usually larger than the
+     data. `series[].at` is the column (or row) it came from, `axis` that of the bottom axis, `box` the cells
+     without the empty ones around them; `left` names what has no numbers. */
+  function chartData(values, a, b, opt = {}) {
     const p = parseRef(a), q = parseRef(b);
     if (!p || !q) return null;
-    const c0 = Math.min(p.c, q.c), c1 = Math.max(p.c, q.c), r0 = Math.min(p.r, q.r), r1 = Math.max(p.r, q.r);
-    const at = (c, r) => values[refName(c, r)];
-    const header = c1 > c0 && [...Array(c1 - c0).keys()].some((i) => typeof at(c0 + 1 + i, r0) === 'string');
-    const start = header ? r0 + 1 : r0;
-    const labels = [], series = [];
-    const single = c1 === c0;
-    for (let c = single ? c0 : c0 + 1; c <= c1; c++) series.push({ name: header ? show(at(c, r0)) : single ? 'Values' : colName(c), values: [] });
-    for (let r = start; r <= r1; r++) {
-      labels.push(single ? String(r - start + 1) : show(at(c0, r)));
-      series.forEach((s, i) => { const v = at(single ? c0 : c0 + 1 + i, r); s.values.push(typeof v === 'number' ? v : null); });
+    const rows = opt.by === 'rows';
+    const span = (m, n) => Array.from({ length: Math.abs(m - n) + 1 }, (_, i) => Math.min(m, n) + i);
+    const get = rows ? (u, v) => values[refName(v, u)] : (u, v) => values[refName(u, v)];
+    const nameOf = (u) => (rows ? `Row ${u + 1}` : `Column ${colName(u)}`);
+    const cs = span(p.c, q.c), rs = span(p.r, q.r);
+    let us = rows ? rs : cs, vs = rows ? cs : rs;
+    vs = vs.filter((v) => us.some((u) => !blank(get(u, v))));
+    us = us.filter((u) => vs.some((v) => !blank(get(u, v))));
+    const none = { labels: [], series: [], xs: null, xName: '', header: false, first: false, axis: null, box: null, left: [] };
+    if (!us.length) return none;
+    const one = us.length === 1, rest = us.slice(1);
+    // a title above the table
+    while (!one && vs.length > 1 && isText(get(us[0], vs[0])) && rest.every((u) => blank(get(u, vs[0])))) vs = vs.slice(1);
+    const top = vs[0], cell = rows ? (u, v) => refName(v, u) : refName, box = [cell(us[0], top), cell(us[us.length - 1], vs[vs.length - 1])];
+    const header = vs.length > 1 && (one ? isText(get(us[0], top)) : rest.some((u) => isText(get(u, top))) || (blank(get(us[0], top)) && rest.every((u) => !blank(get(u, top)))));
+    if (header) vs = vs.slice(1);
+    const firsts = vs.map((v) => get(us[0], v)), known = firsts.filter((v) => typeof v === 'number');
+    // without a heading, numbers that go up and down are data, not a bottom axis
+    const inOrder = known.every((v, i) => !i || v >= known[i - 1]) || known.every((v, i) => !i || v <= known[i - 1]);
+    const first = !one && opt.x !== 'count' && (opt.x === 'first' || header || opt.sort === 'scatter' || firsts.some(isText) || inOrder);
+    const hasNumber = (u) => vs.some((v) => typeof get(u, v) === 'number');
+    const cand = first ? rest : us, used = cand.filter(hasNumber);
+    if (!used.length) return { ...none, left: cand.map(nameOf) };
+    const filled = vs.map((v) => used.some((u) => typeof get(u, v) === 'number'));
+    vs = vs.slice(filled.indexOf(true), filled.lastIndexOf(true) + 1);
+    let pts = vs.map((v, i) => ({ v, x: first ? get(us[0], v) : null, label: first ? show(get(us[0], v)) : String(i + 1) }));
+    const numeric = first && pts.every((t) => typeof t.x === 'number');
+    if (numeric && opt.sort) pts = pts.map((t, i) => [t, i]).sort((m, n) => m[0].x - n[0].x || m[1] - n[1]).map((m) => m[0]);
+    const num = (v) => (typeof v === 'number' ? v : null);
+    return {
+      labels: pts.map((t) => t.label),
+      series: used.map((u) => ({ name: header && !blank(get(u, top)) ? show(get(u, top)) : nameOf(u), at: u, values: pts.map((t) => num(get(u, t.v))) })),
+      xs: numeric ? pts.map((t) => t.x) : null,
+      xName: first ? (header && !blank(get(us[0], top)) ? show(get(us[0], top)) : nameOf(us[0])) : '',
+      header, first, box, axis: first ? us[0] : null, left: cand.filter((u) => !used.includes(u)).map(nameOf),
+    };
+  }
+  // the filled block around one cell, up to the empty rows and columns that surround it
+  function blockAround(values, c, r) {
+    let c0 = c, c1 = c, r0 = r, r1 = r;
+    const any = (ca, cb, ra, rb) => { for (let y = Math.max(0, ra); y <= rb; y++) for (let x = Math.max(0, ca); x <= cb; x++) if (!blank(values[refName(x, y)])) return true; return false; };
+    // down and up first: a table is mostly tall, and a row is quick to look at
+    for (let grew = true; grew;) {
+      grew = false;
+      while (r1 < MAX_ROWS - 1 && any(c0 - 1, c1 + 1, r1 + 1, r1 + 1)) r1++;
+      while (r0 > 0 && any(c0 - 1, c1 + 1, r0 - 1, r0 - 1)) r0--;
+      if (c0 > 0 && any(c0 - 1, c0 - 1, r0 - 1, r1 + 1)) { c0--; grew = true; }
+      if (c1 < MAX_COLS - 1 && any(c1 + 1, c1 + 1, r0 - 1, r1 + 1)) { c1++; grew = true; }
     }
-    const xs = single ? null : labels.map((l) => (/^[+-]?\d/.test(l) && Number.isFinite(Number(l)) ? Number(l) : null));
-    return { labels, series, xs: xs && xs.every((x) => x !== null) ? xs : null };
+    return any(c0, c1, r0, r1) ? [refName(c0, r0), refName(c1, r1)] : null;
+  }
+  // what a new chart shows: the block with the first number of the sheet; null without numbers
+  function chartRange(values) {
+    let at = null;
+    for (const [k, v] of Object.entries(values)) if (typeof v === 'number') { const p = parseRef(k); if (!at || p.r < at.r || (p.r === at.r && p.c < at.c)) at = p; }
+    return at && blockAround(values, at.c, at.r);
+  }
+  // steps of a log axis that hold lo and hi: 1, 2, 5, 10… while there is room, else powers of ten
+  function logTicks(lo, hi) {
+    const a = Math.floor(Math.log10(lo) + 1e-9), b = Math.ceil(Math.log10(hi) - 1e-9), out = [];
+    const wide = b - a > 3, step = Math.max(1, Math.ceil((b - a) / 8));
+    for (let k = a; k <= b + (wide ? step - 1 : 0); k += wide ? step : 1) for (const m of wide ? [1] : [1, 2, 5]) out.push(Number((m * 10 ** k).toPrecision(3)));
+    let i = 0, j = out.length - 1;
+    while (i < j - 1 && out[i + 1] <= lo * (1 + 1e-9)) i++;
+    while (j > i + 1 && out[j - 1] >= hi * (1 - 1e-9)) j--;
+    return out.slice(i, j + 1);
   }
   // "nice" axis steps: 1, 2 or 5 times a power of ten, about `count` of them
   function ticks(lo, hi, count = 5) {
@@ -246,7 +309,7 @@
     return out;
   }
 
-  const api = { colName, colIndex, refName, parseRef, rangeCells, evaluate, show, parseCsv, fromRows, toRows, used, fasta, chartData, ticks, MAX_COLS, MAX_ROWS };
+  const api = { colName, colIndex, refName, parseRef, rangeCells, evaluate, show, parseCsv, fromRows, toRows, used, fasta, chartData, chartRange, blockAround, ticks, logTicks, MAX_COLS, MAX_ROWS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Sheet = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -439,6 +439,7 @@
     watchUI.autoStage = on && auto;
     document.body.classList.toggle('stage', on);
     document.body.classList.toggle('stage-watch', on);
+    wallRun(); // nobody sees the wallpaper under Stage
     watchUI.last = '';
     if (PANE) HOST.full(PANE, on);
     if (on && !was) {

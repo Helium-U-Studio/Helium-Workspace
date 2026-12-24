@@ -16,7 +16,7 @@
   // are plain CSS (docs/ARCHITECTURE.md, "Looks and the wall").
   //
   // Ownership: `wall` holds the two layers, one animation frame and one timer at most. wallClose()
-  // lets all of them go; nothing runs while the page is hidden or another app is in front.
+  // lets all of them go; nothing runs while the window is minimised.
   const LOOKS = [['current', 'Helium'], ['glass', 'Glass'], ['water', 'Water']];
   const LOOK_CLEAR = [['clear', 'Clear'], ['balanced', 'Balanced'], ['frosted', 'Frosted']];
   // how a moving background is drawn: [ms between drawings, share of the screen's pixels]. It starts
@@ -25,9 +25,11 @@
   const WALL_STEPS = [[33, 1], [50, 1], [80, 1], [80, 0.75]];
   const WALL_NO_CARD = [120, 0.5]; // the "graphics card" is the processor
   const WALL_AGAIN_MS = 60 * 1000; // a step up is tried again after this, then after twice as long…
-  const WALL_PANEL_MS = 80; // with a panel open over it
-  const WALL_BUSY_MS = 160; // it waits this long after a scroll, so that all the time there is goes to that
-  const WALL_PRESS_MS = 450; // …and this long after a press: something is opening
+  const WALL_ELSEWHERE_MS = 50; // outside the Desktop, or behind another program's window, fewer drawings do
+  // It never waits for what you do. For this long after a scroll or a press its speed is only not
+  // judged: a late drawing then says nothing about the computer
+  const WALL_BUSY_MS = 160;
+  const WALL_PRESS_MS = 450;
   const WALL_FULL_W = 2560; // living wallpapers are drawn at the screen's own size, up to this
   const WALL_BEHIND_W = 480; // what is only seen softly, through a card
   const WALL_PIC_W = 2048; // your own picture, at most this wide on the graphics card
@@ -638,12 +640,13 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   function wallPace(now) {
     const gap = now - wall.prev;
     wall.prev = now;
-    if (!wall.timer || wall.noCard || gap > 500 || now < wall.busy) { wall.slow = 0; return; }
+    if (!wall.timer || wall.noCard || gap > 500 || wall.blurred || now < wall.busy) { wall.slow = 0; return; }
     wall.slow = gap > wall.due + WALL_SLOW_MS ? wall.slow + 1 : Math.max(0, wall.slow - 1);
     if (wall.slow > 15) { if (wall.level < WALL_STEPS.length - 1) { if (wall.up) wall.again *= 2; wall.up = false; wallStep(wall.level + 1); } else wall.slow = 0; } else if (wall.level && now - wall.since > wall.again) { wall.up = true; wallStep(wall.level - 1); }
   }
-  // the living wallpaper's clock: only on the Desktop, in front, and with motion allowed
-  const wallFront = () => state.mode === 'desktop' && !document.hidden && !wall.blurred && !calmMotion() && !document.querySelector('.mc, .agenda-full, .lock-screen');
+  // The living wallpaper's clock: wherever it can be seen, and motion is allowed. Nothing
+  // you do stops it, another window neither (it may be beside Helium, or be a dialog of Helium's own). Stage and the lock screen cover it whole.
+  const wallFront = () => !!wall.box && wall.box.isConnected && !document.hidden && !calmMotion() && !document.querySelector('body.stage, .lock-screen');
   const wallMoves = () => !!wall.gl && ['live', 'video'].includes(wallBg().kind) && wallFront();
   function wallRun() {
     clearInterval(wall.day);
@@ -655,11 +658,11 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     const step = () => {
       wall.timer = 0;
       if (!wallMoves()) return;
-      const now = performance.now(), idle = now >= wall.busy, open = !$('#cc-pop').hidden || !$('#widgets').hidden || !!document.querySelector('.overlay:not([hidden])');
-      if (idle) wall.time += Math.min(0.25, (now - wall.last) / 1000);
+      const now = performance.now();
+      wall.time += Math.min(0.25, (now - wall.last) / 1000);
       wall.last = now;
-      if (idle) wallLater(true);
-      wall.due = open ? Math.max(WALL_PANEL_MS, wall.every) : wall.every;
+      wallLater(true);
+      wall.due = state.mode === 'desktop' && !wall.blurred ? wall.every : Math.max(WALL_ELSEWHERE_MS, wall.every);
       wall.timer = setTimeout(step, wall.due);
     };
     wall.timer = setTimeout(step, wall.every);
@@ -672,8 +675,9 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     }, { passive: true, capture: true });
     document.addEventListener('pointerdown', () => { wall.busy = Math.max(wall.busy, performance.now() + WALL_PRESS_MS); }, { passive: true, capture: true });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) wallLater(true); wallRun(); });
-    window.addEventListener('blur', () => { wall.blurred = true; wallRun(); });
-    window.addEventListener('focus', () => { wall.blurred = false; wallRun(); });
+    // a press into a player or another page inside Helium takes the focus from this one, not from the app
+    window.addEventListener('blur', () => setTimeout(() => { wall.blurred = !document.hasFocus(); }, 0));
+    window.addEventListener('focus', () => { wall.blurred = false; });
   }
 
   // ----- the choice in Settings: three small pictures -----
@@ -714,7 +718,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   };
   // how far the drawn cards are from the page's own, in px: 0 while scrolling and bouncing
   window.heliumDiagnostics.wallOff = () => { const m = wall.move, n = m && m.wrap.querySelector('.hd-card'); if (!n) return null; const p = m.panes[[...m.wrap.querySelectorAll(WALL_CARDS)].filter((x) => { const r = x.getBoundingClientRect(); return r.width >= 8 && r.height >= 8; }).indexOf(n)], hold = wall.hold.getBoundingClientRect(), r = n.getBoundingClientRect(); return Math.hypot(hold.left + p[0] - r.left, hold.top + p[1] - r.top); };
-  window.heliumDiagnostics.wallFocus = (on) => { wall.blurred = !on; wallRun(); };
+  window.heliumDiagnostics.wallFocus = (on) => { wall.blurred = !on; };
   // as on a computer with a graphics card, for looking at it on one without
   window.heliumDiagnostics.wallFull = () => { wall.noCard = false; wallStep(0); wall.lay = true; wallLater(true); };
   // small pictures of the living wallpapers for the choice of background, drawn once for each theme

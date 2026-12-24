@@ -49,6 +49,7 @@
     startOn: 'desktop', // 'desktop' or 'last': which section the app opens on
     onlineSearch: true, // offer web searches in Ctrl + K (they open your browser; nothing is sent until one is picked)
     focusWork: 25, focusBreak: 5, // focus timer lengths, minutes
+    sheetChart: true, // Sheets: the chart is shown under the sheet
     focusChartBy: 'day', // the focus log chart: 'day' (14 days) or 'week' (12 weeks)
     notesBg: '', // background colour of the notes space; '' = the theme's own
     ytVolume: 80, dockPos: null, // YouTube player volume (0-100) and where the online player was dragged to

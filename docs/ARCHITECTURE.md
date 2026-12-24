@@ -1256,8 +1256,15 @@ timer, so the system's "sharing" indicator goes away. Nothing is sent anywhere.
 `sheet.js` is pure: `parseRef`, a recursive-descent formula evaluator with cycle detection
 (a cell on the current evaluation path gives `#CYCLE`), CSV and FASTA readers, and `chartData`.
 `37-sheets.js` owns the grid view and keeps `state.sheets` (cells stored as typed; formulas
-worked out on display, cached per render). Charts are SVG strings built from `chartData`; PNG
-copies go through an off-screen canvas and `media_save`.
+worked out on display, cached per render). `37b-sheet-chart.js` draws the charts (3.4.2): SVG strings built from
+`chartData`, in the theme's colours on the page and dark on white as a picture; PNG copies go through an off-screen canvas
+and `media_save`.
+
+What is drawn is decided in `sheet.js`, without the page. `chartRange` finds the block a chart without chosen cells shows,
+`chartData` drops the empty rows and columns, finds the heading row and decides whether the first column is the bottom axis: when
+it has a heading, holds words, or its numbers only go one way. Until 3.4.1 empty cells counted, and one of them in the first
+column turned its numbers into words. `chartUI.drawn` keeps the last drawing's points for the hover; its listeners are on the
+chart's own element and go with it.
 
 ## Frontend structure
 
@@ -1698,7 +1705,7 @@ stateDiagram-v2
 and the Dock. `dockGrow` keeps one animation frame at most and works from where the icons rest. Nothing runs when the
 Dock is off or motion is reduced.
 
-## Looks and the wall (3.3.2 to 3.4.1, decisions 051, 054 and 056)
+## Looks and the wall (3.3.2 to 3.4.2, decisions 051, 054 and 056)
 `76-looks.js` and `web/looks.css`, with the colours of the day in `web/wall.js` (pure, tested).
 
 ```mermaid
@@ -1735,10 +1742,14 @@ was tested against every pane.
   blur) and `wall-gl` while the canvases draw the panes. Without `wall-gl`, both looks are plain CSS (`backdrop-filter`): no WebGL,
   or a GIF, which cannot be read frame by frame.
 - **When it draws**: on a change (`wallLater`), on a scroll (`'scroll'`: nothing is measured again), and for a moving background 30
-  times a second. `wallMoves()` decides the last: on the Desktop, in front, not covered, motion allowed. It waits during a
-  scroll or bounce and for 0.45 s after a press. Otherwise nothing runs.
+  times a second. `wallMoves()` decides the last: a wallpaper that moves is on the page, the window is not
+  minimised, Stage and the lock screen do not cover it, motion is allowed. Since 3.4.2 nothing the user does makes it wait: not a
+  scroll, a bounce, a press, an open panel or window, or another program's window in front. Outside the Desktop and behind another
+  window it is drawn 20 times a second instead of 30. Until 3.4.1 it waited during a scroll and for 0.45 s after a press, to leave
+  that time to the scroll. Since the panes became cheap to draw (3.4.1) that is no longer needed, and the stopping was easy to see.
 - **Slow computers** (`wallPace`): drawings that come 28 ms late, many times over, take it down a step of `WALL_STEPS`: first fewer a
   second, last 0.75 of the pixels, never less. A step up is tried again after a minute.
+  Drawings within 0.16 s of a scroll or 0.45 s of a press (`wall.busy`), or behind another window, do not count.
 - **looks.css** groups every surface of `styles.css` and shapes each group once per look, from variables (`--c-fill`, `--c-edge`,
   `--c-r`…). A new surface has to join a group: `test/looks.test.js` fails otherwise.
 - **Lifetimes**: `wall` owns both layers, the media element, one frame, one timer. `wallClose()` loses the contexts on purpose, so
@@ -1752,8 +1763,8 @@ stateDiagram-v2
   Off --> Drawing: Glass, Water, or a living wallpaper
   Drawing --> Still: nothing moves
   Still --> Drawing: a scroll, a resize, something redrawn
-  Drawing --> Waiting: a scroll, a press, another window in front
-  Waiting --> Drawing: 0.16 to 0.45 s later, or in front again
+  Drawing --> Waiting: minimised, or covered by Stage
+  Waiting --> Drawing: seen again
   Drawing --> Plain: the context is lost
   Plain --> Off: Helium
   Still --> Off: Helium

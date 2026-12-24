@@ -1430,9 +1430,9 @@ div.calc-row { padding: 0; }
 .sh-fxrow { display: flex; align-items: center; gap: 8px; padding: 0 16px 6px; }
 .sh-ref { flex: none; min-width: 64px; font: 12px ui-monospace, monospace; color: var(--muted); text-align: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
 .sh-fx { flex: 1; font-family: ui-monospace, monospace; }
-.sh-scroll { flex: 1 1 45%; min-height: 140px; overflow: auto; margin: 0 16px; border: 1px solid var(--line); border-radius: 8px; outline: none; }
+.sh-scroll { flex: 1 1 45%; min-height: 170px; overflow: auto; margin: 0 16px; border: 1px solid var(--line); border-radius: 8px; outline: none; }
 .sh-scroll:focus-visible { border-color: var(--accent); }
-.sh-grid { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; user-select: none; }
+.sh-grid { min-width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; user-select: none; }
 .sh-grid th { position: sticky; top: 0; background: var(--panel-2); color: var(--muted); font-weight: 600; font-size: 11px; padding: 3px 6px; border: 1px solid var(--line); z-index: 1; }
 .sh-grid tr th:first-child { position: sticky; left: 0; min-width: 34px; text-align: right; z-index: 1; }
 .sh-grid .sh-corner { z-index: 2; left: 0; }
@@ -1441,11 +1441,33 @@ div.calc-row { padding: 0; }
 .sh-grid td.err { color: #e5484d; }
 .sh-grid td.in { background: #5b7cfa22; }
 .sh-grid td.cur { outline: 2px solid var(--accent); outline-offset: -2px; }
-.sh-more { align-self: flex-start; margin: 4px 16px; }
+.sh-strip { display: flex; align-items: center; gap: 14px; padding: 6px 0 2px; }
+.sh-strip .sh-more { margin-left: auto; }
 .sh-chartbox { flex: none; padding: 0 16px 14px; }
-.sh-cbar { padding: 6px 0; flex-wrap: wrap; }
-.sh-cbar input { flex: 1; min-width: 140px; }
-.sh-chart svg { max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.sh-cbar, .sh-copts { padding: 6px 0; flex-wrap: wrap; border-bottom: 0; }
+.sh-strip .sh-ctabs { flex: none; margin: 0; justify-content: flex-start; }
+.sh-copts { padding-top: 0; }
+.sh-cbar .sh-ctitle { flex: 2; min-width: 140px; }
+.sh-cbar .sh-crange { flex: 1; min-width: 150px; max-width: 260px; }
+.sh-copts .sh-cy { flex: 1; min-width: 120px; max-width: 220px; }
+.sh-chart { position: relative; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+.sh-svg svg { width: 100%; height: auto; display: block; }
+.sh-guide { position: absolute; width: 0; border-left: 1px dashed var(--muted); pointer-events: none; }
+.sh-tip { position: absolute; z-index: 2; min-width: 96px; max-width: 260px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--solid, var(--panel-2)); color: var(--text); font-size: 12px; box-shadow: 0 6px 20px #0004; pointer-events: none; }
+.sh-tiphead { margin-bottom: 3px; color: var(--muted); }
+.sh-tiprow { display: flex; align-items: center; gap: 7px; }
+.sh-tiprow i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.sh-tiprow span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-tiprow b { font-variant-numeric: tabular-nums; }
+.sh-cnote { margin: 6px 2px 0; }
+/* the cells the chart is drawn from: a dashed frame, and the colour of each line on its letter */
+.sh-grid td.ch-t { border-top: 1px dashed var(--accent); }
+.sh-grid td.ch-b { border-bottom: 1px dashed var(--accent); }
+.sh-grid td.ch-l { border-left: 1px dashed var(--accent); }
+.sh-grid td.ch-r { border-right: 1px dashed var(--accent); }
+.sh-grid th.ch-s { box-shadow: inset 0 -3px var(--ch); color: var(--text); }
+.sh-grid tr th:first-child.ch-s { box-shadow: inset -3px 0 var(--ch); }
+.sh-grid th[data-col], .sh-grid th[data-row] { cursor: pointer; }
 
 /* ---------- web search box (Widgets card and the Desktop) ---------- */
 /* the web search bar: one rounded bar (icon, words, site chip, arrow) and a line of options */

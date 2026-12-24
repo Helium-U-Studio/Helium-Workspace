@@ -1,14 +1,10 @@
   // ---------- Library → Sheets: tables with formulas, and charts from them ----------
   // The formula engine, CSV and FASTA reading and the chart numbers are in sheet.js. Sheets are
-  // kept in the data file (state.sheets). Charts are drawn as SVG here and can be copied as a
-  // picture, saved as PNG, or put on the notes space.
+  // kept in the data file (state.sheets). The charts are in 37b-sheet-chart.js.
   const SHEETS_MAX = 100, SHEET_CELLS_MAX = 20000, SHEET_TEXT_MAX = 2000;
   const SHEET_CHARTS_MAX = 6; // charts per sheet
-  const CHART_CARD_MENU_MAX = 25; // cards offered by "Put on a card…"
+  const SHEET_COL_W = 78, SHEET_HEAD_W = 52; // px (styles.css, .sh-grid td), and what the row numbers and a scroll bar take
   const SHEET_MIN_ROWS = 30, SHEET_MIN_COLS = 8, SHEET_PAGE_ROWS = 50;
-  const CHART_W = 560, CHART_H = 320;
-  const CHART_TYPES = [['bar', 'Bar'], ['line', 'Line'], ['scatter', 'Scatter'], ['growth', 'Growth curve (log scale)']];
-  const CHART_COLOURS = ['#5b7cfa', '#e5484d', '#4cc38a', '#f2994a', '#bb6bd9', '#2f9fb8', '#c9a24a', '#8a90a0'];
   const sheetUI = { id: null, sel: { c: 0, r: 0 }, anchor: null, extraRows: 0, values: {} };
 
   function cleanSheets(list) {
@@ -32,7 +28,9 @@
   }
   function cleanChart(c) {
     const ch = c && typeof c === 'object' ? c : {};
-    return { type: CHART_TYPES.some(([t]) => t === ch.type) ? ch.type : 'line', from: Sheet.parseRef(ch.from || '') ? ch.from : '', to: Sheet.parseRef(ch.to || '') ? ch.to : '', title: String(ch.title || '').slice(0, 120) };
+    return { type: CHART_TYPES.some(([t]) => t === ch.type) ? ch.type : 'line', from: Sheet.parseRef(ch.from || '') ? ch.from : '', to: Sheet.parseRef(ch.to || '') ? ch.to : '', title: String(ch.title || '').slice(0, 120),
+      // 3.4.2, all optional: what the bottom axis is, whether rows are the series, the name of the side axis
+      ...(CHART_X.some(([x]) => x && x === ch.x) ? { x: ch.x } : {}), ...(ch.by === 'rows' ? { by: 'rows' } : {}), ...(ch.yName ? { yName: String(ch.yName).slice(0, CHART_NAME_MAX) } : {}) };
   }
   const sheets = () => state.sheets;
   // what is drawn: while Private is on, not a sheet on the streaming hide-list (by id or a word in its name)
@@ -60,115 +58,24 @@
     else return toast(`A sheet holds up to ${SHEET_CELLS_MAX} filled cells.`);
   }
 
-  // ---- the chart, as an SVG string drawn from fixed shapes and escaped text ----
-  function chartSvg(s, values) {
-    const ch = s.chart, d = ch.from && ch.to ? Sheet.chartData(values, ch.from, ch.to) : null;
-    const W = CHART_W, H = CHART_H, L = 52, Rt = 16, T = ch.title ? 34 : 16, B = 40;
-    const box = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="system-ui, sans-serif" font-size="11"><rect width="${W}" height="${H}" fill="#ffffff"/>${ch.title ? `<text x="${W / 2}" y="22" text-anchor="middle" font-size="14" font-weight="600" fill="#1b1d22">${escH(ch.title)}</text>` : ''}${inner}</svg>`;
-    if (!d || !d.series.length) return box(`<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="#8a90a0">Select some cells and press “Chart this”</text>`);
-    const log = ch.type === 'growth';
-    const all = d.series.flatMap((x) => x.values).filter((v) => v !== null && (!log || v > 0));
-    if (!all.length) return box(`<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="#8a90a0">${log ? 'A log scale needs numbers above zero' : 'No numbers in the chosen cells'}</text>`);
-    const tf = (v) => (log ? Math.log10(v) : v);
-    let lo = Math.min(...all.map(tf)), hi = Math.max(...all.map(tf));
-    if (!log && ch.type === 'bar') lo = Math.min(0, lo);
-    if (lo === hi) { lo -= 1; hi += 1; }
-    const yt = log ? Array.from({ length: Math.floor(hi) - Math.ceil(lo) + 1 }, (_, i) => Math.ceil(lo) + i) : Sheet.ticks(lo, hi, 5);
-    if (log && yt.length < 2) yt.splice(0, yt.length, Math.floor(lo), Math.ceil(hi));
-    const ylo = Math.min(lo, yt[0]), yhi = Math.max(hi, yt[yt.length - 1]);
-    const y = (v) => T + (H - T - B) * (1 - (tf(v) - ylo) / (yhi - ylo || 1));
-    const ty = (t) => T + (H - T - B) * (1 - (t - ylo) / (yhi - ylo || 1));
-    const n = d.labels.length, useX = (ch.type === 'scatter' || ch.type === 'line' || log) && d.xs;
-    const xlo = useX ? Math.min(...d.xs) : 0, xhi = useX ? Math.max(...d.xs) : Math.max(1, n - 1);
-    const x = (i) => (ch.type === 'bar' ? L + ((W - L - Rt) * (i + 0.5)) / n : L + ((W - L - Rt) * ((useX ? d.xs[i] : i) - xlo)) / (xhi - xlo || 1));
-    let g = '';
-    for (const t of yt) g += `<line x1="${L}" x2="${W - Rt}" y1="${ty(t).toFixed(1)}" y2="${ty(t).toFixed(1)}" stroke="#e4e6eb"/><text x="${L - 6}" y="${(ty(t) + 4).toFixed(1)}" text-anchor="end" fill="#5f6573">${escH(log ? Sheet.show(10 ** t) : Sheet.show(t))}</text>`;
-    const every = Math.max(1, Math.ceil(n / 12));
-    d.labels.forEach((lab, i) => { if (i % every === 0) g += `<text x="${x(i).toFixed(1)}" y="${H - B + 16}" text-anchor="middle" fill="#5f6573">${escH(lab.slice(0, 12))}</text>`; });
-    g += `<line x1="${L}" x2="${W - Rt}" y1="${H - B}" y2="${H - B}" stroke="#9aa0ad"/><line x1="${L}" x2="${L}" y1="${T}" y2="${H - B}" stroke="#9aa0ad"/>`;
-    const bw = ((W - L - Rt) / n) * 0.8 / d.series.length;
-    d.series.forEach((sr, si) => {
-      const col = CHART_COLOURS[si % CHART_COLOURS.length];
-      if (ch.type === 'bar') {
-        sr.values.forEach((v, i) => { if (v === null) return; const x0 = x(i) - (bw * d.series.length) / 2 + bw * si, y0 = y(Math.max(v, 0)), y1 = y(Math.min(v, 0)); g += `<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${Math.max(1, bw - 1).toFixed(1)}" height="${Math.max(0.5, y1 - y0).toFixed(1)}" fill="${col}"/>`; });
-      } else {
-        const pts = sr.values.map((v, i) => (v === null || (log && v <= 0) ? null : [x(i), y(v)]));
-        if (ch.type !== 'scatter') {
-          let path = '', pen = false;
-          for (const p of pts) { if (!p) { pen = false; continue; } path += `${pen ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)} `; pen = true; }
-          g += `<path d="${path}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/>`;
-        }
-        for (const p of pts) if (p) g += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${ch.type === 'scatter' ? 3.5 : 2.5}" fill="${col}"/>`;
-      }
-    });
-    if (d.series.length > 1 || d.series[0].name !== 'Values') d.series.forEach((sr, si) => { const lx = L + 8 + si * 110; g += `<rect x="${lx}" y="${T - 4 - (ch.title ? 0 : -2)}" width="10" height="10" fill="${CHART_COLOURS[si % CHART_COLOURS.length]}"/><text x="${lx + 14}" y="${T + 5 - (ch.title ? 0 : -2)}" fill="#1b1d22">${escH(sr.name.slice(0, 14))}</text>`; });
-    if (log) g += `<text x="12" y="${T + 10}" fill="#8a90a0" font-size="10">log</text>`;
-    return box(g);
-  }
-  async function chartPng(svgText) {
-    const url = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
-    try {
-      const img = new Image();
-      await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
-      const c = el('canvas');
-      c.width = CHART_W * 2; c.height = CHART_H * 2;
-      const g = c.getContext('2d');
-      g.scale(2, 2);
-      g.drawImage(img, 0, 0);
-      return await new Promise((r) => c.toBlob(r, 'image/png'));
-    } finally { URL.revokeObjectURL(url); }
-  }
-  async function chartAction(s, how) {
-    const blob = await chartPng(chartSvg(s, sheetUI.values)).catch(() => null);
-    if (!blob) return toast('Could not draw the chart as a picture.');
-    const name = `${(s.chart.title || s.name).replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 60)} chart.png`;
-    if (how === 'copy') {
-      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('Chart copied. Paste it anywhere.'); }
-      catch { toast('Copying pictures isn’t allowed here. Use Save PNG instead.'); }
-    } else if (how === 'save') {
-      const dataUrl = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
-      try { if (await api.saveFile({ name, dataUrl })) toast('Saved.'); } catch (e) { toast('Could not save: ' + (e && e.message || e)); }
-    } else if (how && typeof how === 'object' && how.card) {
-      // on a board card, as a picture attached to it
-      const card = state.events.find((e) => e.id === how.card);
-      if (!card) return toast('That card has gone.');
-      if ((card.attach || []).length >= ATTACH_MAX) return toast(`That card already has ${ATTACH_MAX} attachments.`);
-      try {
-        const saved = await api.mediaSave(new File([blob], name, { type: 'image/png' }));
-        if (!saved) return;
-        card.attach = [...(card.attach || []), { file: saved.file, kind: 'image', name }];
-        save();
-        toast(`The chart is on the card “${card.title}”.`);
-      } catch (e) { toast('Could not add it: ' + (e && e.message || e)); }
-    } else {
-      try { const saved = await api.mediaSave(new File([blob], name, { type: 'image/png' })); if (saved) { addMedia([{ kind: 'image', file: saved.file, name }]); toast('The chart is on your notes space.'); } }
-      catch (e) { toast('Could not add it: ' + (e && e.message || e)); }
-    }
-  }
-  // the board cards a chart can go on: the shown board first, then the rest, newest last
-  function chartCardMenu(s, x, y) {
-    const cards = state.events.filter((e) => e.board && e.list);
-    if (!cards.length) return toast('There are no board cards yet. Make one in Boards first.');
-    const here = cards.filter((e) => e.board === state.boardId);
-    const pick = [...here, ...cards.filter((e) => e.board !== state.boardId)].slice(-CHART_CARD_MENU_MAX).reverse();
-    showMenu(x, y, pick.map((c) => ({ label: String(c.title || 'Untitled card').slice(0, 60), fn: () => chartAction(s, { card: c.id }) })));
-  }
-
   // ---- the grid ----
   function sheetPaint(wrap, s) {
     sheetUI.values = Sheet.evaluate(s.cells);
     const used = Sheet.used(s.cells);
-    const cols = Math.min(Sheet.MAX_COLS, Math.max(SHEET_MIN_COLS, used.cols + 2, sheetUI.sel.c + 2));
+    const holder = wrap.querySelector('.sh-scroll');
+    const fit = Math.floor((holder.clientWidth - SHEET_HEAD_W) / SHEET_COL_W); // as many as fill the width
+    const cols = Math.min(Sheet.MAX_COLS, Math.max(SHEET_MIN_COLS, fit, used.cols + 2, sheetUI.sel.c + 2));
     const rows = Math.min(Sheet.MAX_ROWS, Math.max(SHEET_MIN_ROWS, used.rows + 5, sheetUI.sel.r + 3) + sheetUI.extraRows);
     const { c0, c1, r0, r1 } = selRange();
     const table = el('table', 'sh-grid');
     const head = el('tr');
     head.append(el('th', 'sh-corner'));
-    for (let c = 0; c < cols; c++) head.append(el('th', null, Sheet.colName(c)));
+    for (let c = 0; c < cols; c++) { const th = el('th', null, Sheet.colName(c)); th.dataset.col = String(c); th.title = 'Select this column'; head.append(th); }
     table.append(head);
     for (let r = 0; r < rows; r++) {
       const tr = el('tr');
-      tr.append(el('th', null, String(r + 1)));
+      const th = el('th', null, String(r + 1)); th.dataset.row = String(r);
+      tr.append(th);
       for (let c = 0; c < cols; c++) {
         const ref = Sheet.refName(c, r), v = sheetUI.values[ref];
         const td = el('td', (typeof v === 'number' ? 'num' : '') + (typeof v === 'string' && v.startsWith('#') ? ' err' : '') + (c >= c0 && c <= c1 && r >= r0 && r <= r1 ? ' in' : '') + (c === sheetUI.sel.c && r === sheetUI.sel.r ? ' cur' : ''), Sheet.show(v));
@@ -177,7 +84,6 @@
       }
       table.append(tr);
     }
-    const holder = wrap.querySelector('.sh-scroll');
     const top = holder.scrollTop, left = holder.scrollLeft;
     holder.replaceChildren(table);
     holder.scrollTop = top; holder.scrollLeft = left;
@@ -187,13 +93,35 @@
     if (document.activeElement !== fx) fx.value = s.cells[ref] || '';
     const cur = table.querySelector('td.cur');
     if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    wrap.querySelector('.sh-chart').innerHTML = chartSvg(s, sheetUI.values); // built above from escaped text and numbers only
+    chartPaint(wrap, s, table);
   }
   function sheetMove(wrap, s, dc, dr, extend) {
     if (extend && !sheetUI.anchor) sheetUI.anchor = { ...sheetUI.sel };
     if (!extend) sheetUI.anchor = null;
     sheetUI.sel = { c: Math.max(0, Math.min(Sheet.MAX_COLS - 1, sheetUI.sel.c + dc)), r: Math.max(0, Math.min(Sheet.MAX_ROWS - 1, sheetUI.sel.r + dr)) };
     sheetPaint(wrap, s);
+  }
+  // A press on a letter picks that column, on a number that row, on the corner everything; drag or
+  // Shift for more. The cursor stays at the near end, so that nothing scrolls away
+  function sheetPick(wrap, s, c0, r0, c1, r1) { sheetUI.anchor = { c: c1, r: r1 }; sheetUI.sel = { c: c0, r: r0 }; sheetPaint(wrap, s); }
+  const sheetEnd = (s) => { const u = Sheet.used(s.cells); return { c: Math.max(0, u.cols - 1), r: Math.max(0, u.rows - 1) }; };
+  function sheetPickAll(wrap, s) { const e = sheetEnd(s); sheetPick(wrap, s, 0, 0, e.c, e.r); }
+  function sheetPickHead(wrap, s, scroll, e) {
+    const th = e.target.closest('th');
+    if (!th || e.button !== 0) return;
+    e.preventDefault();
+    scroll.focus();
+    const key = th.dataset.col ? 'col' : th.dataset.row ? 'row' : '';
+    if (!key) return sheetPickAll(wrap, s);
+    const end = sheetEnd(s), was = selRange(), at = Number(th.dataset[key]);
+    const from = e.shiftKey ? (key === 'col' ? was.c0 : was.r0) : at;
+    const pick = (to) => (key === 'col' ? sheetPick(wrap, s, Math.min(from, to), 0, Math.max(from, to), end.r) : sheetPick(wrap, s, 0, Math.min(from, to), end.c, Math.max(from, to)));
+    pick(at);
+    let last = at;
+    const drag = (ev) => { const t = ev.target.closest && ev.target.closest('th'); if (!t || !t.dataset[key] || Number(t.dataset[key]) === last) return; last = Number(t.dataset[key]); pick(last); };
+    const up = () => { scroll.removeEventListener('mouseover', drag); window.removeEventListener('mouseup', up); };
+    scroll.addEventListener('mouseover', drag);
+    window.addEventListener('mouseup', up);
   }
   function sheetPaste(wrap, s, text) {
     const rows = Sheet.parseCsv(text);
@@ -259,29 +187,20 @@
     if (s.charts.length > 1) {
       const del = el('button', 'fg-tab sh-cdel', '✕');
       del.type = 'button'; del.title = 'Remove this chart'; del.setAttribute('aria-label', 'Remove this chart');
-      del.onclick = () => { s.charts.splice(s.chartAt, 1); s.chartAt = Math.max(0, s.chartAt - 1); s.chart = s.charts[s.chartAt]; sheetTouch(s); renderLibrary(); };
+      del.onclick = () => { const before = snapshot(); s.charts.splice(s.chartAt, 1); s.chartAt = Math.max(0, s.chartAt - 1); s.chart = s.charts[s.chartAt]; sheetTouch(s); renderLibrary(); undoable('Removed a chart', before); };
       tabs.append(del);
     }
-    chart.append(tabs);
-    const type = el('select', 'lib-sort');
-    for (const [v, l] of CHART_TYPES) type.append(new Option(l, v));
-    type.value = s.chart.type;
-    type.onchange = () => { s.chart.type = type.value; sheetTouch(s); sheetPaint(wrap, s); };
-    const title = el('input', 'plain-input');
-    title.placeholder = 'Chart title'; title.value = s.chart.title; title.maxLength = 120;
-    title.oninput = () => { s.chart.title = title.value; sheetTouch(s); sheetPaint(wrap, s); };
-    const use = el('button', 'btn', 'Chart this');
-    use.title = 'Chart the selected cells: the first column is the labels or x values, each other column a line or set of bars';
-    use.onclick = () => { const { c0, c1, r0, r1 } = selRange(); s.chart.from = Sheet.refName(c0, r0); s.chart.to = Sheet.refName(c1, r1); sheetTouch(s); sheetPaint(wrap, s); };
-    const cbar = el('div', 'lib-bar sh-cbar');
-    cbar.append(type, title, use);
-    for (const [label, how] of [['Copy picture', 'copy'], ['Save PNG', 'save'], ['Put on notes', 'notes']]) { const b = el('button', 'btn ghost', label); b.onclick = () => chartAction(s, how); cbar.append(b); }
-    const onCard = el('button', 'btn ghost', 'Put on a card…');
-    onCard.id = 'sh-oncard';
-    onCard.onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); chartCardMenu(s, r.left, r.bottom + 4); };
-    cbar.append(onCard);
-    chart.append(cbar, el('div', 'sh-chart'));
-    wrap.append(bar, fxRow, scroll, more, chart);
+    // the sheet can have the whole height
+    const fold = el('button', 'link sh-fold', state.settings.sheetChart ? 'Hide chart' : 'Show chart');
+    fold.type = 'button';
+    fold.setAttribute('aria-expanded', state.settings.sheetChart ? 'true' : 'false');
+    fold.onclick = () => { state.settings.sheetChart = !state.settings.sheetChart; save(); renderLibrary(); };
+    const strip = el('div', 'sh-strip');
+    strip.append(...(state.settings.sheetChart ? [tabs] : []), more, fold);
+    chart.append(strip);
+    chart.classList.toggle('folded', !state.settings.sheetChart);
+    if (state.settings.sheetChart) chart.append(...chartControls(wrap, s), chartHover(el('div', 'sh-chart')), el('p', 'set-hint sh-cnote'));
+    wrap.append(bar, fxRow, scroll, chart);
 
     const commit = (dc, dr) => {
       const ref = Sheet.refName(sheetUI.sel.c, sheetUI.sel.r);
@@ -298,7 +217,7 @@
     fx.addEventListener('blur', () => { const ref = Sheet.refName(sheetUI.sel.c, sheetUI.sel.r); if ((s.cells[ref] || '') !== fx.value) { setCell(s, ref, fx.value); sheetTouch(s); sheetPaint(wrap, s); } });
     scroll.addEventListener('mousedown', (e) => {
       const td = e.target.closest('td');
-      if (!td) return;
+      if (!td) return sheetPickHead(wrap, s, scroll, e);
       e.preventDefault();
       const at = { c: Number(td.dataset.c), r: Number(td.dataset.r) };
       if (e.shiftKey) { if (!sheetUI.anchor) sheetUI.anchor = { ...sheetUI.sel }; } else sheetUI.anchor = null;
@@ -324,6 +243,7 @@
         sheetTouch(s); sheetPaint(wrap, s);
         return undoable('Cleared', before);
       }
+      if (mod && (k === 'a' || k === 'A')) { e.preventDefault(); e.stopPropagation(); return sheetPickAll(wrap, s); }
       if (mod && (k === 'c' || k === 'C')) {
         e.preventDefault(); e.stopPropagation();
         const { c0, c1, r0, r1 } = selRange(), v = sheetUI.values;

@@ -525,7 +525,7 @@
       const file = el('input'); file.type = 'file'; file.accept = DESK_BG_TYPES.join(','); file.hidden = true;
       const choose = el('button', 'btn', bg.kind === 'image' ? 'Change picture…' : 'Choose a picture…'); choose.type = 'button';
       choose.onclick = () => file.click();
-      const note = el('span', 'set-hint', bg.kind === 'image' ? 'Your picture is the background.' : bg.kind === 'video' ? 'Your video is the background. It plays without sound, and stands still when Helium is not in front.' : 'PNG, JPEG, WebP or GIF up to 25 MB, or an MP4 or WebM video up to 1 GB. It is copied into Helium’s own folder.');
+      const note = el('span', 'set-hint', bg.kind === 'image' ? 'Your picture is the background.' : bg.kind === 'video' ? 'Your video is the background. It plays without sound.' : 'PNG, JPEG, WebP or GIF up to 25 MB, or an MP4 or WebM video up to 1 GB. It is copied into Helium’s own folder.');
       note.setAttribute('aria-live', 'polite');
       file.onchange = async () => {
         const f = file.files && file.files[0];

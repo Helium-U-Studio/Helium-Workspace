@@ -343,7 +343,7 @@ To check for growth by hand: Task Manager › Helium Workspace, note the memory,
   2. Open a saved card: all six buttons are inside the window.
   3. Settings › Appearance › Look: pick Glass, then Water. Press a card: it ripples and stops. Task Manager shows no graphics
      use a few seconds later.
-  4. Background › Tide: it moves. Click another program: it stops.
+  4. Background › Tide: it moves. Scroll, press things, open Control Centre, click another program: it never stops (3.4.2).
   5. Drag a card and pull its corner. Restart: it is where you left it.
   6. In Calendar, rest the pointer at the bottom edge: the Dock comes up. Press F3, then Q.
   7. Point at a PDF in the Library and press Space.
@@ -404,3 +404,17 @@ To check for growth by hand: Task Manager › Helium Workspace, note the memory,
   fails is "built-in screen capture", as before). Memory levelled off over 2,700 cycles (+1.7 MB per 300). No Rust code changed;
   the release build starts in an empty home. Videos and GIFs as background were tried in Chrome 158, not in the app.
   **Not run on Windows or macOS.**
+
+## 3.4.2: the background never stops, charts of sheets
+
+- In the app: "The background keeps moving (3.4.2)" measures how much of the time that goes by the background moves on during each
+  thing you can do. On 3.4.1's code it fails: 23% while scrolling, 0% while pressing.
+- Milliseconds per frame, drawn by the processor (no graphics card), Aurora at 1600 × 900, 3.4.1 → 3.4.2: scrolling in Water 17 → 22,
+  in Glass 17 → 19, in Helium 28 → 30. It is the price of drawing during a scroll. A graphics card does this work itself; it has not
+  been measured on Windows.
+- By hand: pick each living background in turn. Scroll, bounce at the end, press and drag a card, open Widgets, Control Centre and a
+  window, press F3, click another program that does not cover Helium. The background never stands still. Minimise Helium: Task
+  Manager shows its graphics use fall to nothing.
+- Charts: `test/sheet.test.js` (what is drawn: empty cells, headings, the bottom axis, rows as series, log steps) and in the app
+  "Sheet charts (3.4.2)". By hand: type a block of numbers in a new sheet, watch the chart draw itself, point at it, select more
+  cells than you filled and press Chart this: no empty names, and the line reaches the right side.

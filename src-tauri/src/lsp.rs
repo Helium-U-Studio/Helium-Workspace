@@ -229,14 +229,14 @@ fn path_dirs() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 /// A program by name on PATH, or in the extra folders given; on Windows only an `.exe`.
-fn find_program(name: &str, extra: &[PathBuf]) -> Option<PathBuf> {
+pub(crate) fn find_program(name: &str, extra: &[PathBuf]) -> Option<PathBuf> {
     path_dirs()
         .into_iter()
         .chain(extra.iter().cloned())
         .map(|d| d.join(format!("{name}{EXE}")))
         .find(|p| p.is_file())
 }
-fn home() -> Option<PathBuf> {
+pub(crate) fn home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 

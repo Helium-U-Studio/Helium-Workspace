@@ -43,24 +43,15 @@ pub fn library_kind(name: &str) -> bool {
 }
 
 /// Where a download called `name` is written while it arrives: a folder of our own, with a name
-/// that holds nothing but letters, digits, spaces and `._-`.
+/// that is safe on every system (savefile.rs).
+///
+/// Each gets a folder by itself, so that two files of one name can arrive at the same time.
 pub fn download_to(name: &str) -> Option<PathBuf> {
-    let clean: String = name
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || "._- ".contains(c) {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    // long names keep their end, which holds the kind
-    let skip = clean.chars().count().saturating_sub(120);
-    let clean: String = clean.chars().skip(skip).collect();
-    let dir = downloads_folder();
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = downloads_folder().join(format!("{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).ok()?;
-    Some(dir.join(clean.trim_start_matches('.')))
+    Some(dir.join(crate::savefile::safe_name(name)))
 }
 
 /// A download in a tab ended: kept in the Library, or said to have failed.
@@ -73,6 +64,9 @@ pub fn download_done<R: tauri::Runtime>(
     match path {
         Some(p) if ok => finish_download(app, data_dir, p),
         _ => {
+            if let Some(p) = path {
+                leave_folder(&p);
+            }
             let _ = app.emit_to(
                 "main",
                 "reader-saved",
@@ -267,23 +261,70 @@ fn finish_download<R: tauri::Runtime>(
                 let _ = app.emit_to("main", "reader-saved", json!({ "error": e }));
             }
         }
-        let _ = std::fs::remove_file(&path);
+        leave_folder(&path);
         return;
     }
-    let to = app
-        .path()
-        .download_dir()
-        .unwrap_or_else(|_| downloads_folder());
     let name = path.file_name().map(|n| n.to_owned()).unwrap_or_default();
-    let target = to.join(&name);
-    let moved =
-        std::fs::rename(&path, &target).or_else(|_| std::fs::copy(&path, &target).map(|_| ()));
-    let _ = std::fs::remove_file(&path);
+    let target =
+        saved_folder(app).and_then(|dir| crate::savefile::free_path(&dir, &name.to_string_lossy()));
+    // a rename or a copy, so that Windows keeps its note that the file came from the internet
+    let moved = target
+        .as_ref()
+        .is_some_and(|t| std::fs::rename(&path, t).is_ok() || std::fs::copy(&path, t).is_ok());
+    leave_folder(&path);
+    let shown = target
+        .as_deref()
+        .and_then(std::path::Path::file_name)
+        .unwrap_or(&name);
     let _ = app.emit_to(
         "main",
         "reader-saved",
-        json!({ "downloads": name.to_string_lossy(), "ok": moved.is_ok() }),
+        json!({ "downloads": shown.to_string_lossy(), "ok": moved }),
     );
+}
+
+/// The person's Downloads folder, made if it is not there.
+fn saved_folder<R: tauri::Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    let dir = app
+        .path()
+        .download_dir()
+        .ok()
+        .or_else(|| app.path().home_dir().ok().map(|h| h.join("Downloads")))?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// Shows a file saved before in its folder. Only a plain name in the Downloads folder.
+pub fn show_download<R: tauri::Runtime>(app: &AppHandle<R>, name: &str) -> Result<(), String> {
+    const GONE: &str = "That file is not in your Downloads folder any more.";
+    if crate::savefile::safe_name(name) != name {
+        return Err(GONE.into());
+    }
+    let at = saved_folder(app)
+        .map(|d| d.join(name))
+        .filter(|p| p.is_file())
+        .ok_or(GONE)?;
+    #[cfg(feature = "e2e")]
+    let shown = {
+        let _ = at;
+        Ok(())
+    };
+    #[cfg(not(feature = "e2e"))]
+    let shown = {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener()
+            .reveal_item_in_dir(at)
+            .map_err(|e| e.to_string())
+    };
+    shown
+}
+
+/// Removes what is left of a download in our own folder, and the folder it had.
+fn leave_folder(path: &std::path::Path) {
+    let _ = std::fs::remove_file(path);
+    if let Some(d) = path.parent().filter(|d| d.starts_with(downloads_folder())) {
+        let _ = std::fs::remove_dir(d);
+    }
 }
 
 #[cfg(test)]
@@ -292,7 +333,7 @@ mod tests {
 
     #[test]
     fn web_app_labels_are_safe() {
-        assert_eq!(web_app_label("ntu1").as_deref(), Some("web-ntu1"));
+        assert_eq!(web_app_label("site1").as_deref(), Some("web-site1"));
         for bad in [
             "",
             "main",
@@ -318,7 +359,9 @@ mod tests {
             ".pdf",
         ] {
             let to = download_to(bad).expect("folder");
-            assert_eq!(to.parent(), Some(downloads_folder().as_path()), "{bad}");
+            // in a folder of its own, straight inside ours, and never above it
+            let own = to.parent().expect("a folder of its own");
+            assert_eq!(own.parent(), Some(downloads_folder().as_path()), "{bad}");
         }
         let long = download_to(&format!("{}.pdf", "a".repeat(400))).expect("folder");
         assert!(

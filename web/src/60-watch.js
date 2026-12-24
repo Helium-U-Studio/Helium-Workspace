@@ -493,11 +493,21 @@
     });
     if (api.onWatchPage) api.onWatchPage(tabPageNews);
     if (api.onWatchPopup) api.onWatchPopup(tabPopup);
-    api.onWatchDownload(({ url, label, library }) => {
+    // what became of a file the page wanted to save (watch.rs, download_rule)
+    api.onWatchDownload(({ url, label, library, file, ask, flood, failed }) => {
       if (label && !watchIdFor(label)) return; // another part of a split view asked for it
-      if (library) return void toast(`Saving “${library}” to your Library…`);
-      const safe = typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
-      toast('Only PDF, EPUB and text files are saved here, into your Library.', safe && api.openExternal ? { label: 'Open in my browser', fn: () => api.openExternal(safe) } : undefined);
+      const short = (n) => String(n).slice(0, 80);
+      if (library) return void toast(`Saving “${short(library)}” to your Library…`);
+      if (file) return void toast(`Downloading “${short(file)}”…`);
+      if (flood) return void toast('This page tried to save many files at once. Helium stopped the rest.');
+      if (failed) return void toast(`Could not save “${short(failed)}”: there is no folder for it.`);
+      if (!ask) return undefined;
+      // on Linux the event does not say which tab asked: it is the one on screen
+      const tab = label || watchUI.label[watchUI.sel] || '';
+      return void toast(`This page wants to save a program: “${short(ask)}”. Keep it only if you trust the site.`, { label: 'Save it', fn: async () => {
+        const again = await api.watchDownloadAllow(tab, String(url), String(ask)).catch(() => false);
+        if (!again) toast('Press the download on the page once more: it is allowed now.');
+      } });
     });
     if (api.onWatchSuspended) api.onWatchSuspended(({ label, ok }) => {
       const id = watchIdFor(label);

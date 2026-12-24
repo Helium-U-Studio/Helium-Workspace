@@ -71,146 +71,6 @@
     }
   }
 
-  function weatherCard() {
-    const card = el('section', 'wg wg-weather');
-    const head = el('div', 'wg-head');
-    head.append(el('h3', null, 'Weather'));
-    if (!state.settings.weatherOn) {
-      card.append(head, el('p', 'set-hint', 'Weather is the only part of Helium Workspace that uses the internet. It asks open-meteo.com for forecasts (no account needed). Everything else keeps working offline.'));
-      const on = el('button', 'btn primary', 'Turn on weather');
-      on.onclick = () => { state.settings.weatherOn = true; save(); paintWidgets(); refreshWeather(true); };
-      card.append(on);
-      return card;
-    }
-    const units = el('button', 'btn ghost wg-mini', state.settings.weatherUnits === 'f' ? '°F' : '°C');
-    units.title = 'Switch between °C and °F';
-    units.onclick = () => { state.settings.weatherUnits = state.settings.weatherUnits === 'f' ? 'c' : 'f'; save(); paintWidgets(); paintWeatherChip(); };
-    head.append(units);
-    card.append(head);
-    // places
-    const places = el('div', 'wx-places');
-    for (const p of WX().places) {
-      const chip = el('button', 'wx-place' + (wxPlace() === p ? ' on' : ''), pvText(p.name));
-      chip.title = pvAttr(p.area);
-      chip.onclick = () => { WX().current = p.id; save(); paintWidgets(); paintWeatherChip(); refreshWeather(); };
-      chip.oncontextmenu = (e) => {
-        e.preventDefault();
-        WX().places = WX().places.filter((x) => x !== p);
-        delete WX().cache[p.id];
-        if (WX().current === p.id) WX().current = WX().places[0] ? WX().places[0].id : null;
-        save(); paintWidgets(); paintWeatherChip();
-      };
-      places.append(chip);
-    }
-    const addBtn = el('button', 'wx-place add', '+ Place');
-    places.append(addBtn);
-    card.append(places);
-    const search = el('div', 'wx-search');
-    search.hidden = WX().places.length > 0;
-    const inp = el('input', 'plain-input');
-    inp.placeholder = 'Town or city, e.g. London';
-    const results = el('div', 'wx-results');
-    search.append(inp, results);
-    addBtn.onclick = () => { search.hidden = !search.hidden; if (!search.hidden) inp.focus(); };
-    let t = 0;
-    inp.addEventListener('input', () => {
-      clearTimeout(t);
-      t = setTimeout(async () => {
-        const q = inp.value.trim();
-        if (q.length < 2) return results.replaceChildren();
-        results.replaceChildren(el('div', 'set-hint', 'Searching…'));
-        try {
-          const list = await api.weatherSearch(q);
-          results.replaceChildren();
-          if (!list.length) results.append(el('div', 'set-hint', 'No places found.'));
-          for (const r of list) {
-            const area = [r.admin1, r.country].filter(Boolean).join(', ');
-            const b = el('button', 'wx-result');
-            b.append(el('b', null, r.name), el('span', 'set-hint', ` ${area}`));
-            b.onclick = () => {
-              const id = `${r.latitude.toFixed(3)},${r.longitude.toFixed(3)}`;
-              if (!WX().places.some((p) => p.id === id)) WX().places.push({ id, name: r.name, area, lat: r.latitude, lon: r.longitude });
-              WX().current = id;
-              save(); paintWidgets(); refreshWeather(true);
-            };
-            results.append(b);
-          }
-        } catch (e) {
-          results.replaceChildren(el('div', 'set-hint', String(e && e.message || e) === 'offline' ? 'No internet connection: places can be added when you’re back online.' : `Couldn’t search: ${e && e.message || e}`));
-        }
-      }, 350);
-    });
-    card.append(search);
-
-    const p = wxPlace();
-    const c = p && WX().cache[p.id];
-    const d = c && c.data;
-    if (wxError === 'offline' || (wxError && !d)) {
-      card.append(el('div', 'wx-offline', wxError === 'offline'
-        ? (d ? `Offline: showing the forecast from ${untilAgo(c.at)}. The rest of the app works as normal.` : 'No internet connection: the weather will load when you’re back online. The rest of the app works as normal.')
-        : `The weather service had a problem: ${wxError}`));
-    }
-    if (d && d.current) {
-      const cur = d.current;
-      const now = el('div', 'wx-now');
-      const big = el('div', 'wx-big');
-      big.append(wxIcon(cur.weather_code, !!cur.is_day, 54), el('span', 'wx-temp', temp(cur.temperature_2m)));
-      const info = el('div', 'wx-info');
-      info.append(el('div', 'wx-cond', WX_TEXT[cur.weather_code] || ''), el('div', 'set-hint', `Feels like ${temp(cur.apparent_temperature)} · wind ${wind(cur.wind_speed_10m)} · humidity ${Math.round(cur.relative_humidity_2m)}%`));
-      if (d.daily && d.daily.sunrise) info.append(el('div', 'set-hint', `Sunrise ${String(d.daily.sunrise[0]).slice(11, 16)} · sunset ${String(d.daily.sunset[0]).slice(11, 16)}`));
-      now.append(big, info);
-      card.append(now);
-      // the next 12 hours
-      if (d.hourly && d.hourly.time) {
-        const hours = el('div', 'wx-hours');
-        // The wheel over this row moves the hours sideways and nothing else: the Widgets panel
-        // never scrolls from here, not even when the row is at its first or last hour.
-        hours.addEventListener('wheel', (e) => {
-          if (hours.scrollWidth <= hours.clientWidth) return; // every hour already fits: nothing to take over
-          e.preventDefault();
-          const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; // a touchpad's sideways swipe works too
-          hours.scrollLeft += e.deltaMode === 1 ? d * 40 : d;
-        }, { passive: false });
-        const curTime = String(cur.time || '').slice(0, 13);
-        let i = Math.max(0, d.hourly.time.findIndex((x) => String(x).slice(0, 13) >= curTime));
-        for (let k = 0; k < 12 && i + k < d.hourly.time.length; k++) {
-          const j = i + k;
-          const h = el('div', 'wx-hour');
-          h.append(el('span', 'set-hint', k === 0 ? 'Now' : String(d.hourly.time[j]).slice(11, 16)), wxIcon(d.hourly.weather_code[j], !!d.hourly.is_day[j], 22), el('b', null, temp(d.hourly.temperature_2m[j])));
-          const pp = d.hourly.precipitation_probability && d.hourly.precipitation_probability[j];
-          h.append(el('span', 'wx-rain', pp ? `${pp}%` : ''));
-          hours.append(h);
-        }
-        card.append(hours);
-      }
-      // the week
-      if (d.daily && d.daily.time) {
-        const days = el('div', 'wx-days');
-        d.daily.time.forEach((day, j) => {
-          const dt = new Date(`${day}T12:00:00`);
-          const row = el('div', 'wx-day');
-          row.append(el('span', 'wx-dname', j === 0 ? 'Today' : DOW_SHORT_JS[dt.getDay()]), wxIcon(d.daily.weather_code[j], true, 22),
-            el('span', 'wx-rain', d.daily.precipitation_probability_max && d.daily.precipitation_probability_max[j] ? `${d.daily.precipitation_probability_max[j]}%` : ''),
-            el('span', 'wx-range', `${temp(d.daily.temperature_2m_max[j])} / ${temp(d.daily.temperature_2m_min[j])}`));
-          days.append(row);
-        });
-        card.append(days);
-      }
-    } else if (p && !wxError) card.append(el('p', 'set-hint', wxBusy ? 'Loading the weather…' : 'No forecast yet.'));
-    if (p) {
-      const foot = el('div', 'wx-foot');
-      foot.append(el('span', 'set-hint', c ? `Updated ${untilAgo(c.at)} · forecast by Open-Meteo` : 'Forecast by Open-Meteo'));
-      const r = el('button', 'btn ghost wg-mini', wxBusy ? 'Updating…' : 'Refresh');
-      r.disabled = wxBusy;
-      r.onclick = () => refreshWeather(true);
-      const off = el('button', 'btn ghost wg-mini', 'Turn off');
-      off.title = 'Stop using the internet for weather';
-      off.onclick = () => { state.settings.weatherOn = false; save(); paintWidgets(); paintWeatherChip(); };
-      foot.append(r, off);
-      card.append(foot, el('div', 'set-hint wx-tip', 'Right-click a place to remove it.'));
-    }
-    return card;
-  }
   function untilAgo(t) {
     const m = Math.round((Date.now() - t) / MIN);
     if (m < 1) return 'just now';
@@ -339,13 +199,16 @@
     if (keep !== null) return; // don't redraw under someone typing a place name
     if (sys.held) return; // nor while a slider is being moved
     if (fidget.held) return; // nor under a hand that is holding the spinner or the ball
+    if (glide.held || wgEd.held !== null) return; // nor while a row, a widget or the panel's side is being dragged
     const at = body.scrollTop;
-    body.replaceChildren(...(widgetEdit ? [widgetEditor()] : widgetList())); // which and in what order: 83-widget-faces.js
+    body.replaceChildren(...(widgetEdit ? widgetEditor() : widgetList())); // which and in what order: 83-widget-faces.js
+    widgetsLayout(); wgWatch(); // where and how large: 83b-widget-edit.js
     body.scrollTop = at;
   }
   function openWidgets() {
     if (PANE) return paneAsk('openWidgets');
     $('#widgets').hidden = false;
+    widgetsWidth();
     requestAnimationFrame(() => $('#widgets').classList.add('open'));
     paintWidgets();
     refreshWeather();
@@ -355,6 +218,7 @@
     const p = $('#widgets');
     if (p.contains(document.activeElement)) document.activeElement.blur(); // a box still in focus would keep the panel from being drawn again
     p.classList.remove('open');
+    if (widgetEdit) $('#widgets-edit').click(); // shut while editing: done
     chessEndWorker(); // the computer stops thinking with the panel shut; it picks up when the Games card is shown again
     setTimeout(() => { if (!p.classList.contains('open')) p.hidden = true; }, 220);
   }

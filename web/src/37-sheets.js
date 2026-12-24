@@ -1,11 +1,12 @@
   // ---------- Library → Sheets: tables with formulas, and charts from them ----------
   // The formula engine, CSV and FASTA reading and the chart numbers are in sheet.js. Sheets are
-  // kept in the data file (state.sheets). The charts are in 37b-sheet-chart.js.
+  // kept in the data file (state.sheets). The graphs are in 37b-sheet-chart.js, the
+  // statistics in 37c-sheet-stats.js.
   const SHEETS_MAX = 100, SHEET_CELLS_MAX = 20000, SHEET_TEXT_MAX = 2000;
-  const SHEET_CHARTS_MAX = 6; // charts per sheet
+  const SHEET_CHARTS_MAX = 12; // charts per sheet
   const SHEET_COL_W = 78, SHEET_HEAD_W = 52; // px (styles.css, .sh-grid td), and what the row numbers and a scroll bar take
   const SHEET_MIN_ROWS = 30, SHEET_MIN_COLS = 8, SHEET_PAGE_ROWS = 50;
-  const sheetUI = { id: null, sel: { c: 0, r: 0 }, anchor: null, extraRows: 0, values: {} };
+  const sheetUI = { id: null, sel: { c: 0, r: 0 }, anchor: null, extraRows: 0, values: {}, panel: 'graph' }; // panel: 'graph' or 'stats' under the sheet
 
   function cleanSheets(list) {
     const out = [];
@@ -22,16 +23,11 @@
       // 2.5.0-rc.1 has only `chart`, which becomes the first)
       const list = (Array.isArray(s.charts) && s.charts.length ? s.charts : [s.chart]).slice(0, SHEET_CHARTS_MAX).map(cleanChart);
       const at = Number.isInteger(s.chartAt) && s.chartAt >= 0 && s.chartAt < list.length ? s.chartAt : 0;
-      out.push({ id: s.id, name: String(s.name || 'Sheet').slice(0, 80), cells, updated: String(s.updated || ''), charts: list, chartAt: at, chart: list[at] });
+      out.push({ id: s.id, name: String(s.name || 'Sheet').slice(0, 80), cells, updated: String(s.updated || ''), charts: list, chartAt: at, chart: list[at], ...(s.stat ? { stat: Analyse.clean(s.stat) } : {}) }); // `stat`: the test chosen under it (3.5.0)
     }
     return out;
   }
-  function cleanChart(c) {
-    const ch = c && typeof c === 'object' ? c : {};
-    return { type: CHART_TYPES.some(([t]) => t === ch.type) ? ch.type : 'line', from: Sheet.parseRef(ch.from || '') ? ch.from : '', to: Sheet.parseRef(ch.to || '') ? ch.to : '', title: String(ch.title || '').slice(0, 120),
-      // 3.4.2, all optional: what the bottom axis is, whether rows are the series, the name of the side axis
-      ...(CHART_X.some(([x]) => x && x === ch.x) ? { x: ch.x } : {}), ...(ch.by === 'rows' ? { by: 'rows' } : {}), ...(ch.yName ? { yName: String(ch.yName).slice(0, CHART_NAME_MAX) } : {}) };
-  }
+  const cleanChart = Plot.clean; // which fields a graph may have, and with what values: plot.js
   const sheets = () => state.sheets;
   // what is drawn: while Private is on, not a sheet on the streaming hide-list (by id or a word in its name)
   const vSheets = () => (PV.on ? sheets().filter((s) => !pvGone(s.id, s.name)) : sheets());
@@ -94,6 +90,7 @@
     const cur = table.querySelector('td.cur');
     if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     chartPaint(wrap, s, table);
+    if (state.settings.sheetChart && sheetUI.panel === 'stats') statPaint(wrap, s);
   }
   function sheetMove(wrap, s, dc, dr, extend) {
     if (extend && !sheetUI.anchor) sheetUI.anchor = { ...sheetUI.sel };
@@ -151,6 +148,7 @@
     });
     bar.append(name);
     btn('Import CSV', 'A new sheet from a CSV file', () => csvIn.click());
+    btn('Plate reader…', 'A new sheet from a plate reader’s file: mark the wells, take off the blank', openPlate);
     btn('From FASTA', 'A new sheet with each sequence’s name, length and GC content', () => faIn.click());
     btn('Export CSV', 'Save this sheet as CSV (what each cell shows)', () => exportText(`${s.name.replace(/[\\/:*?"<>|]+/g, ' ')}.csv`, () => Exporter.BOM + Exporter.csv(Sheet.toRows(s.cells, Sheet.evaluate(s.cells)))));
     btn('Delete sheet', 'Delete this sheet (Undo is offered)', () => { const before = snapshot(); state.sheets = sheets().filter((x) => x !== s); sheetUI.id = null; save(); renderLibrary(); undoable(`Deleted “${s.name}”`, before); });
@@ -169,6 +167,8 @@
     more.onclick = () => { sheetUI.extraRows += SHEET_PAGE_ROWS; sheetPaint(wrap, s); };
     // chart controls: one tab per chart
     const chart = el('div', 'sh-chartbox');
+    const swap = el('div', 'fg-tabs sh-swap'); swap.setAttribute('role', 'tablist'); swap.setAttribute('aria-label', 'Under the sheet');
+    for (const [id, label] of [['graph', 'Graphs'], ['stats', 'Statistics']]) { const b = el('button', 'fg-tab' + (sheetUI.panel === id ? ' on' : ''), label); b.type = 'button'; b.dataset.panel = id; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', sheetUI.panel === id ? 'true' : 'false'); b.onclick = () => { sheetUI.panel = id; renderLibrary(); }; swap.append(b); }
     const tabs = el('div', 'fg-tabs sh-ctabs');
     tabs.setAttribute('role', 'tablist');
     s.charts.forEach((c, i) => {
@@ -191,15 +191,20 @@
       tabs.append(del);
     }
     // the sheet can have the whole height
-    const fold = el('button', 'link sh-fold', state.settings.sheetChart ? 'Hide chart' : 'Show chart');
+    const fold = el('button', 'link sh-fold', state.settings.sheetChart ? 'Hide this' : 'Graphs and statistics');
     fold.type = 'button';
     fold.setAttribute('aria-expanded', state.settings.sheetChart ? 'true' : 'false');
     fold.onclick = () => { state.settings.sheetChart = !state.settings.sheetChart; save(); renderLibrary(); };
     const strip = el('div', 'sh-strip');
-    strip.append(...(state.settings.sheetChart ? [tabs] : []), more, fold);
+    const stats = sheetUI.panel === 'stats', open = state.settings.sheetChart;
+    strip.append(...(open ? [swap, ...(stats ? [] : [tabs])] : []), more, fold);
     chart.append(strip);
     chart.classList.toggle('folded', !state.settings.sheetChart);
-    if (state.settings.sheetChart) chart.append(...chartControls(wrap, s), chartHover(el('div', 'sh-chart')), el('p', 'set-hint sh-cnote'));
+    if (open && stats) { const box = el('div', 'sh-statbox'); chart.append(box); queueMicrotask(() => { if (box.isConnected) { box.append(...statControls(wrap, s)); statPaint(wrap, s); } }); } else if (open) {
+      const row = el('div', 'sh-crow'), left = el('div', 'sh-cleft');
+      left.append(chartHover(el('div', 'sh-chart')), el('p', 'set-hint sh-cnote')); row.append(left, chartOpts(wrap, s));
+      chart.append(chartControls(wrap, s), row);
+    }
     wrap.append(bar, fxRow, scroll, chart);
 
     const commit = (dc, dr) => {
@@ -265,7 +270,7 @@
       const empty = el('div', 'lib-empty');
       const b = el('button', 'btn primary', '+ New sheet');
       b.onclick = () => { newSheet(); renderLibrary(); };
-      empty.append(el('h2', null, 'Sheets'), el('p', null, 'Tables with formulas (=SUM(B2:B9), =AVERAGE, =STDEV, =LOG…), and bar, line, scatter and growth-curve charts from them. Import a CSV, or make one from a FASTA file.'), b);
+      empty.append(el('h2', null, 'Sheets'), el('p', null, 'Tables with formulas (=SUM(B2:B9), =AVERAGE, =STDEV, =LOG…), graphs of every kind with margins of error, and statistics: t tests, ANOVA, Fisher and more. Import a CSV or a plate reader file, or make one from a FASTA file.'), b);
       box.append(empty);
       return box;
     }

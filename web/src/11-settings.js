@@ -152,6 +152,7 @@
           button: adsHasToken ? 'Forget' : 'Add…', action: () => (adsHasToken ? api.adsTokenForget().then(adsRefresh) : askName({ heading: 'NASA ADS API token', name: '', maxLength: 200, placeholder: 'Paste your token', onSave: (t) => { api.adsTokenSet(t).then(() => { toast('Token kept.'); adsRefresh(); }).catch((e) => toast(String(e && e.message || e))); } })) },
         { key: 'newsOn', label: 'News', hint: 'Headlines from the feeds you choose, shown in the Widgets panel', type: 'toggle' },
         { key: 'weatherOn', label: 'Weather', hint: 'Forecasts from open-meteo.com, shown in the Widgets panel', type: 'toggle' },
+        { key: 'weatherSky', label: 'Sky behind the weather', hint: 'The card shows the sky as it is there now: stars at night, sun, clouds, rain, snow and storms. It moves only while you look at it', options: [['live', 'Moving'], ['still', 'A still picture'], ['off', 'None']], set: (v) => { setPref('weatherSky', v); paintWidgets(); } },
       ]],
       ['Sound', [
         { label: 'Speakers for music and alarms', hint: state.settings.soundOut ? `${state.settings.soundOut}. YouTube, Spotify and clips use the system's default` : 'The system’s default. YouTube, Spotify and clips always use the system’s default', button: 'Choose', action: (e) => { const r = e.currentTarget.getBoundingClientRect(); chooseSpeaker(r.left, r.bottom + 4); } },

@@ -117,6 +117,7 @@
     }
   }
   function rtCommand(cmd) {
+    if (cmd === 'table') { const b = $('#f-rt-bar [data-cmd=table]').getBoundingClientRect(); trackRtSelection(); return pgAt(f('desc'), 'td, th') ? showMenu(b.left, b.bottom + 4, rtTableRows(f('desc'))) : rtSize(f('desc'), b.left, b.bottom + 4); }
     f('desc').focus();
     if (cmd === 'image') return f('img-file').click();
     if (cmd === 'h3') return document.execCommand('formatBlock', false, document.queryCommandValue('formatBlock') === 'h3' ? 'div' : 'h3');
@@ -130,7 +131,7 @@
   const RT_FACE_OPTS = [['hw-default', 'Default font'], ['hw-serif', 'Serif'], ['hw-mono', 'Monospace'], ['hw-casual', 'Casual'], ['hw-hand', 'Handwriting']];
   const RT_BUTTONS = [['B', 'bold', null, 'Bold (Ctrl+B)'], ['I', 'italic', null, 'Italic (Ctrl+I)'], ['U', 'underline', null, 'Underline (Ctrl+U)'],
     ['• List', 'insertUnorderedList', null, 'Bullet list'], ['1. List', 'insertOrderedList', null, 'Numbered list'], ['❝', 'formatBlock', 'BLOCKQUOTE', 'Quote']];
-  const RT_EDITABLE = '.note-body, .life-body, .doc-body';
+  const RT_EDITABLE = '.note-body, .life-body, .doc-body, #f-desc';
   // Where the caret last was inside a note or Life Note. A drop-down takes the focus when it
   // opens, so the selection is put back from here before its choice is applied.
   let rtRange = null, rtBody = null;
@@ -175,6 +176,7 @@
       b.onclick = () => rtApply(getBody(), cmd, arg);
       out.push(b);
     }
+    out.push(rtTableButton(getBody)); // 05b-rt-tables.js
     // a code block in a language (2.7, 51-code.js)
     const code = el('button', 'rt-btn', '{ }');
     code.type = 'button';

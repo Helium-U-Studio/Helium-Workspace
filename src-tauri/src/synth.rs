@@ -28,6 +28,11 @@ pub const STATIONS: &[(&str, &str, &str)] = &[
         "Jazz caf\u{e9} lo-fi",
         "Walking bass, brushed drums, a quiet caf\u{e9} around you",
     ),
+    (
+        "lofi-coast",
+        "Seaside lo-fi",
+        "Fingerpicked guitar, a slow beat, waves coming in",
+    ),
     ("rain", "Rain on the window", "Drops tapping on the glass"),
     (
         "storm",
@@ -296,6 +301,13 @@ enum Shape {
         filt: Biquad,
         brown: Brown,
     },
+    /// a plucked nylon string: six partials, the higher ones dying away first
+    Pluck {
+        ph: [f32; 6],
+        inc: [f32; 6],
+        amp: [f32; 6],
+        fall: [f32; 6],
+    },
     /// alarm bell: three inharmonic partials, like a struck chime
     Bell {
         ph: [f32; 3],
@@ -416,6 +428,18 @@ impl Voice {
                 ph.sin()
             }
             Shape::Thunder { filt, brown } => filt.run(brown.run(rng.white())),
+            Shape::Pluck { ph, inc, amp, fall } => {
+                let mut out = 0.0;
+                for k in 0..6 {
+                    ph[k] += inc[k];
+                    if ph[k] > 2.0 * PI {
+                        ph[k] -= 2.0 * PI;
+                    }
+                    out += ph[k].sin() * amp[k];
+                    amp[k] *= fall[k];
+                }
+                out
+            }
             Shape::Bell { ph, inc } => {
                 let mut out = 0.0;
                 for (k, g) in [1.0f32, 0.42, 0.18].iter().enumerate() {
@@ -450,9 +474,19 @@ struct LofiCfg {
     snare: f32,
     snare_gain: f32,
     key_len: f32,
-    /// A small jazz trio: a bass note on every beat that walks to the next chord, a ride cymbal
-    /// and brushes instead of the hats, chords played off the beat.
-    jazz: bool,
+    band: Band,
+}
+
+/// Who plays
+#[derive(Clone, Copy, PartialEq)]
+enum Band {
+    /// electric piano and a soft drum kit
+    Keys,
+    /// a small jazz trio: a bass note on every beat that walks to the next chord, a ride cymbal
+    /// and brushes instead of the hats, chords played off the beat
+    Trio,
+    /// a guitar picked with the fingers, a shaker and a slow, quiet beat
+    Guitar,
 }
 
 const DAY: LofiCfg = LofiCfg {
@@ -479,7 +513,7 @@ const DAY: LofiCfg = LofiCfg {
     snare: 1700.0,
     snare_gain: 0.22,
     key_len: 7.5,
-    jazz: false,
+    band: Band::Keys,
 };
 
 const NIGHT: LofiCfg = LofiCfg {
@@ -506,7 +540,7 @@ const NIGHT: LofiCfg = LofiCfg {
     snare: 2600.0,
     snare_gain: 0.15,
     key_len: 8.0,
-    jazz: false,
+    band: Band::Keys,
 };
 
 const CAFE: LofiCfg = LofiCfg {
@@ -533,7 +567,34 @@ const CAFE: LofiCfg = LofiCfg {
     snare: 2400.0,
     snare_gain: 0.1,
     key_len: 2.6,
-    jazz: true,
+    band: Band::Trio,
+};
+
+const COAST: LofiCfg = LofiCfg {
+    bpm: 70.0,
+    // Gmaj9 F#m7 Em9 Dmaj9 / Bm9 Em9 Gmaj7 A7sus
+    progs: [
+        [
+            (43.0, [59.0, 62.0, 66.0, 69.0]),
+            (42.0, [57.0, 61.0, 64.0, 66.0]),
+            (40.0, [55.0, 62.0, 66.0, 71.0]),
+            (38.0, [57.0, 61.0, 64.0, 66.0]),
+        ],
+        [
+            (47.0, [57.0, 61.0, 62.0, 66.0]),
+            (40.0, [55.0, 62.0, 66.0, 71.0]),
+            (43.0, [59.0, 62.0, 66.0, 71.0]),
+            (45.0, [55.0, 59.0, 62.0, 64.0]),
+        ],
+    ],
+    melody: [74.0, 76.0, 78.0, 81.0, 83.0, 86.0],
+    tone: 4200.0,
+    hats: 0.6,
+    swing: 0.16,
+    snare: 1900.0,
+    snare_gain: 0.13,
+    key_len: 5.0,
+    band: Band::Guitar,
 };
 
 struct Lofi {
@@ -640,10 +701,11 @@ impl Station {
         let mut rain = None;
         let mut tone_hz = 20000.0;
         let kind = match id {
-            "lofi" | "lofi-night" | "lofi-rain" | "lofi-cafe" => {
+            "lofi" | "lofi-night" | "lofi-rain" | "lofi-cafe" | "lofi-coast" => {
                 let cfg: &'static LofiCfg = match id {
                     "lofi-night" => &NIGHT,
                     "lofi-cafe" => &CAFE,
+                    "lofi-coast" => &COAST,
                     _ => &DAY,
                 };
                 tone_hz = cfg.tone;
@@ -657,7 +719,29 @@ impl Station {
                 if id == "lofi-rain" {
                     rain = Some(Rain::new(sr, false, 0.75, 0.0, &mut rng));
                 }
-                if cfg.jazz {
+                if cfg.band == Band::Guitar {
+                    // waves: each comes in low, breaks, and draws back over the sand a moment later
+                    beds.push(
+                        Bed::new(
+                            Noise::Pink,
+                            0.030,
+                            vec![
+                                Biquad::highpass(sr, 170.0, 0.7),
+                                Biquad::lowpass(sr, 1500.0, 0.7),
+                            ],
+                        )
+                        .swell(Lfo::new(sr, 0.083, 4.7), 0.060),
+                    );
+                    beds.push(
+                        Bed::new(Noise::White, 0.0, vec![Biquad::bandpass(sr, 2600.0, 0.5)])
+                            .swell(Lfo::new(sr, 0.083, 4.0), 0.026),
+                    );
+                    beds.push(
+                        Bed::new(Noise::Pink, 0.010, vec![Biquad::bandpass(sr, 800.0, 0.5)])
+                            .swell(Lfo::new(sr, 0.052, 1.0), 0.028),
+                    );
+                }
+                if cfg.band == Band::Trio {
                     // the room: low voices nobody can make out, coming and going
                     beds.push(
                         Bed::new(Noise::Pink, 0.03, vec![Biquad::bandpass(sr, 420.0, 0.8)])
@@ -741,6 +825,7 @@ impl Station {
                 "lofi-night" => 1.8,
                 "lofi-rain" => 1.3,
                 "lofi-cafe" => 1.7,
+                "lofi-coast" => 1.7,
                 "rain" => 1.5,
                 "storm" => 0.9,
                 "forest" => 1.6,
@@ -792,6 +877,44 @@ impl Station {
         )
         .two_stage(sr, 0.3, 0.18);
         self.add(v);
+    }
+    /// A string plucked a little way from its middle. `vel` is how hard
+    fn pluck(&mut self, delay: f32, midi: f32, dur: f32, vel: f32) {
+        let sr = self.sr;
+        let f = mtof(midi) * 2f32.powf(self.rng.range(-3.0, 3.0) / 1200.0);
+        let (mut inc, mut amp, mut fall) = ([0.0; 6], [0.0; 6], [1.0; 6]);
+        for k in 0..6 {
+            let n = (k + 1) as f32;
+            inc[k] = 2.0 * PI * f * n * (1.0 + 0.00012 * n * n).sqrt() / sr;
+            // where it is plucked decides which partials sound; a harder pluck is brighter
+            amp[k] = (n * PI * 0.31).sin().abs() / n.powf(1.55 - vel * 2.0);
+            fall[k] = (-(0.35 + 0.9 * k as f32) * (f / 220.0).sqrt() / sr).exp();
+        }
+        let pan = self.rng.range(-0.3, 0.3);
+        self.add(Voice::new(
+            sr,
+            Shape::Pluck {
+                ph: [0.0; 6],
+                inc,
+                amp,
+                fall,
+            },
+            Bus::Music,
+            delay,
+            0.003,
+            dur,
+            vel,
+            pan,
+        ));
+        // the finger leaving the string
+        self.burst(
+            Bus::Music,
+            delay,
+            0.018,
+            vel * 0.16,
+            Biquad::bandpass(sr, 1400.0, 0.9),
+            pan,
+        );
     }
     fn bass(&mut self, delay: f32, midi: f32, dur: f32) {
         let sr = self.sr;
@@ -860,7 +983,10 @@ impl Station {
         let mut melody_note = None;
         let r = &mut self.rng;
         let (r1, r2, r3, r4, r5) = (r.f(), r.f(), r.f(), r.f(), r.f());
-        if cfg.jazz {
+        if cfg.band == Band::Guitar {
+            return self.guitar_step(cfg, b, s, st, eighth, root, &chord, [r1, r2, r3, r4]);
+        }
+        if cfg.band == Band::Trio {
             let next_root = cfg.progs[((b + 1) / 4) % 2][(b + 1) % 4].0;
             return self.trio_step(
                 cfg,
@@ -943,7 +1069,91 @@ impl Station {
         }
     }
 
-    /// One eighth note of the jazz trio (`LofiCfg::jazz`). `s` is its place in the bar, `st` how
+    /// One eighth note of the guitar (`Band::Guitar`): the thumb on one and three, the fingers
+    /// walking over the chord between them. `b` is the bar; the rest as in `trio_step`.
+    #[allow(clippy::too_many_arguments)]
+    fn guitar_step(
+        &mut self,
+        cfg: &'static LofiCfg,
+        b: usize,
+        s: u32,
+        st: f32,
+        eighth: f32,
+        root: f32,
+        chord: &[f32; 4],
+        r: [f32; 4],
+    ) {
+        let sr = self.sr;
+        let late = st + self.rng.range(0.0, 0.014); // no two notes quite in time
+                                                    // two ways to pick a bar, turn about; None: that string rests
+        const PICK: [[Option<usize>; 8]; 2] = [
+            [
+                Some(2),
+                Some(1),
+                Some(3),
+                Some(2),
+                None,
+                Some(1),
+                Some(3),
+                Some(1),
+            ],
+            [
+                Some(3),
+                None,
+                Some(2),
+                Some(1),
+                Some(3),
+                Some(2),
+                None,
+                Some(2),
+            ],
+        ];
+        if s == 0 {
+            self.bass(0.0, root, eighth * 3.2);
+            self.pluck(0.0, root + 12.0, eighth * 6.0, 0.10);
+            if b.is_multiple_of(4) {
+                // the first bar of a line starts with the whole chord, drawn across the strings
+                for (k, m) in chord.iter().enumerate() {
+                    self.pluck(
+                        0.03 + k as f32 * 0.034,
+                        *m,
+                        eighth * cfg.key_len * 1.6,
+                        0.065,
+                    );
+                }
+            }
+        }
+        if s == 4 {
+            self.pluck(late, root + 19.0, eighth * 4.0, 0.075);
+            self.bass(0.0, root + if r[0] < 0.4 { 7.0 } else { 0.0 }, eighth * 2.4);
+        }
+        if let Some(k) = PICK[b % 2][s as usize] {
+            if !(s == 0 && b.is_multiple_of(4)) && r[1] < 0.9 {
+                let vel = 0.062 + 0.02 * r[2] + if s.is_multiple_of(4) { 0.012 } else { 0.0 };
+                self.pluck(late, chord[k], eighth * cfg.key_len, vel);
+            }
+        }
+        // a line above it, now and then
+        if r[3] < 0.17 && s != 0 {
+            let Some(lf) = self.lofi.as_mut() else { return };
+            lf.note = (lf.note + self.rng.range(-2.2, 2.2).round() as i32)
+                .clamp(0, cfg.melody.len() as i32 - 1);
+            let m = cfg.melody[lf.note as usize];
+            self.pluck(late, m, eighth * 5.0, 0.07);
+        }
+        if s == 0 || (s == 5 && r[2] < 0.45) {
+            self.kick(st);
+        }
+        if s == 2 || s == 6 {
+            let f = Biquad::bandpass(sr, cfg.snare, 0.9);
+            self.burst(Bus::Music, 0.012, 0.13, cfg.snare_gain, f, 0.08);
+        }
+        let loud = if s % 2 == 1 { 0.034 } else { 0.018 };
+        let shaker = Biquad::bandpass(sr, 6200.0, 0.8);
+        self.burst(Bus::Music, st, 0.06, loud * cfg.hats, shaker, -0.25);
+    }
+
+    /// One eighth note of the jazz trio (`Band::Trio`). `s` is its place in the bar, `st` how
     /// late the swing makes it, `r` four random numbers for this step.
     #[allow(clippy::too_many_arguments)]
     fn trio_step(
@@ -1361,6 +1571,23 @@ mod tests {
         }
     }
 
+    /// The stations of music sit at about the same loudness, so changing station never jumps
+    #[test]
+    fn lofi_stations_are_equally_loud() {
+        let loud: Vec<(&str, f32)> = STATIONS
+            .iter()
+            .filter(|(id, _, _)| id.starts_with("lofi"))
+            .map(|(id, _, _)| (*id, rms(&render(id, 30.0).0[48000 * 3..])))
+            .collect();
+        let mid = loud.iter().map(|(_, v)| v).sum::<f32>() / loud.len() as f32;
+        for (id, v) in &loud {
+            assert!(
+                (0.6..1.6).contains(&(v / mid)),
+                "{id}: {v:.3}, mean {mid:.3}"
+            );
+        }
+    }
+
     #[test]
     fn fade_out_finishes() {
         let mut st = Station::new("lofi", 48000, 1).unwrap();
@@ -1396,7 +1623,14 @@ mod tests {
 
     #[test]
     fn voices_do_not_pile_up() {
-        for id in ["lofi-rain", "lofi-cafe", "storm", "fire", "forest"] {
+        for id in [
+            "lofi-rain",
+            "lofi-cafe",
+            "lofi-coast",
+            "storm",
+            "fire",
+            "forest",
+        ] {
             let mut st = Station::new(id, 48000, 7).unwrap();
             let mut most = 0;
             for _ in 0..(48000 * 40) {

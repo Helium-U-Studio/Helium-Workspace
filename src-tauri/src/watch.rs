@@ -6,7 +6,7 @@
 //! - A Watch tab's pages get no capability, so Tauri refuses every app command they might try
 //!   (remote origins never reach custom commands without a `remote` capability; there is none).
 //! - Only https pages load. A page that opens a new window loads in the same tab instead.
-//!   Downloads are refused; the page is told nothing, the app is told the address.
+//!   A file it wants to save goes into the Library or Downloads folder (savefile.rs, 3.5.0).
 //! - Watch keeps its own browsing profile (`<data>/watch-profile`): cookies and sign-ins live
 //!   there and nowhere else, and "Clear Watch browsing data" deletes it.
 //!
@@ -360,8 +360,20 @@ fn tell_page<R: Runtime>(w: &tauri::Webview<R>, loading: bool, url: &Url) {
     }
 }
 
-/// What happens to a file a tab wants to save: PDF, EPUB and plain text go into the Library; other
-/// files are refused, and the page offers your own browser for them.
+/// Programs the person said yes to, and how many files each tab started lately (savefile.rs).
+/// Locked for one look at a time; nothing else is locked while it is.
+static GATE: std::sync::Mutex<crate::savefile::Gate> =
+    std::sync::Mutex::new(crate::savefile::Gate::new());
+
+/// The person said yes to a program a page wanted to save: that one file may be saved now.
+pub fn allow_download(url: &str, name: &str) {
+    if let Ok(mut g) = GATE.lock() {
+        g.allow(url, name, std::time::Instant::now());
+    }
+}
+
+/// What happens to a file a tab wants to save: PDF, EPUB and plain text go into the Library, every
+/// other file into the Downloads folder (3.5.0). The page is told which, or why not.
 ///
 /// The keeper has the same rule. On Linux every webview of one profile shares its download events,
 /// and the first webview made (the keeper) is the one asked; `label` is empty for it.
@@ -370,43 +382,79 @@ fn download_rule<R: Runtime>(
     label: String,
     data_dir: PathBuf,
 ) -> impl Fn(tauri::Webview<R>, DownloadEvent<'_>) -> bool + Send + Sync + 'static {
-    // what was let through, by address: a refused download is also reported as finished (and failed)
-    let taken = std::sync::Mutex::new(Vec::<String>::new());
+    // what was let through: its address and where it is written. A refused download is also reported
+    // as finished (and failed), and on a Mac a finished one does not say where it is
+    let taken = std::sync::Mutex::new(Vec::<(String, PathBuf)>::new());
+    let tell = move |app: &AppHandle<R>, url: &Url, what: serde_json::Value| {
+        let mut m = json!({ "label": label, "url": url.as_str() });
+        if let (Some(m), Some(w)) = (m.as_object_mut(), what.as_object()) {
+            m.extend(w.clone());
+        }
+        let _ = app.emit_to("main", "watch-download", m);
+    };
     move |_, ev| match ev {
         DownloadEvent::Requested { url, destination } => {
-            if let Some(name) = library_name(destination, &url) {
-                if let Some(to) = crate::reader::download_to(&name) {
-                    *destination = to;
-                    if let Ok(mut t) = taken.lock() {
-                        t.push(url.to_string());
+            use crate::savefile::Verdict;
+            let library = library_name(destination, &url);
+            let name = library
+                .clone()
+                .unwrap_or_else(|| file_name(destination, &url));
+            if library.is_none() {
+                let site = url.host_str().unwrap_or_default().to_string();
+                let verdict = GATE.lock().map_or(Verdict::Flood, |mut g| {
+                    g.check(&site, url.as_str(), &name, std::time::Instant::now())
+                });
+                match verdict {
+                    Verdict::Save => {}
+                    Verdict::Ask => {
+                        tell(&app, &url, json!({ "ask": name }));
+                        return false;
                     }
-                    let _ = app.emit_to(
-                        "main",
-                        "watch-download",
-                        json!({ "label": label, "url": url.as_str(), "library": name }),
-                    );
-                    return true;
+                    Verdict::Flood => {
+                        tell(&app, &url, json!({ "flood": true }));
+                        return false;
+                    }
                 }
             }
-            let _ = app.emit_to(
-                "main",
-                "watch-download",
-                json!({ "label": label, "url": url.as_str() }),
-            );
-            false
+            let Some(to) = crate::reader::download_to(&name) else {
+                tell(&app, &url, json!({ "failed": name }));
+                return false;
+            };
+            destination.clone_from(&to);
+            if let Ok(mut t) = taken.lock() {
+                t.push((url.to_string(), to));
+            }
+            let kind = if library.is_some() { "library" } else { "file" };
+            tell(&app, &url, json!({ kind: name }));
+            true
         }
         DownloadEvent::Finished { url, path, success } => {
-            let ours = taken.lock().is_ok_and(|mut t| {
-                let at = t.iter().position(|u| *u == url.as_str());
-                at.map(|i| t.swap_remove(i)).is_some()
+            let ours = taken.lock().ok().and_then(|mut t| {
+                let at = t.iter().position(|(u, _)| *u == url.as_str())?;
+                Some(t.swap_remove(at).1)
             });
-            if ours {
-                crate::reader::download_done(&app, &data_dir, path, success);
+            if let Some(to) = ours {
+                crate::reader::download_done(&app, &data_dir, path.or(Some(to)), success);
             }
             true
         }
         _ => true,
     }
+}
+
+/// The name for a file that goes into Downloads: what the browser suggests (it knows the name the
+/// site sent), else the end of the address. Made safe either way.
+fn file_name(suggested: &Path, url: &Url) -> String {
+    let suggested = suggested
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty());
+    let from_url = || {
+        url.path_segments()
+            .and_then(|mut s| s.next_back().map(str::to_string))
+            .unwrap_or_default()
+    };
+    crate::savefile::safe_name(&suggested.unwrap_or_else(from_url))
 }
 
 /// The name a download gets when it belongs in the Library (PDF, EPUB, plain text), else none.
@@ -752,8 +800,8 @@ fn ensure_keeper<R: Runtime>(
         return;
     };
     // On Linux every webview on one profile shares one web context, and downloads are reported
-    // to the context, so the keeper (made first) hears the tabs' downloads: it refuses them and
-    // tells the page, as a tab does.
+    // to the context, so the keeper (made first) hears the tabs' downloads: it has the same
+    // rule, and tells the page as a tab does.
     let builder = WebviewBuilder::new(KEEPER_LABEL, WebviewUrl::External(blank))
         .data_directory(profile(data_dir))
         .on_navigation(|u| u.as_str() == "about:blank")

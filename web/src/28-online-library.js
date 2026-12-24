@@ -206,8 +206,8 @@
       if (item) dlNote(item.title, item.id);
       toast(`Saved to your Library: ${m.library.map((x) => `“${x.name || x.file}”`).join(', ')}`, item ? { label: 'Open', fn: () => openLibrary(item.id) } : undefined);
     }
-    else if (m.downloads) toast(m.ok === false ? `Could not save “${m.downloads}”.` : `Saved to your Downloads folder: “${m.downloads}”`);
-    else if (m.error) toast('Could not add the download to the Library: ' + m.error);
+    else if (m.downloads) { if (m.ok !== false) dlNote(m.downloads, null, true); toast(m.ok === false ? `Could not save “${m.downloads}”.` : `Saved to your Downloads folder: “${m.downloads}”`, m.ok === false ? undefined : { label: 'Show it', fn: () => dlShow(m.downloads) }); }
+    else if (m.error) toast('The download did not work: ' + m.error);
   }
   // one small search per ticked source, to see which answer from this computer's network
   async function litCheckSources() {

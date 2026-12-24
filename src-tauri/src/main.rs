@@ -7,6 +7,7 @@
 
 mod audio;
 mod backup;
+mod bytecode;
 mod code;
 mod devlinks;
 mod docmedia;
@@ -30,6 +31,7 @@ mod privacy;
 mod projects;
 mod reader;
 mod reroute;
+mod savefile;
 mod search;
 mod seqid;
 mod share;
@@ -544,6 +546,24 @@ fn watch_shown(app: AppHandle, label: String, shown: bool) -> Result<(), String>
 #[tauri::command(async)]
 fn watch_go(app: AppHandle, label: String, url: String) -> Result<(), String> {
     watch::go(&app, &label, &url)
+}
+/// 3.5.0: the person said yes to a program a page wanted to save. True when the tab was sent for it
+/// again; false when only the page itself can start it (press its button once more).
+#[cfg(feature = "watch")]
+#[tauri::command(async)]
+fn watch_download_allow(app: AppHandle, label: String, url: String, name: String) -> bool {
+    watch::allow_download(&url, &name);
+    watch::go(&app, &label, &url).is_ok()
+}
+/// 3.5.0: what a Python or Rust file compiles to (Library › Code). It is never run.
+#[tauri::command(async)]
+fn code_bytecode(lang: String, form: String, level: u8, text: String) -> Result<String, String> {
+    bytecode::compile(&lang, &form, level, &text)
+}
+/// 3.5.0: shows a file that was saved into the Downloads folder.
+#[tauri::command(async)]
+fn download_show(app: AppHandle, name: String) -> Result<(), String> {
+    reader::show_download(&app, &name)
 }
 /// 3.3.1: back, forward, reload or stop.
 #[cfg(feature = "watch")]
@@ -2411,26 +2431,50 @@ async fn weather_search(name: String) -> Result<Value, String> {
     .map_err(e2s)?
 }
 
-/// Current weather, the next 48 hours and the coming week for one place
+/// The names of the values asked for: (current, hourly, daily, days ahead). The first set is what
+/// the card can show; the second, what it cannot do without, is asked for if the first is refused.
+const FORECAST_ASKS: [(&str, &str, &str, &str); 2] = [
+    (
+        "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day,precipitation,pressure_msl,dew_point_2m,visibility",
+        "temperature_2m,weather_code,precipitation_probability,is_day",
+        "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max,sunrise,sunset",
+        "10",
+    ),
+    (
+        "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day,precipitation",
+        "temperature_2m,weather_code,precipitation_probability,is_day",
+        "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
+        "7",
+    ),
+];
+
+/// Current weather, the coming hours and the next ten days for one place
 #[tauri::command]
 async fn weather_forecast(lat: f64, lon: f64) -> Result<Value, String> {
     if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
         return Err("bad place".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        http_json(
-            &weather_base(FORECAST_URL),
-            &[
-                ("latitude", format!("{lat:.4}")),
-                ("longitude", format!("{lon:.4}")),
-                ("current", "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day,precipitation".into()),
-                ("hourly", "temperature_2m,weather_code,precipitation_probability,is_day".into()),
-                ("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset".into()),
-                ("timezone", "auto".into()),
-                ("forecast_days", "7".into()),
-                ("wind_speed_unit", "kmh".into()),
-            ],
-        )
+        let ask = |(current, hourly, daily, days): (&str, &str, &str, &str)| {
+            http_json(
+                &weather_base(FORECAST_URL),
+                &[
+                    ("latitude", format!("{lat:.4}")),
+                    ("longitude", format!("{lon:.4}")),
+                    ("current", current.into()),
+                    ("hourly", hourly.into()),
+                    ("daily", daily.into()),
+                    ("timezone", "auto".into()),
+                    ("forecast_days", days.into()),
+                    ("wind_speed_unit", "kmh".into()),
+                ],
+            )
+        };
+        match ask(FORECAST_ASKS[0]) {
+            // 400: the service does not know one of the names
+            Err(e) if e.ends_with(" 400") => ask(FORECAST_ASKS[1]),
+            other => other,
+        }
     })
     .await
     .map_err(e2s)?
@@ -3843,6 +3887,10 @@ fn main() {
                     watch_shown,
                     #[cfg(feature = "watch")]
                     watch_go,
+                    #[cfg(feature = "watch")]
+                    watch_download_allow,
+                    download_show,
+                    code_bytecode,
                     #[cfg(feature = "watch")]
                     watch_step,
                     #[cfg(feature = "watch")]

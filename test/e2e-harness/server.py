@@ -527,6 +527,11 @@ def _watch_file(h, q):
     return h.send(200, b"PK\x05\x06" + b"\x00" * 18, "application/zip", {"Content-Disposition": 'attachment; filename="file.zip"'})
 
 
+@get("/watch/setup.exe")
+def _watch_exe(h, q):
+    return h.send(200, b"MZ" + b"\x00" * 62, "application/octet-stream", {"Content-Disposition": 'attachment; filename="setup.exe"'})
+
+
 @get("/watch/seen")
 def _watch_seen(h, q):
     watch_log({"page": q.get("page", [""])[0], "ua": h.headers.get("User-Agent", "")[:120]})
@@ -555,17 +560,21 @@ def _forecast(h, q):
     import datetime as dt
     now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
     day0 = now.replace(hour=0)
-    hours = [day0 + dt.timedelta(hours=i) for i in range(24 * 7)]
-    days = [day0 + dt.timedelta(days=i) for i in range(7)]
+    n = int((q.get("forecast_days") or ["7"])[0]) if isinstance(q.get("forecast_days"), list) else int(q.get("forecast_days") or 7)
+    hours = [day0 + dt.timedelta(hours=i) for i in range(24 * n)]
+    days = [day0 + dt.timedelta(days=i) for i in range(n)]
+    more = lambda a: (a * 2)[:n]
     fmt = lambda t: t.strftime("%Y-%m-%dT%H:%M")
     return h.send_json({
         "latitude": 53.58, "longitude": -2.43, "timezone": "GMT", "timezone_abbreviation": "GMT", "utc_offset_seconds": 0,
         "current": {"time": fmt(now), "interval": 900, "temperature_2m": 7.2, "apparent_temperature": 4.1, "relative_humidity_2m": 81, "weather_code": 3,
-                    "wind_speed_10m": 14.0, "wind_direction_10m": 240, "is_day": 1 if 7 <= now.hour <= 16 else 0, "precipitation": 0.0},
+                    "wind_speed_10m": 14.0, "wind_direction_10m": 240, "is_day": 1 if 7 <= now.hour <= 16 else 0, "precipitation": 0.0,
+                    "wind_gusts_10m": 31.0, "pressure_msl": 1009.4, "dew_point_2m": 4.0, "visibility": 12000.0},
         "hourly": {"time": [fmt(t) for t in hours], "temperature_2m": [5 + (i % 24) / 6 for i in range(len(hours))], "weather_code": [3] * len(hours),
                    "precipitation_probability": [20] * len(hours), "is_day": [1 if 7 <= t.hour <= 16 else 0 for t in hours]},
-        "daily": {"time": [t.strftime("%Y-%m-%d") for t in days], "weather_code": [3, 61, 2, 1, 3, 80, 0], "temperature_2m_max": [9, 8, 10, 11, 7, 6, 8],
-                  "temperature_2m_min": [3, 2, 4, 5, 1, 0, 2], "precipitation_probability_max": [20, 80, 10, 0, 30, 60, 5],
+        "daily": {"time": [t.strftime("%Y-%m-%d") for t in days], "weather_code": more([3, 61, 2, 1, 3, 80, 0]), "temperature_2m_max": more([9, 8, 10, 11, 7, 6, 8]),
+                  "temperature_2m_min": more([3, 2, 4, 5, 1, 0, 2]), "precipitation_probability_max": more([20, 80, 10, 0, 30, 60, 5]),
+                  "precipitation_sum": more([0.2, 6.1, 0, 0, 1.5, 3.0, 0]), "uv_index_max": more([0.6]) * n,
                   "sunrise": [t.strftime("%Y-%m-%dT08:20") for t in days], "sunset": [t.strftime("%Y-%m-%dT15:55") for t in days]},
     })
 

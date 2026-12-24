@@ -33,6 +33,7 @@
   const WALL_FULL_W = 2560; // living wallpapers are drawn at the screen's own size, up to this
   const WALL_BEHIND_W = 480; // what is only seen softly, through a card
   const WALL_PIC_W = 2048; // your own picture, at most this wide on the graphics card
+  const WALL_GAS = 0.7; // the night sky's gas has no hard edges, so it is kept a little smaller
   const WALL_SOFT = 6; // the blurred copy is this many times smaller
   const GLASS_BLUR_PX = 48; // the blur behind glass at 100
   const WALL_DAY_MS = 5 * 60 * 1000; // a still picture of a living wallpaper follows the clock this often
@@ -150,7 +151,7 @@
   // The wallpapers, at the screen's own resolution. v runs from the top left (0, 0) to the bottom
   // right (1, 1); `px` is the height of one pixel, so edges and stars are sharp at any size.
   // Only what moves is worked out for every drawing (WALL_PAPER). What stands still (the Milky Way,
-  // clouds, hills, the stars behind the aurora) is drawn once into `base` (WALL_BASE), and what
+  // clouds, hills, the sea floor, the stars behind the aurora) is drawn once into `base` (WALL_BASE), and what
   // depends only on how far to the right a point is (the aurora's folds) once for each column into
   // `rows` (WALL_ROWS). That is what lets it be this fine and still cost little.
   // tn is noise read from a small texture (one look-up instead of four sums).
@@ -176,6 +177,12 @@ vec4 hills(vec4 c, float x, vec3 near_, vec3 far_, float at, float tall){ for (i
     c = mix(c, vec4(mix(far_, near_, (k + 1.) / 3.), 0.), smoothstep(-px, px, v.y - y)); } return c; }
 vec4 aurora(){ float x = v.x * asp; vec3 c = mix(c0, c1, smoothstep(.05, .95, v.y)) + sky(vec2(x, v.y), 0.) * night * smoothstep(.95, .35, v.y);
   return hills(vec4(c, 1.), x, day > .5 ? mix(c0, vec3(.10, .30, .42), .45) : c0 * .42, day > .5 ? mix(c1, c0, .55) : mix(c0, c1, .55) * .85, .985, .22); }
+// the water itself, a reef in the distance and the sea floor. a: how far off a thing is (1: open water)
+vec4 sea(){ float x = v.x * asp; vec3 c = mix(c0, c1, smoothstep(-.05, .95, v.y)); c = mix(c, c2, (day > .5 ? .46 : .26) * exp(-v.y * 4.2)); c += c2 * (day > .5 ? .0 : .10) * exp(-v.y * 3.6) * (1. - .55 * abs(v.x - .42)); c = mix(c, c1, .22 * fbm(vec2(x * 1.4, v.y * 2.2 + 4.)) * v.y); float open_ = 1.;
+  for (int i = 0; i < 3; i++) { float k = float(i), y = .84 + .065 * k - (.21 - .055 * k) * (.6 * n(vec2(x * (1.25 + .4 * k) + k * 11.3, k + 2.)) + .26 * n(vec2(x * 4.7 + k * 5., k + 8.)) + .14 * tn(vec2(x * 13. + k * 3., k)));
+    float up = v.y - y, in_ = smoothstep(-px, px, up); vec3 rock = mix(mix(c0, c1, .75), day > .5 ? mix(c0, vec3(.12, .34, .46), .55) : c1 * .40, (k + 1.) / 3.2); rock += c2 * (day > .5 ? .16 : .07 + .10 * (1. - night)) * smoothstep(.05, .0, up) * (.4 + .9 * tn(vec2(x * 31., v.y * 47. + k * 9.)));
+    rock *= .90 + .20 * fbm(vec2(x * 9. + k * 4., v.y * 16.)); c = mix(c, rock, in_); open_ = mix(open_, .62 - .30 * k, in_); }
+  return vec4(c, open_); }
 vec4 tide(){ float x = v.x * asp; vec3 c = mix(c0, c1, smoothstep(0., .60, v.y)); float far = length(vec2(x, v.y) - vec2(.72 * asp, .34));
   c += sky(vec2(x, v.y), 0.) * night * smoothstep(.5, .1, v.y); c = mix(c, mix(c3, vec3(1.), .35), .92 * smoothstep(px, -px, far - .052)); c += c3 * (.30 * exp(-far * 5.2) + .22 * exp(-far * 22.)) * (day > .5 ? .5 : 1.);
   return vec4(mix(c, mix(c1, c3, .5), smoothstep(.52, .78, fbm(vec2(x * 1.6, v.y * 7. + 3.))) * .42 * smoothstep(.56, .20, v.y)), 1.); }
@@ -187,22 +194,23 @@ vec4 morning(){ float x = v.x * asp; vec3 rose = mix(mix(c0, c1, .5), vec3(1., .
     float up = v.y - (.655 + .02 * k - (.155 - .055 * k) * a * a - .036 * b * a - .012 * tn(vec2(x * 29., k + 4.)) - .005 * tn(vec2(x * 83., k + 6.))); float snow = smoothstep(.030, .012, up + .030 * (tn(vec2(x * 24., v.y * 70. + k * 8.)) - .5));
     vec3 rock = mix(mix(c0, c2, .62), c1, .50 - .20 * k); rock = mix(rock, vec3(1., .96, .95), snow * .72); c = mix(c, mix(rock, c1, smoothstep(.02, .13, up) * .6), smoothstep(-px, px, up)); }
   return vec4(c, 1.); }
-// a: how many stars there are to see
-vec4 stars(){ if (day > .5) return morning(); vec2 p = vec2(v.x * asp, v.y); vec3 c = mix(c0, c1, pow(v.y, 1.7)); vec2 q = mat2(.80, -.60, .60, .80) * (p - vec2(.56 * asp, .42)); float wide = .11 + .07 * n(vec2(q.x * 1.6, 3.));
-  float veil = exp(-q.y * q.y / (2. * wide * wide)), cloud = fbm(q * 4.2 + 1.7 * fbm(q * 2.3 + 5.)), fine = fbm(q * 17. + 3.); float dust = smoothstep(.46, .66, fbm(q * vec2(3.1, 7.4) + 1.3 * cloud + 40.)) * exp(-pow(q.y / (wide * .62), 2.));
-  float milk = veil * (.30 + 1.25 * smoothstep(.28, .72, cloud)) * (.72 + .56 * fine) * (1. - .80 * dust); vec3 haze = mix(c2, c3, smoothstep(.35, .65, fbm(q * 1.9 + 9.)));
-  if (day > .5) c = mix(c, mix(haze, vec3(1.), .22 * clamp(milk, 0., 1.)), clamp(milk * .58, 0., .80)); else c += (haze * .72 + vec3(.10, .09, .08) * smoothstep(.55, 1.1, milk)) * milk * (.30 + .70 * night);
-  c += (sheet(p, 71., .10 + clamp(milk, 0., 1.) * .55, 4.) * .8 + sheet(p, 113., clamp(milk, 0., 1.) * .5, 5.) * .55) * mix(.30, 1., night) * (1. - .75 * dust);
-  return hills(vec4(c, clamp(.35 + .65 * milk, 0., 1.) * (1. - .7 * dust)), p.x, day > .5 ? mix(c0, vec3(.12, .14, .35), .4) : c0 * .32, day > .5 ? mix(c1, c0, .5) : mix(c0, c1, .5) * .62, 1.0, .19); }
+// the gas is not here: it moves (WALL_ROWS). a: how much sky there is
+vec4 stars(){ if (day > .5) return morning(); vec2 p = vec2(v.x * asp, v.y); return hills(vec4(mix(c0, c1, pow(v.y, 1.7)), 1.), p.x, c0 * .32, mix(c0, c1, .5) * .62, 1.0, .19); }
 // a clear sky without a galaxy: only the smallest stars are drawn here, the others twinkle
 vec4 twinkle(){ vec2 p = vec2(v.x * asp, v.y); vec3 c = mix(mix(c0, c2, smoothstep(.10, .70, v.y)), c1, smoothstep(.50, 1., v.y)); float air = fbm(p * vec2(.9, 1.6) + 11.);
   c = mix(c, c3, .34 * smoothstep(.40, .75, air) * smoothstep(.95, .35, v.y)); float up = smoothstep(day > .5 ? .74 : .98, .30, v.y);
   c += (sheet(p, 61., .30, 4.) * .55 + sheet(p, 97., .34, 5.) * .36) * up; return hills(vec4(c, up), p.x + 3.7, day > .5 ? mix(c0, vec3(.16, .14, .38), .4) : c0 * .30, day > .5 ? mix(c1, c0, .48) : mix(c0, c1, .5) * .60, 1.0, .19); }
-void main(){ vec4 c = kind < 3.5 ? aurora() : kind < 4.5 ? tide() : kind < 6.5 ? stars() : twinkle(); gl_FragColor = clamp(c, 0., 1.); }`;
+void main(){ vec4 c = kind < 3.5 ? aurora() : kind < 4.5 ? tide() : kind < 6.5 ? stars() : kind < 7.5 ? twinkle() : sea(); gl_FragColor = clamp(c, 0., 1.); }`;
   // two rows for each of the aurora's three curtains: its lower edge in two parts (one byte is too
   // coarse for a sharp edge), its rays and how strong it is; then how far up it reaches
+  // …and, for the night sky, its gas: worked out once, then made to flow by reading it from places
+  // that drift apart (WALL_PAPER, `gas`), so it reaches a little past every edge. a: how many stars there are to see through it
   const WALL_ROWS = `${WALL_HEAD}
-void main(){ float row = floor((1. - v.y) * 6.), k = floor(row / 2.), x = v.x * asp, dir = 1. - 2. * mod(k, 2.);
+void gas(){ vec2 wide_ = (v - .5) * 1.14 + .5, p = vec2(wide_.x * asp, wide_.y); vec2 q = mat2(.80, -.60, .60, .80) * (p - vec2(.56 * asp, .42)); float wide = .11 + .07 * n(vec2(q.x * 1.6, 3.));
+  float veil = exp(-q.y * q.y / (2. * wide * wide)), cloud = fbm(q * 4.2 + 1.7 * fbm(q * 2.3 + 5.)), fine = fbm(q * 17. + 3.); float dust = smoothstep(.46, .66, fbm(q * vec2(3.1, 7.4) + 1.3 * cloud + 40.)) * exp(-pow(q.y / (wide * .62), 2.));
+  float milk = veil * (.30 + 1.25 * smoothstep(.28, .72, cloud)) * (.72 + .56 * fine) * (1. - .80 * dust); vec3 haze = mix(c2, c3, smoothstep(.35, .65, fbm(q * 1.9 + 9.)));
+  gl_FragColor = clamp(vec4((haze * .72 + vec3(.10, .09, .08) * smoothstep(.55, 1.1, milk)) * milk * (.30 + .70 * night) + (h(v * 733.) - .5) / 255., clamp(.35 + .65 * milk, 0., 1.) * (1. - .7 * dust)), 0., 1.); }
+void main(){ if (kind > 5.5) { gas(); return; } float row = floor((1. - v.y) * 6.), k = floor(row / 2.), x = v.x * asp, dir = 1. - 2. * mod(k, 2.);
   float w = x * (1.05 + .22 * k) + k * 4.7 + t * .012 * dir, u = w + big(vec2(w * 1.3, t * .028 + k * 3.)) * 1.05;
   float ray = .50 * tn(vec2(u * 26. + k * 9., t * .16 + k)) + .32 * tn(vec2(u * 71., t * .23 + k * 5.)) + .18 * tn(vec2(u * 173., t * .3));
   if (mod(row, 2.) > .5) { gl_FragColor = vec4((2.1 + 6.6 * (1. - big(vec2(u * 2.6 + 31., t * .05 + k))) + 2.2 * (1. - ray)) / 12., 0., 0., 1.); return; }
@@ -249,11 +257,45 @@ vec3 clouds(){ float x = v.x * asp, left = 1.; vec3 c = vec3(0.); if (v.y > .50)
     w += vec3(1., .90, .74) * .07 * lit * (1. - deep) + (vec3(1., .82, .60) - w) * .42 * exp(-abs(x - .66 * asp) * 2.2) * (1. - near_) * (.5 + .5 * lit) ;
     float cover = smoothstep(-.004, .007 + .006 * near_, into); c += w * cover * left; left *= 1. - cover; if (left < .01) return c; }
   return c + still().rgb * left; }
-vec3 stars(){ if (day > .5) return clouds(); vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; if (b.a < .01) return c;
-  c += (sheet(p, 9., .55, 1.) + sheet(p, 19., .28 + b.a * .3, 2.) + sheet(p, 37., .10 + b.a * .55, 3.)) * mix(.30, 1., night) * min(1., b.a * 2.8);
+// The gas flows along the arm of the galaxy and curls a little. Two readings, each carried off for 48
+// seconds and then set back while the other hides it: it streams for ever and never comes apart
+vec4 gas(vec2 p){ vec2 flow = vec2(.80, -.60) * .055 + (vec2(tn(p * 2.3 + 3.), tn(p * 2.3 + 71.)) - .5) * .11; float a = fract(t / 48.), b = fract(t / 48. + .5), w = abs(1. - 2. * a);
+  vec2 to = vec2(1. / asp, 1.); vec2 one = (v - flow * (a - .5) * to - .5) / 1.14 + .5, two = (v - flow * (b - .5) * to - .5) / 1.14 + .5; return mix(texture2D(rows, vec2(one.x, 1. - one.y)), texture2D(rows, vec2(two.x, 1. - two.y)), w); }
+vec3 stars(){ if (day > .5) return clouds(); vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; if (b.a < .01) return c; vec4 g = gas(p); c += g.rgb * (.94 + .12 * tn(p * 1.7 + t * .03)) * b.a; float thick = clamp((g.a - .35) * 1.6, 0., 1.); b.a *= g.a;
+  c += (sheet(p, 71., .10 + thick * .55, 4.) * .8 + sheet(p, 113., thick * .5, 5.) * .55 + sheet(p, 9., .55, 1.) + sheet(p, 19., .28 + b.a * .3, 2.) + sheet(p, 37., .10 + b.a * .55, 3.)) * mix(.30, 1., night) * min(1., b.a * 2.8);
   float k = floor(t / 13.), go = (t - k * 13.) / .85; // now and then one falls
   if (go < 1.) { vec2 a = vec2((.15 + .7 * h(vec2(k, 2.))) * asp, .08 + .30 * h(vec2(k, 5.))), dir = normalize(vec2(h(vec2(k, 7.)) > .5 ? 1. : -1., .42)), e = p - a - dir * go * .55; float along = dot(e, dir), off = abs(dot(e, vec2(-dir.y, dir.x))) / px;
     c += vec3(.85, .93, 1.) * night * exp(-off * off / 1.8) * smoothstep(-.17, 0., along) * step(along, 0.) * sin(go * 3.14); }
+  return c; }
+// light on the water's skin as it falls on what lies below: bright lines that wander and part
+float web(vec2 p){ vec2 w = vec2(tn(p * .9 + t * .09), tn(p * .9 + 40. - t * .08)) * 1.7; float a = 1. - abs(2. * tn(p * 1.5 + w + t * .05) - 1.), b = 1. - abs(2. * tn(p * 2.3 - w * .8 - t * .06 + 9.) - 1.); return pow(a, 7.) * .75 + pow(b, 9.) * .55; }
+// a jellyfish: its bell opens and closes, its arms trail behind. at: its middle, s: its size
+vec4 jelly(vec2 p, vec2 at, float s, float beat){ vec2 e = (p - at) / s; if (abs(e.x) > 3.2 || e.y < -3.2 || e.y > 4.6) return vec4(0.); float halo = exp(-dot(e, e) * .5) * smoothstep(3.2, 2., length(e)); if (abs(e.x) > 1.5) return vec4(0., 0., 0., halo); float pull = .5 + .5 * sin(beat), w = .92 - .20 * pull, up = .78 + .16 * pull;
+  float d = length(vec2(e.x / w, e.y / up)), rim = .10 * sin(e.x * 9. + beat) * .4, bell = smoothstep(1., .93, d) * smoothstep(.16 + rim, .05 + rim, e.y), edge = exp(-abs(d - .96) * 15.) * smoothstep(.16, .0, e.y), ribs = .5 + .5 * cos(atan(e.x, up - e.y) * 15.);
+  float light = bell * (.20 + .26 * (1. - d) + .20 * ribs * d) + edge * .55 + exp(-dot(e - vec2(0., -.22), e - vec2(0., -.22)) * 7.) * .60; float arms = 0.;
+  if (e.y > .0) for (int i = 0; i < 6; i++) { float k = float(i) - 2.5, x = k * .27 * w + (.05 + .085 * e.y) * sin(e.y * 2.4 - beat * .9 + k * 1.7), long_ = 2.5 + 1.5 * h(vec2(k, 3.)); arms += exp(-pow((e.x - x) * s / px / (1.1 + (abs(k) < 1. ? 2.6 : 0.) * exp(-e.y)), 2.)) * smoothstep(long_, .1, e.y) * .55; }
+  return vec4(light + arms, light, arms, halo); }
+// one fish, seen from the side: body, tail that beats. dir: 1 swims to the right
+float fish(vec2 e, float dir, float beat){ e.x *= dir; e.y += .13 * sin(e.x * 2.2 - beat) * smoothstep(.5, -1.5, e.x); float body = -1.;
+  if (abs(e.x) < 1.) { float half_ = .43 * sqrt(1. - e.x * e.x) * (.58 + .42 * smoothstep(-1., .35, e.x)); half_ += e.y < 0. ? .19 * smoothstep(.42, -.22, e.x) * smoothstep(-.66, -.30, e.x) : .10 * smoothstep(.12, -.30, e.x) * smoothstep(-.60, -.36, e.x); body = half_ - abs(e.y); }
+  float a = (-.74 - e.x) / .62, tail = a < 0. || a > 1. ? -1. : min(.07 + .42 * a - abs(e.y), abs(e.y) - .62 * (a - .60)); return max(body, tail); }
+vec3 sea(){ vec4 b = still(); float x = v.x * asp, sun = 1. - night; vec2 p = vec2(x, v.y); vec3 c = b.rgb;
+  // light that falls in from above, in slow shafts
+  vec2 from = vec2(.38 * asp, -.42); float turn = (x - from.x) / (v.y - from.y), shaft = smoothstep(.42, .92, tn(vec2(turn * 5.2 + t * .030, t * .05)) * .62 + tn(vec2(turn * 12.5 - t * .045, 9. + t * .06)) * .38) * exp(-v.y * (1.55 + night * .9)) * smoothstep(1.55, .15, abs(turn));
+  float beam = shaft * (.35 + .65 * b.a); c = day > .5 ? mix(c, c2, beam * .50) : c + c2 * beam * (.16 + .30 * sun);
+  // the skin of the water at the top, and its web of light on the floor
+  if (v.y < .16) c = mix(c, c2, smoothstep(.16, 0., v.y) * clamp(web(vec2(x * 4.5, 7. + v.y * 46.)), 0., 1.) * (day > .5 ? .75 : .14 + .40 * sun));
+  if (b.a < .9) c = mix(c, c2, clamp(web(vec2(x * 7., v.y * 21.)), 0., 1.) * (day > .5 ? .62 : .07 + .34 * sun) * (.95 - b.a) * smoothstep(.64, .95, v.y + .12));
+  // fish by day: a shoal that turns together
+  if (sun > .02) for (int i = 0; i < 11; i++) { float k = float(i), far = h(vec2(k, 41.)), s = mix(.012, .027, far), way = h(vec2(floor(k / 6.), 8.)) > .5 ? 1. : -1., pace = (.020 + .010 * far) * way, wide = asp + .5;
+    vec2 at = vec2(mod(h(vec2(floor(k / 6.), 3.)) * wide + (h(vec2(k, 5.)) - .5) * .46 + t * pace, wide) - .25, .32 + .20 * floor(k / 6.) + (h(vec2(k, 6.)) - .5) * .19 + .016 * sin(t * .23 + k)); vec2 e = (p - at) / s; if (abs(e.x) > 2.2 || abs(e.y) > .9) continue;
+    float f = fish(e, way, t * (3.6 + far * 2.) + k * 2.), in_ = smoothstep(-px / s, px / s, f); vec3 skin = day > .5 ? mix(c3, c2, .30 + .45 * smoothstep(.1, -.3, e.y)) : mix(mix(c1, c3, .34), c2, .42 * smoothstep(.1, -.35, e.y)); skin = mix(skin, c1 * .4, smoothstep(.10, .06, length((e - vec2(.62 * way, -.07)) * vec2(1., 1.)))); c = mix(c, mix(b.rgb, skin, .50 + .45 * far), in_ * sun * .92); }
+  // jellyfish by night, each with its own light around it
+  if (night > .02) for (int i = 0; i < 7; i++) { float k = float(i), s = .026 + .050 * pow(h(vec2(k, 21.)), 1.6), high = 1.62, beat = t * (.85 + .4 * h(vec2(k, 23.))) + k * 2.2; vec2 at = vec2((.16 + .125 * k + .05 * h(vec2(k, 25.))) * asp + .045 * sin(t * .06 + k * 1.9), high - .42 - mod((k * .618 + .22) * high + t * (.0055 + .004 * h(vec2(k, 29.))), high) + s * .10 * sin(beat));
+    vec4 j = jelly(p, at, s, beat); vec3 tint = mix(c3, vec3(1., .62, .86), .75 * step(.5, h(vec2(k, 31.)))); c += tint * (j.x * .84 + j.w * .10) * night; }
+  // what floats in the water and catches the light; at night it glows by itself
+  for (int i = 0; i < 3; i++) { float k = float(i), g = 9. + 9. * k; vec2 q = p * g + vec2(.35 * sin(t * .11 + k * 2.), t * (.09 + .05 * k)), id = floor(q); float z = h(id + k * 19.); if (z > .34) continue; vec2 to = vec2(h(id + 4.), h(id + 8.)) * .6 + .2 + .10 * vec2(sin(t * .5 + z * 90.), cos(t * .4 + z * 70.)); float d = length(fract(q) - to) / g / px;
+    c += mix(c2, c3, night) * (exp(-d * d / (1.6 + 2.4 * z)) * .55 + night * .16 * exp(-d / 4.5)) * (.35 + .65 * sin(t * (.5 + z) + z * 300.) * sin(t * (.5 + z) + z * 300.)) * (day > .5 ? .8 : 1.) * smoothstep(0., .1, v.y); }
   return c; }
 // a star that flares up and dies down in its own time, the bright ones with a fine cross of light
 vec3 gem(vec2 p, float g, float many, float k){ vec2 s = p * g, id = floor(s); float z = h(id + k * 17.3); if (z > many) return vec3(0.);
@@ -272,7 +314,7 @@ void main(){ vec3 c;
     c = mix(c, vec3(.733, .420, .851), (day > .5 ? .56 : .50) * glow(vec2(.92, .08), vec2(.50), .70)); c = mix(c, c0, (day > .5 ? .66 : .56) * glow(vec2(.12, 0.), vec2(.60, .55), .70)); }
   else if (kind < 1.5) { vec2 d = vec2(sin(angle), -cos(angle)); float l = abs(asp * d.x) + abs(d.y); c = mix(c0, c1, clamp(dot((v - .5) * vec2(asp, 1.), d) / l + .5, 0., 1.)); }
   else if (kind < 2.5) c = texture2D(pic, v * fit.zw + fit.xy).rgb;
-  else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else if (kind < 6.5) c = stars(); else c = twinkle();
+  else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else if (kind < 6.5) c = stars(); else if (kind < 7.5) c = twinkle(); else c = sea();
   c += (h(v * 911. + .5) - .5) / 160.; // no stripes in the long gradients
   gl_FragColor = vec4(mix(clamp(c, 0., 1.), bg, dim), 1.); }`;
   const WALL_BLUR = `precision highp float; varying vec2 v; uniform sampler2D src; uniform vec2 step_;
@@ -477,7 +519,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   function wallParts(layer, to, at) {
     const { gl } = layer, draw = (prog, target) => { gl.useProgram(prog.p); gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb); gl.viewport(0, 0, target.w, target.h); wallCommon(layer, prog.u, { ...at, h: to.h }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
     const key = JSON.stringify([to.w, to.h, at.kind, at.cols, at.night, at.light]);
-    if (at.kind !== 5 && layer.made !== key) { draw(layer.base, wallTarget(layer, 'base', to.w, to.h)); layer.made = key; }
+    if (at.kind !== 5 && layer.made !== key) { draw(layer.base, wallTarget(layer, 'base', to.w, to.h)); if (at.kind === 6 && !at.light) draw(layer.rows, wallTarget(layer, 'rows', Math.ceil(to.w * WALL_GAS), Math.ceil(to.h * WALL_GAS))); layer.made = key; }
     if (at.kind === 3) draw(layer.rows, wallTarget(layer, 'rows', to.w, 6));
   }
   function wallPartsUsed(layer, u) {

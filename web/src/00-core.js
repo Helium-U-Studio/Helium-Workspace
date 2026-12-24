@@ -26,7 +26,7 @@
     splash: true, closeToTray: true,
     musicVolume: 0.6, musicLast: 'lofi', musicResume: false, spellcheck: false,
     worldClocks: ['New York|America/New_York', 'Oslo|Europe/Oslo', 'Mecca|Asia/Riyadh', 'Tokyo|Asia/Tokyo', 'Moscow|Europe/Moscow'],
-    weatherOn: false, weatherUnits: 'c', // weather is the one thing that uses the internet, so it starts off
+    weatherOn: false, weatherUnits: 'c', weatherSky: 'live', // weather is the one thing that uses the internet, so it starts off
     backupEvery: 'daily', backupKeep: 14, // scheduled copies of the data file, kept in <data>/backups
     onlineLibrary: false, // the online library (search and download papers and books) uses the internet, so it starts off
     // the subject sources (INSPIRE, preprints, Stack Overflow, DevForum) start off; a subject preset switches them on

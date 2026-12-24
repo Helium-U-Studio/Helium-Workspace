@@ -1254,17 +1254,64 @@ timer, so the system's "sharing" indicator goes away. Nothing is sent anywhere.
 ## Sheets
 
 `sheet.js` is pure: `parseRef`, a recursive-descent formula evaluator with cycle detection
-(a cell on the current evaluation path gives `#CYCLE`), CSV and FASTA readers, and `chartData`.
-`37-sheets.js` owns the grid view and keeps `state.sheets` (cells stored as typed; formulas
-worked out on display, cached per render). `37b-sheet-chart.js` draws the charts (3.4.2): SVG strings built from
-`chartData`, in the theme's colours on the page and dark on white as a picture; PNG copies go through an off-screen canvas
-and `media_save`.
+(a cell on the current evaluation path gives `#CYCLE`), CSV and FASTA readers, and what a graph reads (`readBlock`, `columns`,
+`chartData`). `37-sheets.js` owns the grid view and keeps `state.sheets` (cells stored as typed; formulas worked out on display,
+cached per render).
 
-What is drawn is decided in `sheet.js`, without the page. `chartRange` finds the block a chart without chosen cells shows,
-`chartData` drops the empty rows and columns, finds the heading row and decides whether the first column is the bottom axis: when
-it has a heading, holds words, or its numbers only go one way. Until 3.4.1 empty cells counted, and one of them in the first
-column turned its numbers into words. `chartUI.drawn` keeps the last drawing's points for the hover; its listeners are on the
-chart's own element and go with it.
+### Graphs, statistics, plates (3.5.0, decision 057)
+
+```mermaid
+flowchart LR
+  cells[cells of the sheet] --> sheet["sheet.js: formulas, headings, blocks"]
+  file[plate reader file] --> plate["plate.js: wells and times"] --> cells
+  sheet --> plot["plot.js: groups, replicates, SVG"]
+  sheet --> analyse["analyse.js: which test, the answer in words"]
+  stats["stats.js: tests, fits, curves"] --> plot
+  stats --> analyse
+  plot --> chart["37b: graph, options, pointing, pictures"]
+  analyse --> panel["37c: Statistics tab"]
+  panel --> out["a note, document, card or sheet"]
+  window["37d: the plate's window"] --> plate
+```
+
+- `stats.js`, `plot.js`, `analyse.js` and `plate.js` know no page, disk or clock. They are tested in Node, `stats.js` against numbers
+  printed by R 4.3 (`test/data/stats-r.R` makes `stats-r.json`).
+- `Plot.draw(chart, values, { W, H, C })` returns `{ svg, hits, notes, … }`. `C` is the colours: the theme's on the page, dark on
+  white for a picture. Every name from a cell passes `esc`. `hits` are the places that can be pointed at.
+- `Plot.clean` and `Analyse.clean` turn any object into settings; a hand-edited file cannot break the drawing.
+- **Nothing worked out is stored.** Stars on a graph and answers in the panel come from the cells each time, so they cannot be out
+  of date.
+- `Stats.StatsError` carries a sentence for the person. Anything else thrown is a bug and is logged.
+- **Limits**: a sheet has 20,000 cells, a graph 24 groups before colours repeat. Fisher's exact test stops after 500,000 steps and
+  estimates from 200,000 tables with a fixed seed, so the same numbers give the same answer.
+- **Lifetimes**: listeners are on the chart's own element and go with it. A picture's object URL is let go after it is used.
+
+## Tables in rich text (3.5.0)
+`05b-rt-tables.js` is one tool for every place with rich text: notes, Life Notes, documents, notes beside a PDF, the Vault, project
+pages and `#f-desc`. It works on the DOM of the field it is in and calls that field's own `input` event, so saving and undo are the
+field's. What is pasted passes the same cleaner as before; only the shape of the table is kept.
+
+## Bytecode (3.5.0, decision 059)
+```mermaid
+sequenceDiagram
+  participant P as 51c-bytecode.js
+  participant L as luau-lsp (already running)
+  participant R as bytecode.rs
+  participant T as python3 / rustc
+  alt Luau
+    P->>L: luau-lsp/bytecode, codeGen or compilerRemarks
+    L-->>P: text
+  else Python or Rust
+    P->>R: code_bytecode(lang, text, kind)
+    R->>R: a temporary folder for rustc's answer
+    R->>T: dis.dis(compile(…)) / --emit mir|asm, the text by stdin, no shell, 20 s at most
+    T-->>R: text or the compiler's message
+    R->>R: the folder is deleted on every path
+    R-->>P: text
+  end
+  P->>P: Bytecode.read: functions, instructions, lines
+```
+`bytecode.js` (pure) reads all of these into one shape and knows what each instruction does. The program is compiled, never run.
 
 ## Frontend structure
 
@@ -1632,13 +1679,21 @@ sequenceDiagram
     P->>P: "1 pop-up blocked" in the bar
   end
   S->>R: a file
+  R->>R: savefile.rs: a safe name, a free name, a program?
   alt PDF, EPUB or text
     R->>L: library::import
     R-->>P: reader-saved
-  else
-    R-->>P: watch-download (offer the person's own browser)
+  else a program (.exe, .msi, .dmg, .sh…)
+    R-->>S: refused for now
+    R-->>P: watch-download (ask)
+    P->>R: watch_download_allow: once, this address
+  else anything else
+    R->>R: the Downloads folder
+    R-->>P: watch-download (a row in Downloads, with Show it)
   end
 ```
+`savefile.rs` (3.5.0, decision 058) decides names: no path from a site is used, only its last part, without characters Windows
+refuses, never a name Windows keeps for itself, at most 12 downloads a minute from one site.
 
 - **Frames never navigate to the signal host.** On Windows wry runs page scripts in every frame, and a frame's
   navigation does not pass `on_navigation`. Until 3.3.0 a player in a frame sent itself to `helium-watch.invalid` as
@@ -1712,7 +1767,7 @@ Dock is off or motion is reduced.
 flowchart LR
   bg[(settings.prefs.deskBg)] --> media["#wall: a picture, GIF or video as an element, or CSS"]
   bg --> base["base: what stands still (once)"]
-  bg --> rows["rows: the aurora, one column each"]
+  bg --> rows["rows: the aurora's curtains, or Night sky's gas"]
   media -- "video frame" --> paper
   base --> paper["paper: the wallpaper at the screen's size"]
   rows --> paper
@@ -1722,6 +1777,12 @@ flowchart LR
   seen --> cards["cards canvas inside .dt-wrap: the Desktop's panes"]
   soft --> cards
 ```
+
+**Parts of a living wallpaper.** `base` holds what stands still and is drawn once for each size and colour. `rows` is a small
+picture the moving part reads: for Aurora a row for each curtain, drawn every time; for Night sky its gas (3.5.0), drawn once. The
+gas is read from two places that drift apart along the galaxy, 48 seconds each, one fading in while the other is set back: it flows
+without end for the price of two reads. Under the sea keeps the water, the reef and the floor in `base`; light, fish, jellyfish and
+plankton are worked out for each picture, and only near where they are.
 
 **Two canvases.** `back` is behind the page and does not move. `cards` lies in the scrolled Desktop, is a little taller than what
 is seen, and is scrolled by the browser together with the words, so a pane cannot come apart from them. What is seen through a
@@ -1859,3 +1920,38 @@ sequenceDiagram
 - `83-widget-faces.js` holds the list of widgets (`WIDGETS`) and which show (`widgetIds`). A clock's hands are CSS animations
   with a negative delay, so a clock has no timer.
 - `web/quotes.js` (pure, tested) picks the line of the day. Each has a source, or none, which shows as "attributed".
+
+## The Widgets panel (3.5.0)
+`83b-widget-edit.js`. The body is a grid with rows of 4 px. Each widget takes as many as it is high (`wgPack`), so cards of
+different heights leave no holes. The number of columns follows the width: about one for each 205 px, at least two.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Shown
+  Shown --> Editing: Edit
+  Editing --> Dragging: a widget moves 5 px
+  Dragging --> Editing: let go (order saved)
+  Editing --> Sizing: its corner moves 3 px
+  Sizing --> Editing: let go (size saved)
+  Shown --> Widening: the panel's side
+  Editing --> Widening: the panel's side
+  Widening --> Shown: let go (width saved)
+  Editing --> Shown: Done, or the panel is closed
+```
+
+- `wgEd.held` is set while something is held: the panel is not drawn again under a hand. The listeners are on the window and go with
+  the button, also when the window loses the pointer.
+- One `ResizeObserver` packs again when a card changes its height by itself. It is disconnected at each drawing.
+- In Edit each card is `inert` inside a slot. **Some cards are kept from one drawing to the next (Games), so `widgetList` takes
+  `inert` off again.**
+
+## The weather card (3.5.0)
+- `web/sky.js` (pure up to its painter): `scene` turns the forecast and the minute of the day into colours and what is in the sky,
+  `summary` writes the sentence about the coming hours, `Painter` draws on a 2D canvas. Everything random comes from a number and
+  the second, so nothing is kept between pictures except the cloud picture and the moon.
+- `15b-weather.js` owns the one canvas (`wxSky`). It is taken along when the card is drawn again. It draws about 30 times a second
+  only while the panel is open, the card is on the screen (`IntersectionObserver`) and motion is not reduced.
+- Lightning gives at most two flashes in a second (a test holds this), below the three that can harm.
+- `77c-glide.js` `glideRow(box)`: a row that is dragged, glides and springs back. The row moves inside a track that stays: moving
+  the row itself would change how far the box can scroll.
+- `weather_forecast` asks for more values since 3.5.0. If the service answers 400, the shorter list of 3.4 is asked for.

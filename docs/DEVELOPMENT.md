@@ -101,10 +101,16 @@ searchable once you have opened it in the reader, Windows and macOS builds are n
 
 ```
 web/            the interface (HTML/CSS/JS)
-  src/          app.js in 99 feature files (joined by scripts/build-web.mjs)
+  src/          app.js in 107 feature files (joined by scripts/build-web.mjs)
   bridge.js     connects the page to Rust (window.calendarAPI + CozyMusic)
   looks.css     the Glass and Water looks, after styles.css (3.4)
   wall.js       the living wallpapers' colours (pure, unit-tested)
+  sky.js        the sky behind the weather (its rules are unit-tested) (3.5)
+  stats.js      statistics (pure, unit-tested against R) (3.5)
+  plot.js       29 kinds of graph as SVG (pure, unit-tested) (3.5)
+  analyse.js    which test, and its answer in words (pure, unit-tested) (3.5)
+  plate.js      plate reader files (pure, unit-tested) (3.5)
+  bytecode.js   reads bytecode listings and explains instructions (pure, unit-tested) (3.5)
   quotes.js     the line under the greeting (pure, unit-tested)
   remind.js     reminder dates and reading typed reminders (pure, unit-tested)
   export.js     CSV export helpers (pure, unit-tested)
@@ -139,6 +145,8 @@ src-tauri/
   src/vaultdir.rs the .hwvault format and the vault's folder (3.4)
   src/vaultold.rs the vault's storage before 3.4, read once to move it (3.4)
   src/system.rs   Wi-Fi, Bluetooth, sound, brightness and the like (3.4)
+  src/savefile.rs safe names for downloads, programs ask first (3.5)
+  src/bytecode.rs Python and Rust listings, compiled and never run (3.5)
   src/watch.rs    Internet's tabs: child webviews inside the main window (2.8)
   src/projects.rs project folders and the checks on every path the page sends (2.8b)
   src/devlinks.rs starting VS Code and GitHub Desktop, no shell (2.8b)
@@ -150,7 +158,8 @@ src-tauri/
   src/stt.rs      offline speech-to-text with whisper.cpp (see docs/SPEECH.md)
   vendor/         whisper-rs-sys with MinGW build fixes
   src/audio.rs  music player thread (stations + your own songs), via rodio
-  src/synth.rs  the stations: lo-fi, late-night lo-fi, lo-fi & rain, rain, storm, forest, wind, fire
+  src/synth.rs  the stations: lo-fi, late-night lo-fi, lo-fi & rain, jazz café lo-fi, seaside lo-fi, rain, storm, forest,
+                wind, fire
 test/e2e.js     scripted check that runs inside the real app (build with --features e2e)
 test/e2e-harness/  how to run it: fixtures, stand-in services, run and select scripts (docs/TESTING.md)
 .github/workflows/build.yml     checks every push

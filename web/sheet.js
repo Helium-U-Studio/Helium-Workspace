@@ -230,24 +230,12 @@
      data. `series[].at` is the column (or row) it came from, `axis` that of the bottom axis, `box` the cells
      without the empty ones around them; `left` names what has no numbers. */
   function chartData(values, a, b, opt = {}) {
-    const p = parseRef(a), q = parseRef(b);
-    if (!p || !q) return null;
-    const rows = opt.by === 'rows';
-    const span = (m, n) => Array.from({ length: Math.abs(m - n) + 1 }, (_, i) => Math.min(m, n) + i);
-    const get = rows ? (u, v) => values[refName(v, u)] : (u, v) => values[refName(u, v)];
-    const nameOf = (u) => (rows ? `Row ${u + 1}` : `Column ${colName(u)}`);
-    const cs = span(p.c, q.c), rs = span(p.r, q.r);
-    let us = rows ? rs : cs, vs = rows ? cs : rs;
-    vs = vs.filter((v) => us.some((u) => !blank(get(u, v))));
-    us = us.filter((u) => vs.some((v) => !blank(get(u, v))));
     const none = { labels: [], series: [], xs: null, xName: '', header: false, first: false, axis: null, box: null, left: [] };
-    if (!us.length) return none;
-    const one = us.length === 1, rest = us.slice(1);
-    // a title above the table
-    while (!one && vs.length > 1 && isText(get(us[0], vs[0])) && rest.every((u) => blank(get(u, vs[0])))) vs = vs.slice(1);
-    const top = vs[0], cell = rows ? (u, v) => refName(v, u) : refName, box = [cell(us[0], top), cell(us[us.length - 1], vs[vs.length - 1])];
-    const header = vs.length > 1 && (one ? isText(get(us[0], top)) : rest.some((u) => isText(get(u, top))) || (blank(get(us[0], top)) && rest.every((u) => !blank(get(u, top)))));
-    if (header) vs = vs.slice(1);
+    const t = readBlock(values, a, b, opt.by === 'rows');
+    if (!t) return null;
+    if (!t.us.length) return none;
+    const { us, get, nameOf, header, top, box } = t, one = us.length === 1, rest = us.slice(1);
+    let vs = t.vs;
     const firsts = vs.map((v) => get(us[0], v)), known = firsts.filter((v) => typeof v === 'number');
     // without a heading, numbers that go up and down are data, not a bottom axis
     const inOrder = known.every((v, i) => !i || v >= known[i - 1]) || known.every((v, i) => !i || v <= known[i - 1]);
@@ -258,16 +246,46 @@
     const filled = vs.map((v) => used.some((u) => typeof get(u, v) === 'number'));
     vs = vs.slice(filled.indexOf(true), filled.lastIndexOf(true) + 1);
     let pts = vs.map((v, i) => ({ v, x: first ? get(us[0], v) : null, label: first ? show(get(us[0], v)) : String(i + 1) }));
-    const numeric = first && pts.every((t) => typeof t.x === 'number');
-    if (numeric && opt.sort) pts = pts.map((t, i) => [t, i]).sort((m, n) => m[0].x - n[0].x || m[1] - n[1]).map((m) => m[0]);
+    const numeric = first && pts.every((p) => typeof p.x === 'number');
+    if (numeric && opt.sort) pts = pts.map((p, i) => [p, i]).sort((m, n) => m[0].x - n[0].x || m[1] - n[1]).map((m) => m[0]);
     const num = (v) => (typeof v === 'number' ? v : null);
     return {
-      labels: pts.map((t) => t.label),
-      series: used.map((u) => ({ name: header && !blank(get(u, top)) ? show(get(u, top)) : nameOf(u), at: u, values: pts.map((t) => num(get(u, t.v))) })),
-      xs: numeric ? pts.map((t) => t.x) : null,
+      labels: pts.map((p) => p.label),
+      series: used.map((u) => ({ name: header && !blank(get(u, top)) ? show(get(u, top)) : nameOf(u), at: u, values: pts.map((p) => num(get(u, p.v))) })),
+      xs: numeric ? pts.map((p) => p.x) : null,
       xName: first ? (header && !blank(get(us[0], top)) ? show(get(us[0], top)) : nameOf(us[0])) : '',
       header, first, box, axis: first ? us[0] : null, left: cand.filter((u) => !used.includes(u)).map(nameOf),
     };
+  }
+  // The filled part of the cells a:b and its heading row, for charts and for the statistics
+  function readBlock(values, a, b, rows = false) {
+    const p = parseRef(a), q = parseRef(b);
+    if (!p || !q) return null;
+    const span = (m, n) => Array.from({ length: Math.abs(m - n) + 1 }, (_, i) => Math.min(m, n) + i);
+    const get = rows ? (u, v) => values[refName(v, u)] : (u, v) => values[refName(u, v)];
+    const nameOf = (u) => (rows ? `Row ${u + 1}` : `Column ${colName(u)}`);
+    const cs = span(p.c, q.c), rs = span(p.r, q.r);
+    let us = rows ? rs : cs, vs = rows ? cs : rs;
+    vs = vs.filter((v) => us.some((u) => !blank(get(u, v))));
+    us = us.filter((u) => vs.some((v) => !blank(get(u, v))));
+    if (!us.length) return { us: [], vs: [], get, nameOf, header: false, top: null, box: null };
+    const one = us.length === 1, rest = us.slice(1);
+    // a title above the table
+    while (!one && vs.length > 1 && isText(get(us[0], vs[0])) && rest.every((u) => blank(get(u, vs[0])))) vs = vs.slice(1);
+    const top = vs[0], cell = rows ? (u, v) => refName(v, u) : refName, box = [cell(us[0], top), cell(us[us.length - 1], vs[vs.length - 1])];
+    // words in the first row are headings, unless everything below them is words as well
+    const words = (one ? us : rest).some((u) => isText(get(u, top)));
+    const header = vs.length > 1 && (words || (!one && blank(get(us[0], top)) && rest.every((u) => !blank(get(u, top)))));
+    return { us, vs: header ? vs.slice(1) : vs, get, nameOf, header, top, box };
+  }
+  /* Whole columns, words too: [{ name, at, raw, numbers, words }]. For groups, counts and tests */
+  function columns(values, a, b, { by = 'cols' } = {}) {
+    const t = readBlock(values, a, b, by === 'rows');
+    if (!t) return null;
+    return { header: t.header, box: t.box, cols: t.us.map((u) => {
+      const raw = t.vs.map((v) => { const x = t.get(u, v); return blank(x) || (typeof x === 'string' && !isText(x)) ? null : x; });
+      return { name: t.header && !blank(t.get(u, t.top)) ? show(t.get(u, t.top)) : t.nameOf(u), at: u, raw, numbers: raw.filter((x) => typeof x === 'number').length, words: raw.filter(isText).length };
+    }) };
   }
   // the filled block around one cell, up to the empty rows and columns that surround it
   function blockAround(values, c, r) {
@@ -309,7 +327,7 @@
     return out;
   }
 
-  const api = { colName, colIndex, refName, parseRef, rangeCells, evaluate, show, parseCsv, fromRows, toRows, used, fasta, chartData, chartRange, blockAround, ticks, logTicks, MAX_COLS, MAX_ROWS };
+  const api = { colName, colIndex, refName, parseRef, rangeCells, evaluate, show, parseCsv, fromRows, toRows, used, fasta, chartData, columns, chartRange, blockAround, ticks, logTicks, MAX_COLS, MAX_ROWS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Sheet = api;
 })(typeof self !== 'undefined' ? self : this);

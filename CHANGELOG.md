@@ -2,6 +2,31 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.5.0 — 2026-12-24
+### Added
+- **29 kinds of graph in Sheets.** Lines with the mean of your replicates and a shaded spread, growth curves, dose–response, bars of means, dots, box and violin plots, pie, donut, radar, histograms, heatmaps, survival, volcano and more.
+- **Error bars and margins of error** (SD, SEM, 95% confidence, range), fitted lines with their equation, one panel for each group, log axes, six sets of colours and marks for significance.
+- **A Statistics tab in Sheets**: t tests, ANOVA with Tukey, Dunnett and others, Fisher’s exact test, chi-square, Mann–Whitney, Kruskal–Wallis, correlation, regression, EC50, growth rates, survival, principal components and sample size. Each answer comes in plain words, with what the test assumes. “Suggest a test” looks at your numbers first.
+- **Plate reader files.** Name the wells of each strain, take off the blanks, and get a table with a column for each replicate.
+- **One figure of all graphs**, lettered A, B, C, and pictures as large PNG or SVG.
+- **Tables wherever you write**: notes, Life Notes, documents, notes beside a PDF, card and event descriptions. Tab moves on, right-click has the rest, and tables from Excel can be pasted.
+- **Bytecode in Library › Code.** See what your Luau, Python or Rust becomes, with each instruction explained. Your code is compiled, never run.
+- **A new living background: Under the sea.** Fish and sunlight by day, glowing jellyfish at night.
+- **A new weather card**, with the sky as it is there now: stars, sun, clouds, rain, snow and storms. It shows 24 hours, 10 days, wind, sunset, UV and more. Settings › Online can keep the sky still or turn it off.
+- **Widgets your way.** Pull the panel’s left side to make it wider. In Edit, drag widgets, pull a corner to size them, remove them and add them back.
+- **Seaside lo-fi**, a new station: fingerpicked guitar, a slow beat and waves coming in.
+### Changed
+- **Internet can download any file.** It goes into your Downloads folder. PDF, EPUB and text still go into your Library. Helium asks first when the file is a program.
+- **The gas of Night sky drifts slowly** past the stars.
+- The hours and places of the weather are dragged like on a phone, glide, and spring back at the end. Their scroll bar is gone.
+- A sheet can have 12 graphs (it was 6).
+### Fixed
+- The coloured dots beside events in Widgets were stretched.
+- On a Mac, a download from Internet could fail without a message.
+### Good to know
+- Statistics are worked out by Helium itself and were compared with R. For something that will be published, check the important ones in the program your field uses.
+- Running real R code is planned for 3.6.0.
+
 ## 3.4.2 — 2026-12-24
 ### Added
 - **A sheet’s chart draws itself** from your numbers and grows as you add rows. Selecting cells is only needed to chart some of them, and you can also write them in a box, such as A1:D9.

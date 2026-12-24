@@ -12,7 +12,7 @@
     id: d.id, title: d.title.slice(0, 200), url: safeLink(d.url), others: (Array.isArray(d.others) ? d.others : []).map(safeLink).filter(Boolean).slice(0, 5), ext: ['pdf', 'epub', 'txt'].includes(d.ext) ? d.ext : 'pdf',
     // one that was running when Helium closed did not finish
     state: d.state === 'running' || d.state === 'waiting' ? 'stopped' : d.state, error: String(d.error || '').slice(0, 300), at: Number.isFinite(d.at) ? d.at : 0, item: typeof d.item === 'string' ? d.item : null,
-    shelf: typeof d.shelf === 'string' ? d.shelf : '', origin: d.origin && typeof d.origin === 'object' ? d.origin : null, page: safeLink(d.page) }));
+    shelf: typeof d.shelf === 'string' ? d.shelf : '', origin: d.origin && typeof d.origin === 'object' ? d.origin : null, page: safeLink(d.page), ...(d.folder === true ? { folder: true } : {}) }));
   const dlFind = (id) => state.downloads.find((d) => d.id === id) || null;
   const dlFor = (key) => [...state.downloads].reverse().find((d) => d.origin && d.origin.key === key) || null;
   const dlLive = () => state.downloads.filter((d) => d.state === 'running' || d.state === 'waiting');
@@ -75,16 +75,19 @@
     if (d.state === 'waiting') { d.state = 'stopped'; return dlPaint(); }
     if (d.state === 'running' && api.onlineDownloadStop) api.onlineDownloadStop(id).catch(() => {});
   }
-  // a file saved by the browser itself (a tab): it is already in the Library
-  function dlNote(title, item) {
-    state.downloads = [...state.downloads, { id: uid(), title: String(title).slice(0, 200), url: '', others: [], ext: 'pdf', state: 'done', error: '', at: Date.now(), item, shelf: '', origin: null, page: '' }].slice(-DL_KEEP);
+  // a file saved by the browser itself (a tab).
+  // it is already in the Library, or (`folder`) in the Downloads folder under this name
+  function dlNote(title, item, folder = false) {
+    state.downloads = [...state.downloads, { id: uid(), ...(folder ? { folder: true } : {}), title: String(title).slice(0, 200), url: '', others: [], ext: 'pdf', state: 'done', error: '', at: Date.now(), item, shelf: '', origin: null, page: '' }].slice(-DL_KEEP);
     save({ quiet: true });
     dlPaint();
   }
 
+  const dlShow = (name) => api.downloadShow(name).catch((e) => toast(String(e && e.message || e)));
   const dlHidden = (d) => (d.item && libItem(d.item) ? pvItemHidden(libItem(d.item)) || pvGoneLib(libItem(d.item)) : pvHides('title') || pvWordHit(d.title));
   function dlWords(d) {
     if (d.state === 'waiting') return 'Waiting for its turn';
+    if (d.state === 'done' && d.folder) return 'In your Downloads folder';
     if (d.state === 'done') return d.item && libItem(d.item) ? 'In your Library' : 'Saved, and removed since';
     if (d.state === 'stopped') return 'Stopped';
     if (d.state === 'failed') return d.error || 'Failed';
@@ -97,6 +100,7 @@
     const act = (label, cls, fn, tip) => { const b = el('button', `btn ${cls}${small ? ' wg-mini' : ''}`, label); b.type = 'button'; if (tip) b.title = tip; b.onclick = fn; acts.append(b); };
     if (d.state === 'running' || d.state === 'waiting') act('Stop', 'ghost', () => dlStop(d.id));
     else if (d.state === 'done' && d.item && libItem(d.item)) act('Open', 'primary', () => { dlClose(); openLibrary(d.item); });
+    else if (d.state === 'done' && d.folder) act('Show it', 'primary', () => dlShow(d.title), 'Opens your Downloads folder with this file selected');
     else {
       if (d.url) act('Try again', 'primary', () => dlRun(d));
       if (d.page) act('Open its page', 'ghost', () => { dlClose(); browseHere(d.page, 'library', d.title); }, 'Opens the page here, in Library › Browser. A PDF you save there goes into your Library too.');
@@ -137,6 +141,7 @@
     $('#dl-list').replaceChildren();
     o.onmousedown = o.onkeydown = null;
   }
+  window.heliumDiagnostics.saved = () => state.downloads.filter((d) => d.folder).map((d) => d.title);
   // everything on screen that shows a download, painted where it is
   function dlPaint() {
     if (!$('#dl-overlay').hidden) {

@@ -153,26 +153,12 @@
       const [, name, make] = WIDGETS.find((w) => w[0] === id);
       let c;
       try { c = make(); } catch (e) { console.error('widget', id, e); c = el('section', 'wg'); c.append(el('p', 'set-hint', `${name} could not be shown.`)); }
-      if (c) { c.dataset.wg = c.dataset.wg || id; out.push(c); }
+      if (c) { c.dataset.wg = c.dataset.wg || id; c.inert = false; out.push(c); } // some cards are kept from one drawing to the next, and Edit makes them inert
     }
     return out;
   }
-  function widgetEditor() {
-    const box = el('section', 'wg wg-edit'), on = widgetIds();
-    box.append(el('p', 'set-hint', 'Choose what shows and in which order. The small square ones stand two in a row.'));
-    const set = (list, key) => { state.settings.widgets = list; save(); paintWidgets(); const n = key && $(`#widgets [data-we="${key}"]`); if (n) n.focus(); };
-    for (const [id, name] of [...on.map((x) => WIDGETS.find((w) => w[0] === x)), ...WIDGETS.filter((w) => !on.includes(w[0]))]) {
-      const i = on.indexOf(id), r = el('div', 'wg-row'), move = (d) => { const l = [...on]; [l[i], l[i + d]] = [l[i + d], l[i]]; set(l, `${d < 0 ? 'up' : 'dn'}-${id}`); };
-      const sw = switchCtl(i >= 0, (v) => set(v ? [...on, id] : on.filter((x) => x !== id), `sw-${id}`)); sw.querySelector('input').setAttribute('aria-label', `Show ${name}`); sw.querySelector('input').dataset.we = `sw-${id}`;
-      r.append(sw, el('span', 'wg-ev', name));
-      for (const [d, t, w] of [[-1, '↑', 'up'], [1, '↓', 'down']]) { const b = el('button', 'icon-btn', t); b.type = 'button'; b.dataset.we = `${d < 0 ? 'up' : 'dn'}-${id}`; b.setAttribute('aria-label', `Move ${name} ${w}`); b.disabled = i < 0 || !on[i + d]; b.onclick = () => move(d); r.append(b); }
-      box.append(r);
-    }
-    const all = el('button', 'btn ghost', 'Show them all, in the usual order'); all.type = 'button'; all.onclick = () => { delete state.settings.widgets; save(); paintWidgets(); };
-    box.append(all);
-    return box;
-  }
   function wireFaces() {
     const b = $('#widgets-edit');
-    if (b) b.onclick = () => { widgetEdit = !widgetEdit; b.textContent = widgetEdit ? 'Done' : 'Edit'; b.setAttribute('aria-pressed', String(widgetEdit)); paintWidgets(); };
+    if (b) b.onclick = () => { widgetEdit = !widgetEdit; b.textContent = widgetEdit ? 'Done' : 'Edit'; b.setAttribute('aria-pressed', String(widgetEdit)); $('#widgets').classList.toggle('editing', widgetEdit); paintWidgets(); if (widgetEdit) $('#widgets-body').scrollTop = 0; };
+    wireWidgetEdit();
   }

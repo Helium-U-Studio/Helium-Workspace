@@ -47,7 +47,7 @@ the file); reminders are the only thing that copy lacks.
 | `weather` | object | `{ places, current, cache }`; cache holds the last forecast per place |
 | `library` | object | `{ items: [{ id, file, title, ext, size, shelf, tags, added, pos }], shelves, trash, cases }`. An item saved from the online library also has `origin: { key, source, authors, year, venue, doi, url }` (where it came from; `key` is `source|id`). A document written in the app is an item with `file: ""`, `written: true`, `html` (cleaned rich text, pictures inline) and `updated`. `cases: [{ id, name, shelves: [shelf names] }]` are bookcases; a shelf belongs to at most one |
 | `desktop` | object | `{ items: [{ id, kind "app"\|"folder", name, path (app only), icon (app only: a `data:image/png` picture or ""), parent (a folder id or null) }], seeded }`. At most 300 items; folders do not nest; an item whose folder is gone goes back on the Desktop. `seeded` is true once the usual programs were looked for. Added in 2.5.0-alpha.10. `offered` (2.8.0-alpha.1): the names of the usual programs already looked for (`Roblox Studio`, `VS Code`, `Claude`, `ChatGPT`, `Minecraft`, `Steam`, `Epic Games`, `GitHub Desktop`, `Discord`, `Opera GX`); each is put on the Desktop at most once, so a removed one stays removed. A Desktop saved before 2.8 has no `offered` and counts the first nine as offered, so it is offered Opera GX once. Unknown names are dropped. `cards: { hidden: [card id] }` (2.6.0-alpha.1): dashboard cards switched off with Customise: `today`, `tasks`, `focus`, `boards`, `reading`, `flash`, `notes`, `life`, `status` |
-| `sheets` | array | `[{ id, name, cells: { "A1": text }, updated, charts: [{ type "bar"\|"line"\|"scatter"\|"growth", from, to, title }], chartAt, chart }]`. Up to 6 charts per sheet (2.5.0-rc.1); `chart` is the one shown (`charts[chartAt]`). A sheet from an earlier build has only `chart`, which becomes the first of `charts` when loaded. At most 100 sheets and 20,000 cells each; a cell holds up to 2,000 characters, and a formula is kept as typed (starting with =) and worked out when shown. Added in 2.5.0-alpha.10 |
+| `sheets` | array | `[{ id, name, cells: { "A1": text }, updated, charts: [{ type "bar"\|"line"\|"scatter"\|"growth", from, to, title }], chartAt, chart }]`. Up to 12 charts per sheet (6 until 3.5.0; more fields below); `chart` is the one shown (`charts[chartAt]`). A sheet from an earlier build has only `chart`, which becomes the first of `charts` when loaded. At most 100 sheets and 20,000 cells each; a cell holds up to 2,000 characters, and a formula is kept as typed (starting with =) and worked out when shown. Added in 2.5.0-alpha.10 |
 | `seqRuns` | array | Sequence ID runs (2.6.0-alpha.1), at most 50: `{ id, name, created, kind "dna"\|"rna", fastaName, seqName, seq (cleaned, up to 10,000 bases), database, lca, methods { geno, pheno, morpho, sero, bio, resisto }, ticks { option: value }, notes, status "draft"\|"submitting"\|"waiting"\|"fetching"\|"done"\|"failed", rid, rtoe, submitted, lastPoll, error, result { queryLen, hits (up to 100), lineages { taxid: [{ taxid, name, rank }] }, at } }`. See docs/SEQUENCE-ID.md |
 | `life` | object | `{ topics: [{ id, name, color }], posts: [{ id, topic, title, html, tags, pinned, created, updated, attach? }] }`; `attach` holds up to 20 voice clips, same shape as on events |
 | `settings` | object | `view`, `tab`, `mode`, `boardId`, `hideUncat`, `notesView`, `stopwatch`, `prefs`, `lit` (`{ topics: { name: { at (epoch ms), items, notes } } }`: the last fetch for each followed hot topic, kept so the page shows offline; items have the search-result shape below), `focus` (`{ phase "idle"\|"work"\|"break", running, endsAt (epoch ms), left (ms when paused), task }`), `calc` (`{ degrees, sci, pinned, history: [{ text, value }] (50 at most), vars: { name: number } (30 at most) }`) |
@@ -160,6 +160,22 @@ Added in 3.4.1 (all optional; schema stays 9):
 | `settings.prefs.deskBg` | `kind` may be `"video"`; `live` may be `"twinkle"`; `blur`: 0 to 60 (px); `anim`: boolean | `file` is in `media/`. `anim`: a picture that moves (a GIF always does) |
 | `settings.prefs.glassBlur` | 0 to 100, or missing | missing: as How clear has it |
 | `settings.prefs.widgetsV` | 2 | `widgets` has been given the new widget and the weather's new place once |
+
+### Added in 3.5.0 (all optional; schema stays 9)
+
+| Key | Value | Notes |
+|---|---|---|
+| `sheets[].charts[]` | `type` is one of 29 (`Plot.TYPES` in `web/plot.js`); every other field is optional: `sub`, `xName`, `yName`, `rep` (`avg`, `sep`), `err` (`none`, `sd`, `sem`, `ci95`, `range`), `errAs` (`bar`, `band`), `pts`, `logX`, `logY`, `x0`, `x1`, `y0`, `y1`, `pal`, `scale`, `leg`, `panels`, `grid`, `fit`, `band`, `eq`, `sig`, `sigAs`, `sigAll`, `ctl`, `over`, `bins`, `nums`, `tell`, `ref`, `italic` | read by `Plot.clean`: unknown names and values are dropped. A 3.4 chart is a valid 3.5 one. An older Helium shows a kind it does not know as a line |
+| `sheets[].stat` | `{ test, from, to, a, b, ctl, y, mu, share, win, d, target, post, model, kind, by }` | the last test chosen in Statistics (`Analyse.clean`). The answer itself is never stored: it is worked out from the cells |
+| `settings.plateMap` | `{ "A1": "WT", … }` | which well was what on the last plate |
+| `settings.downloads[].folder` | `true` | the file is in the Downloads folder, not in the Library |
+| `settings.prefs.deskBg.live` | may be `"sea"` | an older Helium shows Aurora |
+| `settings.prefs.weatherSky` | `"live"`, `"still"` or `"off"` | missing means live |
+| `weather.cache[].data` | 10 days instead of 7; `current` may have `wind_gusts_10m`, `pressure_msl`, `dew_point_2m`, `visibility`; `daily` may have `precipitation_sum`, `uv_index_max` | a tile whose number is missing is not shown |
+| `settings.prefs.widgetsW` | 320 to 1000 (px) | width of the Widgets panel; missing means 440 |
+| `settings.prefs.widgetSizes` | `{ clock: { w: 2, h: 2 }, weather: { w: 2, h: 600 } }` | `w` in columns; `h` in columns for the square widgets, in px for the others (missing: as high as what is in it) |
+
+Tables in rich text are plain `<table><tbody><tr><th|td>` in the same HTML fields as before.
 
 3.4.0 shows a video background as the default one, and leaves out `blur` and `anim` when it saves.
 

@@ -418,3 +418,28 @@ To check for growth by hand: Task Manager › Helium Workspace, note the memory,
 - Charts: `test/sheet.test.js` (what is drawn: empty cells, headings, the bottom axis, rows as series, log steps) and in the app
   "Sheet charts (3.4.2)". By hand: type a block of numbers in a new sheet, watch the chart draw itself, point at it, select more
   cells than you filled and press Chart this: no empty names, and the line reaches the right side.
+
+## 3.5.0: graphs, statistics, tables, bytecode, weather, Widgets
+
+- **Statistics against R**: `node --test test/stats.test.js` compares with `test/data/stats-r.json`. To make that file again:
+  `Rscript test/data/stats-r.R > test/data/stats-r.json` (R 4.3, packages survival, multcomp, car). Two of R's own functions are
+  rougher than Helium's; the tests say where and allow for it.
+- `test/plot.test.js`, `analyse.test.js`, `plate.test.js`, `bytecode.test.js`, `sky.test.js`: kinds of graph, odd input, answers in
+  words, four layouts of plate files, listings, the sky's colours, the moon's known dates, no more than three flashes a second.
+- **In the app**: "Graphs (3.5.0)", "Statistics (3.5.0)", "Plate reader (3.5.0)", "Tables (3.5.0)", "Bytecode (3.5.0)", "Weather
+  (3.5.0)", "Widgets panel (3.5.0)". Internet's test saves a program and a file from the stand-in site.
+- **Sound**: `cargo test --bin calendar synth` checks that every station makes sound, does not clip and that the lo-fi ones are
+  equally loud. `cargo test render_previews -- --ignored` writes them to /tmp/previews.
+
+By hand, on Windows and on a Mac:
+1. Sheets: type `Time, WT 1, WT 2, WT 3, KO 1, KO 2, KO 3` and some numbers. Pick Line: two lines, each with its shade.
+2. Statistics › Suggest a test: a sentence, a table, what it assumes. Put it in a note.
+3. A card's description: Table, 3 × 3, Tab through it, paste cells from Excel.
+4. Library › Code: a .luau file, Bytecode. Change a line: the listing follows.
+5. Internet: download a .zip (it is in Downloads) and an .exe (Helium asks). Close Helium, open it: still signed in.
+6. Desktop › Background › Under the sea and Night sky, in both themes, for a minute each.
+7. Widgets: pull the left side out, Edit, drag, size, remove, add. Close and open Helium: as you left it.
+8. Weather: drag the hours past the end. Turn the sky off and on in Settings.
+
+**Leaks**: open and close Widgets 100 times with the weather on, then let it rest: `heliumDiagnostics.wxSky().draws` must not rise
+with the panel closed, and Task Manager must show no growth. Do the same with a sheet and its graph.

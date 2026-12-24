@@ -27,7 +27,7 @@
     splash: true, closeToTray: true,
     musicVolume: 0.6, musicLast: 'lofi', musicResume: false, spellcheck: false,
     worldClocks: ['New York|America/New_York', 'Oslo|Europe/Oslo', 'Mecca|Asia/Riyadh', 'Tokyo|Asia/Tokyo', 'Moscow|Europe/Moscow'],
-    weatherOn: false, weatherUnits: 'c', // weather is the one thing that uses the internet, so it starts off
+    weatherOn: false, weatherUnits: 'c', weatherSky: 'live', // weather is the one thing that uses the internet, so it starts off
     backupEvery: 'daily', backupKeep: 14, // scheduled copies of the data file, kept in <data>/backups
     onlineLibrary: false, // the online library (search and download papers and books) uses the internet, so it starts off
     // the subject sources (INSPIRE, preprints, Stack Overflow, DevForum) start off; a subject preset switches them on
@@ -1680,6 +1680,7 @@
     }
   }
   function rtCommand(cmd) {
+    if (cmd === 'table') { const b = $('#f-rt-bar [data-cmd=table]').getBoundingClientRect(); trackRtSelection(); return pgAt(f('desc'), 'td, th') ? showMenu(b.left, b.bottom + 4, rtTableRows(f('desc'))) : rtSize(f('desc'), b.left, b.bottom + 4); }
     f('desc').focus();
     if (cmd === 'image') return f('img-file').click();
     if (cmd === 'h3') return document.execCommand('formatBlock', false, document.queryCommandValue('formatBlock') === 'h3' ? 'div' : 'h3');
@@ -1693,7 +1694,7 @@
   const RT_FACE_OPTS = [['hw-default', 'Default font'], ['hw-serif', 'Serif'], ['hw-mono', 'Monospace'], ['hw-casual', 'Casual'], ['hw-hand', 'Handwriting']];
   const RT_BUTTONS = [['B', 'bold', null, 'Bold (Ctrl+B)'], ['I', 'italic', null, 'Italic (Ctrl+I)'], ['U', 'underline', null, 'Underline (Ctrl+U)'],
     ['• List', 'insertUnorderedList', null, 'Bullet list'], ['1. List', 'insertOrderedList', null, 'Numbered list'], ['❝', 'formatBlock', 'BLOCKQUOTE', 'Quote']];
-  const RT_EDITABLE = '.note-body, .life-body, .doc-body';
+  const RT_EDITABLE = '.note-body, .life-body, .doc-body, #f-desc';
   // Where the caret last was inside a note or Life Note. A drop-down takes the focus when it
   // opens, so the selection is put back from here before its choice is applied.
   let rtRange = null, rtBody = null;
@@ -1738,6 +1739,7 @@
       b.onclick = () => rtApply(getBody(), cmd, arg);
       out.push(b);
     }
+    out.push(rtTableButton(getBody)); // 05b-rt-tables.js
     // a code block in a language (2.7, 51-code.js)
     const code = el('button', 'rt-btn', '{ }');
     code.type = 'button';
@@ -1770,6 +1772,129 @@
     });
     return bar;
   }
+  // ---------- tables in every rich text editor ----------
+  // One tool for sticky notes, Life Notes, documents, PDF notes, the Vault, project pages and the
+  // description of cards, tasks and events (3.5.0; until then only project pages had it). The text is
+  // kept as before: sanitize() leaves the table's elements and none of their attributes.
+  // Three listeners on the document serve all editors, so none is added or removed with an editor.
+  const RT_TABLE_ROWS = 200, RT_TABLE_COLS = 20; // a table larger than this belongs in a sheet
+  const RT_PICK = [8, 8]; // the size picker: columns, rows
+
+  const rtBodyOf = (t) => { const e = t instanceof Element ? t : t && t.parentElement, b = e && e.closest(RT_EDITABLE); return b && b.isContentEditable ? b : null; };
+  const rtBlank = (tag) => { const c = document.createElement(tag); c.append(document.createElement('br')); return c; };
+  // the caret into a cell; `all` selects what is in it, as Tab does in Word
+  function rtInto(cell, all = false) { const r = document.createRange(); r.selectNodeContents(cell); if (!all) r.collapse(true); const s = document.getSelection(); s.removeAllRanges(); s.addRange(r); trackRtSelection(); cell.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  const rtGrid = (rows) => `<table><tbody>${rows.map((r, i) => `<tr>${r.map((c) => `<${i ? 'td' : 'th'}>${c ? escH(c) : '<br>'}</${i ? 'td' : 'th'}>`).join('')}</tr>`).join('')}</tbody></table><p><br></p>`;
+
+  function rtTable(body, what, size = [3, 3]) {
+    if (what === 'new') {
+      const old = new Set(body.querySelectorAll('table'));
+      rtApply(body, 'insertHTML', rtGrid(Array.from({ length: size[1] }, () => Array(size[0]).fill(''))));
+      const made = [...body.querySelectorAll('table')].find((t) => !old.has(t));
+      if (made && made.querySelector('th, td')) rtInto(made.querySelector('th, td'));
+      return;
+    }
+    const cell = pgAt(body, 'td, th');
+    if (!cell) return;
+    const table = cell.closest('table'), tr = cell.parentElement, rows = [...table.querySelectorAll('tr')], at = [...tr.children].indexOf(cell);
+    let to = null;
+    if (what === 'row' || what === 'above') {
+      if (rows.length >= RT_TABLE_ROWS) return toast(`A table here holds ${RT_TABLE_ROWS} rows. Library › Sheets is better for more.`);
+      const n = document.createElement('tr');
+      for (let i = 0; i < tr.children.length; i++) n.append(rtBlank('td'));
+      if (what === 'row') tr.after(n); else tr.before(n);
+      to = n.children[what === 'row' ? 0 : at];
+    } else if (what === 'col' || what === 'left') {
+      if (tr.children.length >= RT_TABLE_COLS) return toast(`A table here holds ${RT_TABLE_COLS} columns. Library › Sheets is better for more.`);
+      for (const r of rows) { const c = r.children[at], n = rtBlank(c ? c.tagName : 'td'); if (!c) r.append(n); else if (what === 'col') c.after(n); else c.before(n); if (r === tr) to = n; }
+    } else if (what === 'head') for (const c of [...rows[0].children]) { const n = document.createElement(c.tagName === 'TH' ? 'td' : 'th'); n.append(...c.childNodes); c.replaceWith(n); }
+    else if (what === 'up' || what === 'down') { const o = rows[rows.indexOf(tr) + (what === 'up' ? -1 : 1)]; if (!o) return; if (what === 'up') o.before(tr); else o.after(tr); to = cell; }
+    else if (what === 'sort' || what === 'sortback') rtSort(table, rows, at, what === 'sort' ? 1 : -1);
+    else if (what === 'delrow') { to = (rows[rows.indexOf(tr) + 1] || rows[rows.indexOf(tr) - 1] || tr).children[at]; if (rows.length > 1) tr.remove(); else table.remove(); }
+    else if (what === 'delcol') { to = cell.nextElementSibling || cell.previousElementSibling; if (tr.children.length > 1) for (const r of rows) { if (r.children[at]) r.children[at].remove(); } else table.remove(); }
+    else if (what === 'del') { const p = document.createElement('p'); p.append(document.createElement('br')); table.replaceWith(p); to = p; }
+    if (to && to.isConnected) rtInto(to);
+    pgChanged(body);
+  }
+  // numbers by size, the rest by the alphabet; empty cells last; a row of headings stays on top
+  function rtSort(table, rows, at, way) {
+    const head = rows[0].querySelector('td') ? 0 : 1, val = (r) => (r.children[at] ? r.children[at].textContent.trim() : ''), num = (t) => (/^[+-]?[\d.,\s]+%?$/.test(t) ? Number(t.replace(/[,\s%]/g, '')) : NaN), body = rows.slice(head), place = body[0] && body[0].parentElement;
+    if (!place) return;
+    const nums = body.map(val).filter(Boolean).every((t) => Number.isFinite(num(t)));
+    body.sort((a, b) => { const x = val(a), y = val(b); if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1); return way * (nums ? num(x) - num(y) : x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' })); });
+    place.append(...body);
+  }
+  const rtRowsOf = (table) => [...table.querySelectorAll('tr')].map((r) => [...r.children].map((c) => c.innerText.replace(/\s+/g, ' ').trim()));
+  function rtTableRows(body) {
+    const cell = pgAt(body, 'td, th'), act = (what) => () => rtTable(body, what), table = cell && cell.closest('table');
+    return [{ label: 'New table…', fn: () => { const r = (cell || body).getBoundingClientRect(); rtSize(body, r.left, Math.max(8, Math.min(window.innerHeight - 260, r.top + 30))); } }, ...(cell ? [null,
+      { label: 'Row above', fn: act('above') }, { label: 'Row below', key: 'Tab in the last cell', fn: act('row') }, { label: 'Column to the left', fn: act('left') }, { label: 'Column to the right', fn: act('col') }, null,
+      { label: 'Move this row up', fn: act('up') }, { label: 'Move this row down', fn: act('down') }, { label: 'Sort by this column', fn: act('sort') }, { label: 'Sort, highest first', fn: act('sortback') }, { label: 'First row as headings, or not', fn: act('head') }, null,
+      { label: 'Copy the table', fn: () => rtCopy(table) }, { label: 'Open as a sheet (graphs, statistics)', fn: () => { const s = newSheet('From a table', Sheet.fromRows(rtRowsOf(table))); if (s) toast('Made a sheet in Library › Sheets. The table here stays as it is.'); } }, null,
+      { label: 'Delete this row', danger: true, fn: act('delrow') }, { label: 'Delete this column', danger: true, fn: act('delcol') }, { label: 'Delete the table', danger: true, fn: act('del') }] : [])];
+  }
+  const rtCopy = (table) => navigator.clipboard.writeText(rtRowsOf(table).map((r) => r.join('\t')).join('\n')).then(() => toast('Copied. It pastes as a table into Word, Excel and Sheets.'), () => toast('Could not copy.'));
+
+  // drag over the size, as in Word. Closes when something is chosen, on Escape and on a press beside it
+  function rtSize(body, x, y) {
+    document.querySelectorAll('.rt-size').forEach((n) => n.remove());
+    const box = el('div', 'rt-size'), grid = el('div', 'rt-size-grid'), say = el('div', 'rt-size-say', 'Choose a size'); let at = [3, 3];
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Size of the table'); grid.tabIndex = 0; grid.setAttribute('role', 'application'); grid.setAttribute('aria-label', 'Arrow keys change the size, Enter makes the table'); say.setAttribute('aria-live', 'polite');
+    const dots = Array.from({ length: RT_PICK[0] * RT_PICK[1] }, (_, i) => { const d = el('i'); d.dataset.i = String(i); grid.append(d); return d; });
+    const paint = () => { dots.forEach((d, i) => d.classList.toggle('on', i % RT_PICK[0] < at[0] && Math.floor(i / RT_PICK[0]) < at[1])); say.textContent = `${plural(at[0], 'column')}, ${plural(at[1], 'row')}`; };
+    const away = (e) => { if (!box.contains(e.target)) close(); };
+    const close = () => { box.remove(); document.removeEventListener('pointerdown', away, true); };
+    const make = () => { close(); rtTable(body, 'new', at); };
+    grid.addEventListener('pointermove', (e) => { const d = e.target.closest('i'); if (!d) return; const i = Number(d.dataset.i); at = [i % RT_PICK[0] + 1, Math.floor(i / RT_PICK[0]) + 1]; paint(); });
+    grid.addEventListener('pointerdown', (e) => { e.preventDefault(); const d = e.target.closest('i'); if (d) { const i = Number(d.dataset.i); at = [i % RT_PICK[0] + 1, Math.floor(i / RT_PICK[0]) + 1]; } });
+    grid.addEventListener('click', make);
+    box.addEventListener('keydown', (e) => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; e.stopPropagation(); if (d) { e.preventDefault(); at = [Math.max(1, Math.min(RT_PICK[0], at[0] + d[0])), Math.max(1, Math.min(RT_PICK[1], at[1] + d[1]))]; paint(); } else if (e.key === 'Enter') { e.preventDefault(); make(); } else if (e.key === 'Escape') { e.preventDefault(); close(); body.focus(); } });
+    box.append(grid, say); document.body.append(box); paint();
+    const r = box.getBoundingClientRect(); box.style.left = `${Math.max(8, Math.min(window.innerWidth - r.width - 8, x))}px`; box.style.top = `${Math.max(8, Math.min(window.innerHeight - r.height - 8, y))}px`;
+    document.addEventListener('pointerdown', away, true);
+    grid.focus();
+  }
+  // the button in an editor's bar: a size at once when there is no table around the caret
+  function rtTableButton(getBody, cls = 'rt-btn') {
+    const b = el('button', cls, 'Table ▾'); b.type = 'button'; b.title = 'Add a table, or change the one the caret is in'; b.setAttribute('aria-label', b.title);
+    b.onmousedown = (e) => e.preventDefault(); // keep the text selection
+    b.onclick = () => { const body = getBody(), r = b.getBoundingClientRect(); if (!body) return; if (pgAt(body, 'td, th')) showMenu(r.left, r.bottom + 4, rtTableRows(body)); else rtSize(body, r.left, r.bottom + 4); };
+    return b;
+  }
+
+  // a table on the clipboard, from Excel, Word, a web page or a sheet: its cells' text, or null. Only when
+  // it is all there is: a table among words is pasted with them, by the editor
+  function rtPasted(data) {
+    const html = data.getData('text/html'), text = data.getData('text/plain'); let rows = null;
+    if (/<table[\s>]/i.test(html)) { const t = document.createElement('template'); t.innerHTML = html; const table = t.content.querySelector('table'), one = t.content.querySelectorAll('table').length === 1; for (const n of t.content.querySelectorAll('style, script, title, meta, link, table')) if (n !== table) n.remove(); const inside = table.textContent.trim(), all = t.content.textContent.trim(); if (!one || all !== inside || [...t.content.querySelectorAll('img')].some((n) => !table.contains(n))) return null; rows = [...table.querySelectorAll('tr')].map((r) => [...r.children].filter((c) => /^T[DH]$/.test(c.tagName)).map((c) => c.textContent.replace(/\s+/g, ' ').trim())); }
+    if (!rows && text.includes('\t')) { const l = text.replace(/\r/g, '').replace(/\n+$/, '').split('\n'); if (l.length > 1 && l.every((r) => r.includes('\t'))) rows = l.map((r) => r.split('\t').map((c) => c.trim())); }
+    if (!rows || !rows.length || Math.max(...rows.map((r) => r.length)) < 2) return null;
+    const w = Math.max(...rows.map((r) => r.length)); return rows.map((r) => Array.from({ length: w }, (_, i) => r[i] || ''));
+  }
+  document.addEventListener('paste', (e) => {
+    const body = rtBodyOf(e.target);
+    if (!body || !e.clipboardData) return;
+    const rows = rtPasted(e.clipboardData);
+    if (!rows || pgAt(body, 'td, th, pre')) return; // inside a cell it is pasted as text, by the editor
+    e.preventDefault(); e.stopPropagation();
+    if (rows.length > RT_TABLE_ROWS || rows[0].length > RT_TABLE_COLS) { toast(`That table is ${rows.length} rows by ${rows[0].length} columns; one here holds ${RT_TABLE_ROWS} by ${RT_TABLE_COLS}. Paste it in Library › Sheets.`); return; }
+    trackRtSelection(); rtApply(body, 'insertHTML', rtGrid(rows));
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey) return;
+    const body = rtBodyOf(e.target), cell = body && pgAt(body, 'td, th');
+    if (!cell) return;
+    e.preventDefault(); e.stopPropagation();
+    const cells = [...cell.closest('table').querySelectorAll('td, th')], i = cells.indexOf(cell) + (e.shiftKey ? -1 : 1);
+    if (i >= cells.length) rtTable(body, 'row'); else if (i >= 0) rtInto(cells[i], true);
+  }, true);
+  document.addEventListener('contextmenu', (e) => {
+    const body = rtBodyOf(e.target), cell = body && e.target instanceof Element && e.target.closest('td, th');
+    if (!cell || !body.contains(cell)) return;
+    e.preventDefault(); e.stopPropagation(); trackRtSelection();
+    if (pgAt(body, 'td, th') !== cell) rtInto(cell);
+    showMenu(e.clientX, e.clientY, rtTableRows(body));
+  }, true);
   // ---------- boards ----------
   function renderBoardsNow() {
     // while Private is on, a board on the streaming hide-list (or in a hidden workspace) is not
@@ -2698,7 +2823,6 @@
   const PAGE_PIC_MAX = 2400; // pixels on the longer side; bigger pictures are made smaller first
   const PAGE_PASTE_MAX = 2 * 1024 * 1024; // characters of pasted HTML looked at
   const PAGE_OUT_MS = 350; // the outline and word count follow the typing after this long
-  const PAGE_TABLE_ROWS = 200; // a table larger than this belongs in a sheet
   const pgHtml = (body) => sanitize(body.innerHTML, { pages: true });
 
   // stops what the open editor started (one timer); its elements go with the redraw
@@ -2929,18 +3053,10 @@
     body.addEventListener('keydown', (e) => {
       const li = pgAt(body, 'li[data-check]');
       if (li && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); return pgTick(li, body); } // Ctrl + Enter ticks the line
-      const cell = pgAt(body, 'td, th');
-      if (cell && e.key === 'Tab') {
-        e.preventDefault();
-        const cells = [...cell.closest('table').querySelectorAll('td, th')], i = cells.indexOf(cell) + (e.shiftKey ? -1 : 1);
-        if (i >= cells.length) { pgTable(body, 'row'); return; }
-        if (i >= 0) { const r = document.createRange(); r.selectNodeContents(cells[i]); r.collapse(false); const s = document.getSelection(); s.removeAllRanges(); s.addRange(r); }
-      }
     });
     body.addEventListener('contextmenu', (e) => {
       const t = e.target;
       if (t.tagName === 'IMG') { e.preventDefault(); pgUI.img = t; return showMenu(e.clientX, e.clientY, pgPicRows(body, now)); }
-      if (t.closest && t.closest('td, th')) { trackRtSelection(); e.preventDefault(); showMenu(e.clientX, e.clientY, pgTableRows(body)); }
     });
   }
   // the element around the caret that matches, inside this text
@@ -2971,7 +3087,6 @@
     };
     tool('☑ Checklist', 'Checklist (Ctrl + Enter ticks a line)', () => pgChecklist(body));
     tool('Picture ▾', 'Add a picture, or change the one that is selected', (x, y) => showMenu(x, y, pgPicRows(body, now)));
-    tool('Table ▾', 'Add a table, or change the one the caret is in', (x, y) => showMenu(x, y, pgTableRows(body)));
     tool('Link', 'Turn the selected text into a web link', () => askName({ heading: 'Add a link', stay: true, name: '', maxLength: 500, placeholder: 'https://…', onSave: (text) => {
       const url = safeLink(text);
       if (!url) return toast('That doesn’t look like a web address.');
@@ -3003,36 +3118,6 @@
       { label: 'Describe it (for screen readers)…', fn: () => askName({ heading: 'What does the picture show?', stay: true, name: img.alt || '', maxLength: 300, allowEmpty: true, placeholder: 'A short description', onSave: (t) => { img.alt = t.trim(); pgChanged(body); } }) },
       { label: 'Use as the banner', fn: () => { const before = snapshot(); now().banner = img.dataset.file; save(); render(); undoable('Changed the banner', before); } },
       { label: 'Remove the picture', danger: true, fn: () => { img.remove(); pgUI.img = null; pgChanged(body); } }] : [{ label: 'Click a picture to change its size', disabled: true, fn() {} }])];
-  }
-  function pgTableRows(body) {
-    const cell = pgAt(body, 'td, th');
-    const act = (what) => () => pgTable(body, what);
-    return [{ label: 'New table (3 × 3)', fn: act('new') }, ...(cell ? [null, { label: 'Add a row below', key: 'Tab', fn: act('row') }, { label: 'Add a column to the right', fn: act('col') }, { label: 'First row as headings', fn: act('head') }, null,
-      { label: 'Delete this row', danger: true, fn: act('delrow') }, { label: 'Delete this column', danger: true, fn: act('delcol') }, { label: 'Delete the table', danger: true, fn: act('del') }] : [])];
-  }
-  function pgTable(body, what) {
-    if (what === 'new') {
-      const row = (t) => `<tr>${`<${t}><br></${t}>`.repeat(3)}</tr>`;
-      return rtApply(body, 'insertHTML', `<table><tbody>${row('th')}${row('td')}${row('td')}</tbody></table><p><br></p>`);
-    }
-    const cell = pgAt(body, 'td, th');
-    if (!cell) return;
-    const table = cell.closest('table'), tr = cell.parentElement, rows = [...table.querySelectorAll('tr')], at = [...tr.children].indexOf(cell);
-    const blank = (tag) => { const c = document.createElement(tag); c.append(document.createElement('br')); return c; };
-    let to = null;
-    if (what === 'row') {
-      if (rows.length >= PAGE_TABLE_ROWS) return toast(`A table here holds ${PAGE_TABLE_ROWS} rows. Library › Sheets is better for more.`);
-      const n = document.createElement('tr');
-      for (let i = 0; i < tr.children.length; i++) n.append(blank('td'));
-      tr.after(n);
-      to = n.children[0];
-    } else if (what === 'col') for (const r of rows) { const c = r.children[at]; if (c) c.after(blank(c.tagName)); else r.append(blank('td')); }
-    else if (what === 'head') for (const c of [...rows[0].children]) { const n = document.createElement(c.tagName === 'TH' ? 'td' : 'th'); n.append(...c.childNodes); c.replaceWith(n); }
-    else if (what === 'delrow') { if (rows.length > 1) tr.remove(); else table.remove(); }
-    else if (what === 'delcol') { if (tr.children.length > 1) for (const r of rows) { if (r.children[at]) r.children[at].remove(); } else table.remove(); }
-    else if (what === 'del') table.remove();
-    if (to) { const r = document.createRange(); r.setStart(to, 0); r.collapse(true); const s = document.getSelection(); s.removeAllRanges(); s.addRange(r); }
-    pgChanged(body);
   }
   function pgLinkPage(body, p, x, y) {
     askName({ heading: 'Link to a page', stay: true, name: '', maxLength: 80, placeholder: 'Part of its title', onSave: (text) => {
@@ -4518,6 +4603,7 @@
           button: adsHasToken ? 'Forget' : 'Add…', action: () => (adsHasToken ? api.adsTokenForget().then(adsRefresh) : askName({ heading: 'NASA ADS API token', name: '', maxLength: 200, placeholder: 'Paste your token', onSave: (t) => { api.adsTokenSet(t).then(() => { toast('Token kept.'); adsRefresh(); }).catch((e) => toast(String(e && e.message || e))); } })) },
         { key: 'newsOn', label: 'News', hint: 'Headlines from the feeds you choose, shown in the Widgets panel', type: 'toggle' },
         { key: 'weatherOn', label: 'Weather', hint: 'Forecasts from open-meteo.com, shown in the Widgets panel', type: 'toggle' },
+        { key: 'weatherSky', label: 'Sky behind the weather', hint: 'The card shows the sky as it is there now: stars at night, sun, clouds, rain, snow and storms. It moves only while you look at it', options: [['live', 'Moving'], ['still', 'A still picture'], ['off', 'None']], set: (v) => { setPref('weatherSky', v); paintWidgets(); } },
       ]],
       ['Sound', [
         { label: 'Speakers for music and alarms', hint: state.settings.soundOut ? `${state.settings.soundOut}. YouTube, Spotify and clips use the system's default` : 'The system’s default. YouTube, Spotify and clips always use the system’s default', button: 'Choose', action: (e) => { const r = e.currentTarget.getBoundingClientRect(); chooseSpeaker(r.left, r.bottom + 4); } },
@@ -6145,146 +6231,6 @@
     }
   }
 
-  function weatherCard() {
-    const card = el('section', 'wg wg-weather');
-    const head = el('div', 'wg-head');
-    head.append(el('h3', null, 'Weather'));
-    if (!state.settings.weatherOn) {
-      card.append(head, el('p', 'set-hint', 'Weather is the only part of Helium Workspace that uses the internet. It asks open-meteo.com for forecasts (no account needed). Everything else keeps working offline.'));
-      const on = el('button', 'btn primary', 'Turn on weather');
-      on.onclick = () => { state.settings.weatherOn = true; save(); paintWidgets(); refreshWeather(true); };
-      card.append(on);
-      return card;
-    }
-    const units = el('button', 'btn ghost wg-mini', state.settings.weatherUnits === 'f' ? '°F' : '°C');
-    units.title = 'Switch between °C and °F';
-    units.onclick = () => { state.settings.weatherUnits = state.settings.weatherUnits === 'f' ? 'c' : 'f'; save(); paintWidgets(); paintWeatherChip(); };
-    head.append(units);
-    card.append(head);
-    // places
-    const places = el('div', 'wx-places');
-    for (const p of WX().places) {
-      const chip = el('button', 'wx-place' + (wxPlace() === p ? ' on' : ''), pvText(p.name));
-      chip.title = pvAttr(p.area);
-      chip.onclick = () => { WX().current = p.id; save(); paintWidgets(); paintWeatherChip(); refreshWeather(); };
-      chip.oncontextmenu = (e) => {
-        e.preventDefault();
-        WX().places = WX().places.filter((x) => x !== p);
-        delete WX().cache[p.id];
-        if (WX().current === p.id) WX().current = WX().places[0] ? WX().places[0].id : null;
-        save(); paintWidgets(); paintWeatherChip();
-      };
-      places.append(chip);
-    }
-    const addBtn = el('button', 'wx-place add', '+ Place');
-    places.append(addBtn);
-    card.append(places);
-    const search = el('div', 'wx-search');
-    search.hidden = WX().places.length > 0;
-    const inp = el('input', 'plain-input');
-    inp.placeholder = 'Town or city, e.g. London';
-    const results = el('div', 'wx-results');
-    search.append(inp, results);
-    addBtn.onclick = () => { search.hidden = !search.hidden; if (!search.hidden) inp.focus(); };
-    let t = 0;
-    inp.addEventListener('input', () => {
-      clearTimeout(t);
-      t = setTimeout(async () => {
-        const q = inp.value.trim();
-        if (q.length < 2) return results.replaceChildren();
-        results.replaceChildren(el('div', 'set-hint', 'Searching…'));
-        try {
-          const list = await api.weatherSearch(q);
-          results.replaceChildren();
-          if (!list.length) results.append(el('div', 'set-hint', 'No places found.'));
-          for (const r of list) {
-            const area = [r.admin1, r.country].filter(Boolean).join(', ');
-            const b = el('button', 'wx-result');
-            b.append(el('b', null, r.name), el('span', 'set-hint', ` ${area}`));
-            b.onclick = () => {
-              const id = `${r.latitude.toFixed(3)},${r.longitude.toFixed(3)}`;
-              if (!WX().places.some((p) => p.id === id)) WX().places.push({ id, name: r.name, area, lat: r.latitude, lon: r.longitude });
-              WX().current = id;
-              save(); paintWidgets(); refreshWeather(true);
-            };
-            results.append(b);
-          }
-        } catch (e) {
-          results.replaceChildren(el('div', 'set-hint', String(e && e.message || e) === 'offline' ? 'No internet connection: places can be added when you’re back online.' : `Couldn’t search: ${e && e.message || e}`));
-        }
-      }, 350);
-    });
-    card.append(search);
-
-    const p = wxPlace();
-    const c = p && WX().cache[p.id];
-    const d = c && c.data;
-    if (wxError === 'offline' || (wxError && !d)) {
-      card.append(el('div', 'wx-offline', wxError === 'offline'
-        ? (d ? `Offline: showing the forecast from ${untilAgo(c.at)}. The rest of the app works as normal.` : 'No internet connection: the weather will load when you’re back online. The rest of the app works as normal.')
-        : `The weather service had a problem: ${wxError}`));
-    }
-    if (d && d.current) {
-      const cur = d.current;
-      const now = el('div', 'wx-now');
-      const big = el('div', 'wx-big');
-      big.append(wxIcon(cur.weather_code, !!cur.is_day, 54), el('span', 'wx-temp', temp(cur.temperature_2m)));
-      const info = el('div', 'wx-info');
-      info.append(el('div', 'wx-cond', WX_TEXT[cur.weather_code] || ''), el('div', 'set-hint', `Feels like ${temp(cur.apparent_temperature)} · wind ${wind(cur.wind_speed_10m)} · humidity ${Math.round(cur.relative_humidity_2m)}%`));
-      if (d.daily && d.daily.sunrise) info.append(el('div', 'set-hint', `Sunrise ${String(d.daily.sunrise[0]).slice(11, 16)} · sunset ${String(d.daily.sunset[0]).slice(11, 16)}`));
-      now.append(big, info);
-      card.append(now);
-      // the next 12 hours
-      if (d.hourly && d.hourly.time) {
-        const hours = el('div', 'wx-hours');
-        // The wheel over this row moves the hours sideways and nothing else: the Widgets panel
-        // never scrolls from here, not even when the row is at its first or last hour.
-        hours.addEventListener('wheel', (e) => {
-          if (hours.scrollWidth <= hours.clientWidth) return; // every hour already fits: nothing to take over
-          e.preventDefault();
-          const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; // a touchpad's sideways swipe works too
-          hours.scrollLeft += e.deltaMode === 1 ? d * 40 : d;
-        }, { passive: false });
-        const curTime = String(cur.time || '').slice(0, 13);
-        let i = Math.max(0, d.hourly.time.findIndex((x) => String(x).slice(0, 13) >= curTime));
-        for (let k = 0; k < 12 && i + k < d.hourly.time.length; k++) {
-          const j = i + k;
-          const h = el('div', 'wx-hour');
-          h.append(el('span', 'set-hint', k === 0 ? 'Now' : String(d.hourly.time[j]).slice(11, 16)), wxIcon(d.hourly.weather_code[j], !!d.hourly.is_day[j], 22), el('b', null, temp(d.hourly.temperature_2m[j])));
-          const pp = d.hourly.precipitation_probability && d.hourly.precipitation_probability[j];
-          h.append(el('span', 'wx-rain', pp ? `${pp}%` : ''));
-          hours.append(h);
-        }
-        card.append(hours);
-      }
-      // the week
-      if (d.daily && d.daily.time) {
-        const days = el('div', 'wx-days');
-        d.daily.time.forEach((day, j) => {
-          const dt = new Date(`${day}T12:00:00`);
-          const row = el('div', 'wx-day');
-          row.append(el('span', 'wx-dname', j === 0 ? 'Today' : DOW_SHORT_JS[dt.getDay()]), wxIcon(d.daily.weather_code[j], true, 22),
-            el('span', 'wx-rain', d.daily.precipitation_probability_max && d.daily.precipitation_probability_max[j] ? `${d.daily.precipitation_probability_max[j]}%` : ''),
-            el('span', 'wx-range', `${temp(d.daily.temperature_2m_max[j])} / ${temp(d.daily.temperature_2m_min[j])}`));
-          days.append(row);
-        });
-        card.append(days);
-      }
-    } else if (p && !wxError) card.append(el('p', 'set-hint', wxBusy ? 'Loading the weather…' : 'No forecast yet.'));
-    if (p) {
-      const foot = el('div', 'wx-foot');
-      foot.append(el('span', 'set-hint', c ? `Updated ${untilAgo(c.at)} · forecast by Open-Meteo` : 'Forecast by Open-Meteo'));
-      const r = el('button', 'btn ghost wg-mini', wxBusy ? 'Updating…' : 'Refresh');
-      r.disabled = wxBusy;
-      r.onclick = () => refreshWeather(true);
-      const off = el('button', 'btn ghost wg-mini', 'Turn off');
-      off.title = 'Stop using the internet for weather';
-      off.onclick = () => { state.settings.weatherOn = false; save(); paintWidgets(); paintWeatherChip(); };
-      foot.append(r, off);
-      card.append(foot, el('div', 'set-hint wx-tip', 'Right-click a place to remove it.'));
-    }
-    return card;
-  }
   function untilAgo(t) {
     const m = Math.round((Date.now() - t) / MIN);
     if (m < 1) return 'just now';
@@ -6413,13 +6359,16 @@
     if (keep !== null) return; // don't redraw under someone typing a place name
     if (sys.held) return; // nor while a slider is being moved
     if (fidget.held) return; // nor under a hand that is holding the spinner or the ball
+    if (glide.held || wgEd.held !== null) return; // nor while a row, a widget or the panel's side is being dragged
     const at = body.scrollTop;
-    body.replaceChildren(...(widgetEdit ? [widgetEditor()] : widgetList())); // which and in what order: 83-widget-faces.js
+    body.replaceChildren(...(widgetEdit ? widgetEditor() : widgetList())); // which and in what order: 83-widget-faces.js
+    widgetsLayout(); wgWatch(); // where and how large: 83b-widget-edit.js
     body.scrollTop = at;
   }
   function openWidgets() {
     if (PANE) return paneAsk('openWidgets');
     $('#widgets').hidden = false;
+    widgetsWidth();
     requestAnimationFrame(() => $('#widgets').classList.add('open'));
     paintWidgets();
     refreshWeather();
@@ -6429,6 +6378,7 @@
     const p = $('#widgets');
     if (p.contains(document.activeElement)) document.activeElement.blur(); // a box still in focus would keep the panel from being drawn again
     p.classList.remove('open');
+    if (widgetEdit) $('#widgets-edit').click(); // shut while editing: done
     chessEndWorker(); // the computer stops thinking with the panel shut; it picks up when the Games card is shown again
     setTimeout(() => { if (!p.classList.contains('open')) p.hidden = true; }, 220);
   }
@@ -6444,6 +6394,259 @@
     setInterval(() => { paintWidgets(); }, 30 * 1000); // clocks and "updated … ago" stay fresh
   }
 
+  // ---------- the weather card (3.5) ----------
+  // Laid out like a phone's: the place, the hours, the days with a bar for their warmth, and small
+  // tiles. Behind it is the sky as it is there now (web/sky.js): stars at night, sun, clouds, rain,
+  // snow, fog and storms. Settings › Online: moving, a still picture, or none.
+  //
+  // Ownership: `wxSky` is the one canvas there is. It is taken along when the card is drawn again,
+  // and moves only while it is on the screen, the panel is open and motion is not reduced.
+  const WX_SKY_MS = 33; // about 30 pictures a second
+  const WX_SKY_SHARP = 1.6; // no sharper than this: it is soft anyway
+  const WX_SKY_STILL_S = 12; // the second that is shown when it stands still
+  const wxSky = { canvas: null, painter: null, raf: 0, last: 0, on: false, ro: null, io: null, t0: 0, draws: 0 };
+  const wxSkyMode = () => (['still', 'off'].includes(state.settings.weatherSky) ? state.settings.weatherSky : 'live');
+  const wxSkyShown = () => wxSkyMode() !== 'off' && !document.body.classList.contains('hc');
+  const wxSkyMoves = () => wxSkyMode() === 'live' && !calmMotion();
+  // the minute of the day it is now at the place (its clock when the forecast came, and the time since)
+  function wxNowAt(c) { const m = Sky.minutes(c.data.current.time); return m == null ? null : (m + Math.round((Date.now() - c.at) / MIN) % 1440 + 1440) % 1440; }
+  function wxScene(c) {
+    const cur = c.data.current, d = c.data.daily || {};
+    return Sky.scene({ code: cur.weather_code, now: wxNowAt(c), rise: Sky.minutes(d.sunrise && d.sunrise[0]), set: Sky.minutes(d.sunset && d.sunset[0]), isDay: !!cur.is_day, wind: cur.wind_speed_10m, from: cur.wind_direction_10m });
+  }
+  function wxSkySize() {
+    const c = wxSky.canvas;
+    if (!c || !c.clientWidth || !c.clientHeight) return;
+    wxSky.painter.size(c.clientWidth, c.clientHeight, Math.min(WX_SKY_SHARP, window.devicePixelRatio || 1));
+  }
+  function wxSkyDraw(t) {
+    const c = wxSky.canvas, edge = c.closest('.wg-weather') && c.closest('.wg-weather').querySelector('.wx-pane');
+    let ledge = null;
+    if (edge) { const a = c.getBoundingClientRect(), b = edge.getBoundingClientRect(); ledge = { x: b.left - a.left, y: b.top - a.top, w: b.width }; }
+    wxSky.painter.draw(t, ledge); wxSky.draws++;
+  }
+  function wxSkyRun() {
+    cancelAnimationFrame(wxSky.raf); wxSky.raf = 0;
+    const c = wxSky.canvas;
+    if (!c || !c.isConnected || !wxSky.painter.scene) return;
+    wxSkySize();
+    if (!wxSkyMoves()) return wxSkyDraw(WX_SKY_STILL_S);
+    const step = (now) => {
+      wxSky.raf = 0;
+      if (!c.isConnected || !wxSky.on || !$('#widgets').classList.contains('open')) return;
+      if (now - wxSky.last >= WX_SKY_MS - 4) { wxSky.last = now; wxSkyDraw((now - wxSky.t0) / 1000); }
+      wxSky.raf = requestAnimationFrame(step);
+    };
+    wxSkyDraw((performance.now() - wxSky.t0) / 1000);
+    wxSky.raf = requestAnimationFrame(step);
+  }
+  function wxSkyBox(c) {
+    if (!wxSky.canvas) {
+      wxSky.canvas = el('canvas', 'wx-canvas'); wxSky.canvas.setAttribute('aria-hidden', 'true');
+      wxSky.painter = new Sky.Painter(wxSky.canvas); wxSky.t0 = performance.now() - 1000 * WX_SKY_STILL_S;
+      wxSky.ro = new ResizeObserver(() => { if (wxSky.canvas.isConnected) wxSkyRun(); });
+      wxSky.io = new IntersectionObserver((list) => { wxSky.on = list[list.length - 1].isIntersecting; if (wxSky.on && !wxSky.raf) wxSkyRun(); });
+      wxSky.ro.observe(wxSky.canvas); wxSky.io.observe(wxSky.canvas);
+    }
+    wxSky.painter.set(wxScene(c), Date.now());
+    const back = el('div', 'wx-back'); back.append(wxSky.canvas);
+    requestAnimationFrame(wxSkyRun);
+    return back;
+  }
+
+  const WX_WIND = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+  const wxFrom = (deg) => WX_WIND[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+  const wxUv = (v) => (v < 3 ? 'Low' : v < 6 ? 'Moderate' : v < 8 ? 'High' : v < 11 ? 'Very high' : 'Extreme');
+  // blue when freezing, over green and yellow, to red in the heat
+  const WX_WARM = [[-15, '#7b8cff'], [-5, '#6aa8ff'], [4, '#63cdf5'], [12, '#6fdcb0'], [18, '#c3df66'], [24, '#ffcf4a'], [30, '#ff9a42'], [38, '#ff5a4a']];
+  function wxWarm(c) {
+    const i = WX_WARM.findIndex(([t]) => t > c);
+    if (i === 0) return WX_WARM[0][1];
+    if (i < 0) return WX_WARM[WX_WARM.length - 1][1];
+    const [a, x] = WX_WARM[i - 1], [b, y] = WX_WARM[i];
+    return `color-mix(in srgb, ${y} ${Math.round((c - a) / (b - a) * 100)}%, ${x})`;
+  }
+
+  function wxSearchBox() {
+    const search = el('div', 'wx-search'), inp = el('input', 'plain-input'), results = el('div', 'wx-results');
+    search.hidden = WX().places.length > 0;
+    inp.placeholder = 'Town or city, e.g. London'; inp.setAttribute('aria-label', 'Find a place');
+    search.append(inp, results);
+    let t = 0;
+    inp.addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        const q = inp.value.trim();
+        if (q.length < 2) return results.replaceChildren();
+        results.replaceChildren(el('div', 'set-hint', 'Searching…'));
+        try {
+          const list = await api.weatherSearch(q);
+          results.replaceChildren();
+          if (!list.length) results.append(el('div', 'set-hint', 'No places found.'));
+          for (const r of list) {
+            const area = [r.admin1, r.country].filter(Boolean).join(', '), b = el('button', 'wx-result');
+            b.append(el('b', null, r.name), el('span', 'set-hint', ` ${area}`));
+            b.onclick = () => {
+              const id = `${r.latitude.toFixed(3)},${r.longitude.toFixed(3)}`;
+              if (!WX().places.some((p) => p.id === id)) WX().places.push({ id, name: r.name, area, lat: r.latitude, lon: r.longitude });
+              WX().current = id;
+              save(); paintWidgets(); refreshWeather(true);
+            };
+            results.append(b);
+          }
+        } catch (e) {
+          results.replaceChildren(el('div', 'set-hint', String(e && e.message || e) === 'offline' ? 'No internet connection: places can be added when you’re back online.' : `Couldn’t search: ${e && e.message || e}`));
+        }
+      }, 350);
+    });
+    return search;
+  }
+  function wxRemove(p) {
+    WX().places = WX().places.filter((x) => x !== p);
+    delete WX().cache[p.id];
+    if (WX().current === p.id) WX().current = WX().places[0] ? WX().places[0].id : null;
+    save(); paintWidgets(); paintWeatherChip();
+  }
+  function wxPlacesRow(search) {
+    const box = el('div', 'wx-places'), row = el('div', 'wx-places-in');
+    for (const p of WX().places) {
+      const chip = el('button', 'wx-place' + (wxPlace() === p ? ' on' : ''), pvText(p.name));
+      chip.title = `${pvAttr(p.area)} · right-click or Delete to remove it`;
+      if (wxPlace() === p) chip.setAttribute('aria-current', 'true');
+      chip.onclick = () => { WX().current = p.id; save(); paintWidgets(); paintWeatherChip(); refreshWeather(); };
+      chip.oncontextmenu = (e) => { e.preventDefault(); wxRemove(p); };
+      chip.onkeydown = (e) => { if (e.key === 'Delete') { e.preventDefault(); wxRemove(p); } };
+      row.append(chip);
+    }
+    const add = el('button', 'wx-place add', '+ Place');
+    add.onclick = () => { search.hidden = !search.hidden; if (!search.hidden) search.querySelector('input').focus(); };
+    row.append(add); box.append(row);
+    box.setAttribute('aria-label', 'Places');
+    return glideRow(box);
+  }
+
+  // the next 24 hours, with sunrise and sunset where they fall
+  function wxHours(d) {
+    const box = el('div', 'wx-hours'), row = el('div', 'wx-hours-in'), { hourly, daily } = d;
+    const cur = String(d.current.time || '').slice(0, 13), from = Math.max(0, hourly.time.findIndex((x) => String(x).slice(0, 13) >= cur));
+    const suns = [...((daily && daily.sunrise) || []).map((t) => [String(t), 'Sunrise']), ...((daily && daily.sunset) || []).map((t) => [String(t), 'Sunset'])];
+    for (let j = from; j < Math.min(from + 24, hourly.time.length); j++) {
+      const h = el('div', 'wx-hour'), at = String(hourly.time[j]), pp = hourly.precipitation_probability && hourly.precipitation_probability[j];
+      h.append(el('span', 'set-hint', j === from ? 'Now' : at.slice(11, 16)), wxIcon(hourly.weather_code[j], !!hourly.is_day[j], 24), el('span', 'wx-rain', pp ? `${pp}%` : ''), el('b', null, temp(hourly.temperature_2m[j])));
+      row.append(h);
+      const sun = suns.find(([t]) => t.slice(0, 13) === at.slice(0, 13) && t >= String(d.current.time));
+      if (sun) { const s = el('div', 'wx-hour-sun'); s.append(el('span', 'set-hint', sun[0].slice(11, 16)), wxSunIcon(sun[1] === 'Sunrise'), el('span', 'wx-rain', ''), el('b', null, sun[1])); row.append(s); }
+    }
+    box.append(row);
+    box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'The next 24 hours');
+    return { box: glideRow(box), from };
+  }
+  function wxSunIcon(up) {
+    const s = el('span', 'wx-icon');
+    s.append(SVG('svg', { viewBox: '0 0 24 24', width: 24, height: 24, 'aria-hidden': 'true', fill: 'none', stroke: '#ffc94a', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+      SVG('path', { d: 'M7.6 17a4.4 4.4 0 0 1 8.8 0', fill: '#ffc94a' }), SVG('path', { d: 'M2.5 17h19M4.6 10.6l1.5 1.3M19.4 10.6l-1.5 1.3M6 20.5h12' }), SVG('path', { d: up ? 'M12 9V3.5M9.6 5.8 12 3.4l2.4 2.4' : 'M12 3.5V9M9.6 6.7 12 9.1l2.4-2.4' })));
+    return s;
+  }
+  // the days: every bar lies on one scale, from the coldest night to the warmest day of them all
+  function wxDays(d) {
+    const box = el('div', 'wx-days'), { daily } = d, low = daily.temperature_2m_min, high = daily.temperature_2m_max;
+    const most = Math.max(...high), least = Math.min(...low), span = Math.max(1, most - least);
+    daily.time.forEach((day, j) => {
+      const row = el('div', 'wx-day'), pp = daily.precipitation_probability_max && daily.precipitation_probability_max[j], bar = el('span', 'wx-bar'), fill = el('i');
+      fill.style.left = `${(low[j] - least) / span * 100}%`; fill.style.right = `${(most - high[j]) / span * 100}%`;
+      fill.style.background = `linear-gradient(90deg, ${wxWarm(low[j])}, ${wxWarm((low[j] + high[j]) / 2)}, ${wxWarm(high[j])})`;
+      bar.append(fill);
+      if (j === 0) { const dot = el('u'); dot.style.left = `${Math.max(0, Math.min(1, (d.current.temperature_2m - least) / span)) * 100}%`; bar.append(dot); }
+      bar.setAttribute('aria-hidden', 'true');
+      const icon = el('span', 'wx-dicon'); icon.append(wxIcon(daily.weather_code[j], true, 22), el('span', 'wx-rain', pp ? `${pp}%` : ''));
+      row.append(el('span', 'wx-dname', j === 0 ? 'Today' : DOW_SHORT_JS[new Date(`${day}T12:00:00`).getDay()]), icon, el('span', 'wx-low', temp(low[j])), bar, el('span', 'wx-high', temp(high[j])));
+      row.title = `${WX_TEXT[daily.weather_code[j]] || ''}, ${temp(low[j])} to ${temp(high[j])}`;
+      box.append(row);
+    });
+    return box;
+  }
+  function wxTiles(c) {
+    const d = c.data, cur = d.current, day = d.daily || {}, out = [], has = (v) => typeof v === 'number' && isFinite(v);
+    const tile = (id, name, big, note, art) => { const t = el('div', `wx-pane wx-tile wx-t-${id}`); t.append(el('h4', null, name), el('b', 'wx-tv', big)); if (art) t.append(art); if (note) t.append(el('span', 'wx-tn', note)); out.push(t); };
+    if (has(cur.apparent_temperature)) { const by = Math.round(cur.apparent_temperature - cur.temperature_2m); tile('feels', 'Feels like', temp(cur.apparent_temperature), by <= -2 ? 'Wind makes it feel colder.' : by >= 2 ? 'Humidity makes it feel warmer.' : 'Close to the real temperature.'); }
+    if (has(cur.wind_speed_10m)) {
+      const dial = SVG('svg', { viewBox: '0 0 80 80', class: 'wx-compass', 'aria-hidden': 'true' });
+      for (let i = 0; i < 36; i++) dial.append(SVG('line', { x1: 40, y1: 5, x2: 40, y2: i % 9 ? 9 : 11, transform: `rotate(${i * 10} 40 40)`, 'stroke-opacity': i % 9 ? 0.4 : 1 }));
+      for (const [t, x, y] of [['N', 40, 19], ['E', 62, 41], ['S', 40, 63], ['W', 18, 41]]) dial.append(SVG('text', { x, y, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, t));
+      dial.append(SVG('path', { d: 'M40 70V13M34.5 19.5 40 12l5.5 7.5', class: 'wx-arrow', transform: `rotate(${(cur.wind_direction_10m || 0) + 180} 40 40)` })); // it points where the wind goes
+      tile('wind', 'Wind', wind(cur.wind_speed_10m), `From the ${wxFrom(cur.wind_direction_10m || 0)}${has(cur.wind_gusts_10m) ? `, gusts ${wind(cur.wind_gusts_10m)}` : ''}`, dial);
+    }
+    const rise = Sky.minutes(day.sunrise && day.sunrise[0]), set = Sky.minutes(day.sunset && day.sunset[0]), now = wxNowAt(c);
+    if (rise != null && set > rise && now != null) {
+      // the sun on its way over the horizon: up at sunrise, down at sunset
+      const X = (m) => 4 + m / 1440 * 112, Y = (m) => 28 - 24 * Math.cos((m - (rise + set) / 2) / 1440 * 2 * Math.PI), edge = Y(rise), path = [];
+      for (let m = 0; m <= 1440; m += 20) path.push(`${m ? 'L' : 'M'}${X(m).toFixed(1)} ${Y(m).toFixed(1)}`);
+      const up = now >= rise && now <= set;
+      const art = SVG('svg', { viewBox: '0 0 120 56', class: 'wx-sunway', 'aria-hidden': 'true' }, SVG('path', { d: path.join(''), class: 'way' }), SVG('path', { d: `M0 ${edge.toFixed(1)}H120`, class: 'land' }), SVG('circle', { cx: X(now).toFixed(1), cy: Y(now).toFixed(1), r: up ? 5 : 4, class: up ? 'sun' : 'sun low' }));
+      const next = now < rise ? ['Sunrise', day.sunrise[0], `Sunset ${String(day.sunset[0]).slice(11, 16)}`] : now < set ? ['Sunset', day.sunset[0], `Sunrise ${String(day.sunrise[0]).slice(11, 16)}`] : ['Sunrise', day.sunrise[1] || day.sunrise[0], `Sunset was ${String(day.sunset[0]).slice(11, 16)}`];
+      tile('sun', next[0], String(next[1]).slice(11, 16), next[2], art);
+    }
+    const uv = day.uv_index_max && day.uv_index_max[0];
+    if (has(uv)) { const art = el('span', 'wx-uv'), dot = el('i'); dot.style.left = `${Math.min(1, uv / 11) * 100}%`; art.append(dot); tile('uv', 'UV index', String(Math.round(uv)), `${wxUv(Math.round(uv))} at its highest today`, art); }
+    const rain = day.precipitation_sum && day.precipitation_sum[0];
+    if (has(rain)) tile('rain', 'Rain and snow', state.settings.weatherUnits === 'f' ? `${(rain / 25.4).toFixed(2)} in` : `${rain < 10 ? Math.round(rain * 10) / 10 : Math.round(rain)} mm`, `Today. Tomorrow ${has(day.precipitation_sum[1]) ? (state.settings.weatherUnits === 'f' ? `${(day.precipitation_sum[1] / 25.4).toFixed(2)} in` : `${Math.round(day.precipitation_sum[1] * 10) / 10} mm`) : 'not known yet'}`);
+    if (has(cur.relative_humidity_2m)) tile('humid', 'Humidity', `${Math.round(cur.relative_humidity_2m)}%`, has(cur.dew_point_2m) ? `Dew point ${temp(cur.dew_point_2m)}` : '');
+    if (has(cur.visibility)) { const km = cur.visibility / 1000; tile('see', 'Visibility', state.settings.weatherUnits === 'f' ? `${Math.round(km / 1.609)} mi` : `${km < 10 ? Math.round(km * 10) / 10 : Math.round(km)} km`, km >= 20 ? 'Perfectly clear view.' : km >= 8 ? 'A clear view.' : km >= 2 ? 'Hazy.' : 'Hard to see far.'); }
+    if (has(cur.pressure_msl)) tile('press', 'Pressure', `${Math.round(cur.pressure_msl)} hPa`, cur.pressure_msl >= 1022 ? 'High: settled weather.' : cur.pressure_msl <= 1000 ? 'Low: unsettled weather.' : 'About average.');
+    if (out.length % 2) out[out.length - 1].classList.add('wide');
+    return out;
+  }
+
+  function weatherCard() {
+    const card = el('section', 'wg wg-weather'), inner = el('div', 'wx-in'), head = el('div', 'wg-head');
+    card.dataset.wg = 'weather';
+    head.append(el('h3', null, 'Weather'));
+    inner.append(head); card.append(inner);
+    if (!state.settings.weatherOn) {
+      inner.append(el('p', 'set-hint', 'Weather is the only part of Helium Workspace that uses the internet. It asks open-meteo.com for forecasts (no account needed). Everything else keeps working offline.'));
+      const on = el('button', 'btn primary', 'Turn on weather');
+      on.onclick = () => { state.settings.weatherOn = true; save(); paintWidgets(); refreshWeather(true); };
+      inner.append(on);
+      return card;
+    }
+    const units = el('button', 'btn ghost wg-mini', state.settings.weatherUnits === 'f' ? '°F' : '°C');
+    units.title = 'Switch between °C and °F';
+    units.onclick = () => { state.settings.weatherUnits = state.settings.weatherUnits === 'f' ? 'c' : 'f'; save(); paintWidgets(); paintWeatherChip(); };
+    head.append(units);
+    const search = wxSearchBox(), p = wxPlace(), c = p && WX().cache[p.id], d = c && c.data;
+    inner.append(wxPlacesRow(search), search);
+    if (wxError === 'offline' || (wxError && !d)) {
+      inner.append(el('div', 'wx-offline', wxError === 'offline'
+        ? (d ? `Offline: showing the forecast from ${untilAgo(c.at)}. The rest of the app works as normal.` : 'No internet connection: the weather will load when you’re back online. The rest of the app works as normal.')
+        : `The weather service had a problem: ${wxError}`));
+    }
+    if (d && d.current) {
+      const cur = d.current, day = d.daily, hero = el('div', 'wx-now');
+      if (wxSkyShown()) { card.classList.add('wx-sky'); card.prepend(wxSkyBox(c)); }
+      hero.append(el('div', 'wx-name', pvText(p.name)), el('div', 'wx-temp', temp(cur.temperature_2m)), el('div', 'wx-cond', WX_TEXT[cur.weather_code] || ''));
+      if (day && day.temperature_2m_max) hero.append(el('div', 'wx-hl', `H:${temp(day.temperature_2m_max[0])}  L:${temp(day.temperature_2m_min[0])}`));
+      inner.append(hero);
+      if (d.hourly && d.hourly.time) {
+        const pane = el('div', 'wx-pane'), { box, from } = wxHours(d), line = Sky.summary(d.hourly, from, cur.weather_code);
+        if (line) pane.append(el('p', 'wx-line', line));
+        pane.append(box); inner.append(pane);
+      }
+      if (day && day.time) { const pane = el('div', 'wx-pane'); pane.append(el('h4', null, `Next ${day.time.length} days`), wxDays(d)); inner.append(pane); }
+      const tiles = wxTiles(c);
+      if (tiles.length) { const grid = el('div', 'wx-tiles'); grid.append(...tiles); inner.append(grid); }
+    } else if (p && !wxError) inner.append(el('p', 'set-hint', wxBusy ? 'Loading the weather…' : 'No forecast yet.'));
+    if (p) {
+      const foot = el('div', 'wx-foot'), r = el('button', 'btn ghost wg-mini', wxBusy ? 'Updating…' : 'Refresh'), off = el('button', 'btn ghost wg-mini', 'Turn off');
+      r.disabled = wxBusy; r.onclick = () => refreshWeather(true);
+      off.title = 'Stop using the internet for weather';
+      off.onclick = () => { state.settings.weatherOn = false; save(); paintWidgets(); paintWeatherChip(); };
+      foot.append(el('span', 'set-hint', c ? `Updated ${untilAgo(c.at)} · forecast by Open-Meteo` : 'Forecast by Open-Meteo'), r, off);
+      inner.append(foot);
+    }
+    return card;
+  }
+  window.heliumDiagnostics.wxSky = () => ({ mode: wxSkyMode(), shown: !!wxSky.canvas && wxSky.canvas.isConnected, moving: !!wxSky.raf, draws: wxSky.draws, scene: wxSky.painter && wxSky.painter.scene });
+  window.heliumDiagnostics.wxSet = (change) => { const p = wxPlace(), c = p && WX().cache[p.id]; if (!c) return false; Object.assign(c.data.current, change.current || {}); Object.assign(c.data.daily, change.daily || {}); c.at = Date.now(); paintWidgets(); return true; };
   // ---------- YouTube and Spotify in the music player (online) ----------
   // Saved links play in a small dock in the corner, which stays while you work. YouTube plays in full;
   // Spotify's player plays 30-second previews unless you sign in to Spotify inside it (or use
@@ -10919,8 +11122,8 @@
       if (item) dlNote(item.title, item.id);
       toast(`Saved to your Library: ${m.library.map((x) => `“${x.name || x.file}”`).join(', ')}`, item ? { label: 'Open', fn: () => openLibrary(item.id) } : undefined);
     }
-    else if (m.downloads) toast(m.ok === false ? `Could not save “${m.downloads}”.` : `Saved to your Downloads folder: “${m.downloads}”`);
-    else if (m.error) toast('Could not add the download to the Library: ' + m.error);
+    else if (m.downloads) { if (m.ok !== false) dlNote(m.downloads, null, true); toast(m.ok === false ? `Could not save “${m.downloads}”.` : `Saved to your Downloads folder: “${m.downloads}”`, m.ok === false ? undefined : { label: 'Show it', fn: () => dlShow(m.downloads) }); }
+    else if (m.error) toast('The download did not work: ' + m.error);
   }
   // one small search per ticked source, to see which answer from this computer's network
   async function litCheckSources() {
@@ -11148,7 +11351,7 @@
     id: d.id, title: d.title.slice(0, 200), url: safeLink(d.url), others: (Array.isArray(d.others) ? d.others : []).map(safeLink).filter(Boolean).slice(0, 5), ext: ['pdf', 'epub', 'txt'].includes(d.ext) ? d.ext : 'pdf',
     // one that was running when Helium closed did not finish
     state: d.state === 'running' || d.state === 'waiting' ? 'stopped' : d.state, error: String(d.error || '').slice(0, 300), at: Number.isFinite(d.at) ? d.at : 0, item: typeof d.item === 'string' ? d.item : null,
-    shelf: typeof d.shelf === 'string' ? d.shelf : '', origin: d.origin && typeof d.origin === 'object' ? d.origin : null, page: safeLink(d.page) }));
+    shelf: typeof d.shelf === 'string' ? d.shelf : '', origin: d.origin && typeof d.origin === 'object' ? d.origin : null, page: safeLink(d.page), ...(d.folder === true ? { folder: true } : {}) }));
   const dlFind = (id) => state.downloads.find((d) => d.id === id) || null;
   const dlFor = (key) => [...state.downloads].reverse().find((d) => d.origin && d.origin.key === key) || null;
   const dlLive = () => state.downloads.filter((d) => d.state === 'running' || d.state === 'waiting');
@@ -11211,16 +11414,19 @@
     if (d.state === 'waiting') { d.state = 'stopped'; return dlPaint(); }
     if (d.state === 'running' && api.onlineDownloadStop) api.onlineDownloadStop(id).catch(() => {});
   }
-  // a file saved by the browser itself (a tab): it is already in the Library
-  function dlNote(title, item) {
-    state.downloads = [...state.downloads, { id: uid(), title: String(title).slice(0, 200), url: '', others: [], ext: 'pdf', state: 'done', error: '', at: Date.now(), item, shelf: '', origin: null, page: '' }].slice(-DL_KEEP);
+  // a file saved by the browser itself (a tab).
+  // it is already in the Library, or (`folder`) in the Downloads folder under this name
+  function dlNote(title, item, folder = false) {
+    state.downloads = [...state.downloads, { id: uid(), ...(folder ? { folder: true } : {}), title: String(title).slice(0, 200), url: '', others: [], ext: 'pdf', state: 'done', error: '', at: Date.now(), item, shelf: '', origin: null, page: '' }].slice(-DL_KEEP);
     save({ quiet: true });
     dlPaint();
   }
 
+  const dlShow = (name) => api.downloadShow(name).catch((e) => toast(String(e && e.message || e)));
   const dlHidden = (d) => (d.item && libItem(d.item) ? pvItemHidden(libItem(d.item)) || pvGoneLib(libItem(d.item)) : pvHides('title') || pvWordHit(d.title));
   function dlWords(d) {
     if (d.state === 'waiting') return 'Waiting for its turn';
+    if (d.state === 'done' && d.folder) return 'In your Downloads folder';
     if (d.state === 'done') return d.item && libItem(d.item) ? 'In your Library' : 'Saved, and removed since';
     if (d.state === 'stopped') return 'Stopped';
     if (d.state === 'failed') return d.error || 'Failed';
@@ -11233,6 +11439,7 @@
     const act = (label, cls, fn, tip) => { const b = el('button', `btn ${cls}${small ? ' wg-mini' : ''}`, label); b.type = 'button'; if (tip) b.title = tip; b.onclick = fn; acts.append(b); };
     if (d.state === 'running' || d.state === 'waiting') act('Stop', 'ghost', () => dlStop(d.id));
     else if (d.state === 'done' && d.item && libItem(d.item)) act('Open', 'primary', () => { dlClose(); openLibrary(d.item); });
+    else if (d.state === 'done' && d.folder) act('Show it', 'primary', () => dlShow(d.title), 'Opens your Downloads folder with this file selected');
     else {
       if (d.url) act('Try again', 'primary', () => dlRun(d));
       if (d.page) act('Open its page', 'ghost', () => { dlClose(); browseHere(d.page, 'library', d.title); }, 'Opens the page here, in Library › Browser. A PDF you save there goes into your Library too.');
@@ -11273,6 +11480,7 @@
     $('#dl-list').replaceChildren();
     o.onmousedown = o.onkeydown = null;
   }
+  window.heliumDiagnostics.saved = () => state.downloads.filter((d) => d.folder).map((d) => d.title);
   // everything on screen that shows a download, painted where it is
   function dlPaint() {
     if (!$('#dl-overlay').hidden) {
@@ -13605,12 +13813,13 @@
   }
   // ---------- Library → Sheets: tables with formulas, and charts from them ----------
   // The formula engine, CSV and FASTA reading and the chart numbers are in sheet.js. Sheets are
-  // kept in the data file (state.sheets). The charts are in 37b-sheet-chart.js.
+  // kept in the data file (state.sheets). The graphs are in 37b-sheet-chart.js, the
+  // statistics in 37c-sheet-stats.js.
   const SHEETS_MAX = 100, SHEET_CELLS_MAX = 20000, SHEET_TEXT_MAX = 2000;
-  const SHEET_CHARTS_MAX = 6; // charts per sheet
+  const SHEET_CHARTS_MAX = 12; // charts per sheet
   const SHEET_COL_W = 78, SHEET_HEAD_W = 52; // px (styles.css, .sh-grid td), and what the row numbers and a scroll bar take
   const SHEET_MIN_ROWS = 30, SHEET_MIN_COLS = 8, SHEET_PAGE_ROWS = 50;
-  const sheetUI = { id: null, sel: { c: 0, r: 0 }, anchor: null, extraRows: 0, values: {} };
+  const sheetUI = { id: null, sel: { c: 0, r: 0 }, anchor: null, extraRows: 0, values: {}, panel: 'graph' }; // panel: 'graph' or 'stats' under the sheet
 
   function cleanSheets(list) {
     const out = [];
@@ -13627,16 +13836,11 @@
       // 2.5.0-rc.1 has only `chart`, which becomes the first)
       const list = (Array.isArray(s.charts) && s.charts.length ? s.charts : [s.chart]).slice(0, SHEET_CHARTS_MAX).map(cleanChart);
       const at = Number.isInteger(s.chartAt) && s.chartAt >= 0 && s.chartAt < list.length ? s.chartAt : 0;
-      out.push({ id: s.id, name: String(s.name || 'Sheet').slice(0, 80), cells, updated: String(s.updated || ''), charts: list, chartAt: at, chart: list[at] });
+      out.push({ id: s.id, name: String(s.name || 'Sheet').slice(0, 80), cells, updated: String(s.updated || ''), charts: list, chartAt: at, chart: list[at], ...(s.stat ? { stat: Analyse.clean(s.stat) } : {}) }); // `stat`: the test chosen under it (3.5.0)
     }
     return out;
   }
-  function cleanChart(c) {
-    const ch = c && typeof c === 'object' ? c : {};
-    return { type: CHART_TYPES.some(([t]) => t === ch.type) ? ch.type : 'line', from: Sheet.parseRef(ch.from || '') ? ch.from : '', to: Sheet.parseRef(ch.to || '') ? ch.to : '', title: String(ch.title || '').slice(0, 120),
-      // 3.4.2, all optional: what the bottom axis is, whether rows are the series, the name of the side axis
-      ...(CHART_X.some(([x]) => x && x === ch.x) ? { x: ch.x } : {}), ...(ch.by === 'rows' ? { by: 'rows' } : {}), ...(ch.yName ? { yName: String(ch.yName).slice(0, CHART_NAME_MAX) } : {}) };
-  }
+  const cleanChart = Plot.clean; // which fields a graph may have, and with what values: plot.js
   const sheets = () => state.sheets;
   // what is drawn: while Private is on, not a sheet on the streaming hide-list (by id or a word in its name)
   const vSheets = () => (PV.on ? sheets().filter((s) => !pvGone(s.id, s.name)) : sheets());
@@ -13699,6 +13903,7 @@
     const cur = table.querySelector('td.cur');
     if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     chartPaint(wrap, s, table);
+    if (state.settings.sheetChart && sheetUI.panel === 'stats') statPaint(wrap, s);
   }
   function sheetMove(wrap, s, dc, dr, extend) {
     if (extend && !sheetUI.anchor) sheetUI.anchor = { ...sheetUI.sel };
@@ -13756,6 +13961,7 @@
     });
     bar.append(name);
     btn('Import CSV', 'A new sheet from a CSV file', () => csvIn.click());
+    btn('Plate reader…', 'A new sheet from a plate reader’s file: mark the wells, take off the blank', openPlate);
     btn('From FASTA', 'A new sheet with each sequence’s name, length and GC content', () => faIn.click());
     btn('Export CSV', 'Save this sheet as CSV (what each cell shows)', () => exportText(`${s.name.replace(/[\\/:*?"<>|]+/g, ' ')}.csv`, () => Exporter.BOM + Exporter.csv(Sheet.toRows(s.cells, Sheet.evaluate(s.cells)))));
     btn('Delete sheet', 'Delete this sheet (Undo is offered)', () => { const before = snapshot(); state.sheets = sheets().filter((x) => x !== s); sheetUI.id = null; save(); renderLibrary(); undoable(`Deleted “${s.name}”`, before); });
@@ -13774,6 +13980,8 @@
     more.onclick = () => { sheetUI.extraRows += SHEET_PAGE_ROWS; sheetPaint(wrap, s); };
     // chart controls: one tab per chart
     const chart = el('div', 'sh-chartbox');
+    const swap = el('div', 'fg-tabs sh-swap'); swap.setAttribute('role', 'tablist'); swap.setAttribute('aria-label', 'Under the sheet');
+    for (const [id, label] of [['graph', 'Graphs'], ['stats', 'Statistics']]) { const b = el('button', 'fg-tab' + (sheetUI.panel === id ? ' on' : ''), label); b.type = 'button'; b.dataset.panel = id; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', sheetUI.panel === id ? 'true' : 'false'); b.onclick = () => { sheetUI.panel = id; renderLibrary(); }; swap.append(b); }
     const tabs = el('div', 'fg-tabs sh-ctabs');
     tabs.setAttribute('role', 'tablist');
     s.charts.forEach((c, i) => {
@@ -13796,15 +14004,20 @@
       tabs.append(del);
     }
     // the sheet can have the whole height
-    const fold = el('button', 'link sh-fold', state.settings.sheetChart ? 'Hide chart' : 'Show chart');
+    const fold = el('button', 'link sh-fold', state.settings.sheetChart ? 'Hide this' : 'Graphs and statistics');
     fold.type = 'button';
     fold.setAttribute('aria-expanded', state.settings.sheetChart ? 'true' : 'false');
     fold.onclick = () => { state.settings.sheetChart = !state.settings.sheetChart; save(); renderLibrary(); };
     const strip = el('div', 'sh-strip');
-    strip.append(...(state.settings.sheetChart ? [tabs] : []), more, fold);
+    const stats = sheetUI.panel === 'stats', open = state.settings.sheetChart;
+    strip.append(...(open ? [swap, ...(stats ? [] : [tabs])] : []), more, fold);
     chart.append(strip);
     chart.classList.toggle('folded', !state.settings.sheetChart);
-    if (state.settings.sheetChart) chart.append(...chartControls(wrap, s), chartHover(el('div', 'sh-chart')), el('p', 'set-hint sh-cnote'));
+    if (open && stats) { const box = el('div', 'sh-statbox'); chart.append(box); queueMicrotask(() => { if (box.isConnected) { box.append(...statControls(wrap, s)); statPaint(wrap, s); } }); } else if (open) {
+      const row = el('div', 'sh-crow'), left = el('div', 'sh-cleft');
+      left.append(chartHover(el('div', 'sh-chart')), el('p', 'set-hint sh-cnote')); row.append(left, chartOpts(wrap, s));
+      chart.append(chartControls(wrap, s), row);
+    }
     wrap.append(bar, fxRow, scroll, chart);
 
     const commit = (dc, dr) => {
@@ -13870,7 +14083,7 @@
       const empty = el('div', 'lib-empty');
       const b = el('button', 'btn primary', '+ New sheet');
       b.onclick = () => { newSheet(); renderLibrary(); };
-      empty.append(el('h2', null, 'Sheets'), el('p', null, 'Tables with formulas (=SUM(B2:B9), =AVERAGE, =STDEV, =LOG…), and bar, line, scatter and growth-curve charts from them. Import a CSV, or make one from a FASTA file.'), b);
+      empty.append(el('h2', null, 'Sheets'), el('p', null, 'Tables with formulas (=SUM(B2:B9), =AVERAGE, =STDEV, =LOG…), graphs of every kind with margins of error, and statistics: t tests, ANOVA, Fisher and more. Import a CSV or a plate reader file, or make one from a FASTA file.'), b);
       box.append(empty);
       return box;
     }
@@ -13892,145 +14105,76 @@
     side.append(add);
   }
   window.heliumDiagnostics.sheet = () => { const s = curSheet(); return s ? { id: s.id, name: s.name, cells: { ...s.cells }, values: { ...sheetUI.values }, chart: { ...s.chart }, sel: { ...sheetUI.sel } } : null; };
-  // ---------- Library → Sheets: the charts ----------
-  // What to draw comes from sheet.js (chartData); here it becomes an SVG string made of fixed shapes,
-  // numbers and escaped text. On the page it has the theme's colours, as a picture (copied, saved,
-  // on a note or a card) it is always dark on white. A chart without chosen cells shows the sheet's
-  // first block of numbers and grows with it.
+  // ---------- Library → Sheets: the graphs ----------
+  // What a graph is drawn from and how is in plot.js (pure). Here: its place on the page, the options
+  // beside it, the values under the pointer, and pictures of it. On the page it has the theme's
+  // colours; as a picture (copied, saved, on a note or a card) it is always dark on white. A graph
+  // without chosen cells shows the sheet's first block of numbers and grows with it.
   const CHART_CARD_MENU_MAX = 25; // cards offered by "Put on a card…"
-  const CHART_NAME_MAX = 60;
-  const CHART_PIC = [900, 480]; // a picture's size, before it is doubled
-  const CHART_H = [220, 0.36, 380], CHART_MIN_W = 420, CHART_MAX_W = 1400; // on the page: as wide as there is room; at least, share of the window's height, at most
-  const CHART_DOTS_MAX = 120; // a line with more points than this has no marks on it
-  const CHART_NAMES_MAX = 24; // names in the legend, then "+ 5 more"
-  const CHART_TYPES = [['bar', 'Bar'], ['line', 'Line'], ['scatter', 'Scatter'], ['growth', 'Growth curve (log scale)']];
-  const CHART_X = [['', 'Bottom axis: automatic'], ['first', 'Bottom axis: first column'], ['count', 'Bottom axis: count the rows']];
-  const CHART_COLOURS = ['#5b7cfa', '#e5484d', '#4cc38a', '#f2994a', '#bb6bd9', '#2f9fb8', '#c9a24a', '#8a90a0'];
-  const CHART_PAPER = { back: '#ffffff', text: '#1b1d22', soft: '#5f6573', grid: '#e4e6eb', axis: '#9aa0ad' };
-  const CHART_PAGE = { back: 'none', text: 'var(--text)', soft: 'var(--muted)', grid: 'color-mix(in srgb, var(--text) 13%, transparent)', axis: 'color-mix(in srgb, var(--text) 42%, transparent)' };
-  const chartUI = { drawn: null }; // the chart on the page, for the hover: replaced by each drawing
-  const chartColour = (i) => CHART_COLOURS[i % CHART_COLOURS.length];
-  const textW = (t, size = 11) => String(t).length * size * 0.56; // near enough for margins, without asking the page
+  const CHART_H = [260, 0.46, 620], CHART_MIN_W = 380, CHART_MAX_W = 1400; // on the page: as wide as there is room; at least, share of the window's height, at most
+  const CHART_PRINT = 3; // a picture has this many dots for each: 2,700 across, 300 to the inch at 9 inches
+  const CHART_PAGE = { back: 'none', text: 'var(--text)', soft: 'var(--muted)', grid: 'color-mix(in srgb, var(--text) 13%, transparent)', axis: 'color-mix(in srgb, var(--text) 55%, transparent)' };
+  const chartUI = { drawn: null, open: new Set(['Values', 'Look']) }; // the graph on the page, for the hover: replaced by each drawing; and which options are unfolded
 
-  // the cells a chart reads: the chosen ones, or what there is
-  const chartCells = (ch, values) => (ch.from && ch.to ? [ch.from, ch.to] : Sheet.chartRange(values));
-  function chartNumbers(ch, values) {
-    const cells = chartCells(ch, values);
-    return cells && Sheet.chartData(values, cells[0], cells[1], { x: ch.x || '', by: ch.by === 'rows' ? 'rows' : 'cols', sort: ch.type === 'scatter' ? 'scatter' : ch.type !== 'bar' });
-  }
-  // a mark for each series, so that they differ by more than colour
-  function chartMark(i, x, y, r) {
-    const f = (n) => n.toFixed(1), fill = `fill="${chartColour(i)}"`;
-    const way = i % 4;
-    if (way === 1) return `<rect x="${f(x - r)}" y="${f(y - r)}" width="${f(r * 2)}" height="${f(r * 2)}" ${fill}/>`;
-    if (way === 2) return `<path d="M${f(x)} ${f(y - r * 1.25)}L${f(x + r * 1.2)} ${f(y + r)}L${f(x - r * 1.2)} ${f(y + r)}Z" ${fill}/>`;
-    if (way === 3) return `<path d="M${f(x)} ${f(y - r * 1.4)}L${f(x + r * 1.4)} ${f(y)}L${f(x)} ${f(y + r * 1.4)}L${f(x - r * 1.4)} ${f(y)}Z" ${fill}/>`;
-    return `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" ${fill}/>`;
-  }
-  // { svg, points, notes }: the drawing, where its points are (for the hover) and what to say about it
-  function chartDraw(s, values, W = CHART_PIC[0], H = CHART_PIC[1], C = CHART_PAPER) {
-    const ch = s.chart, d = chartNumbers(ch, values), log = ch.type === 'growth', bars = ch.type === 'bar';
-    const f = (n) => n.toFixed(1);
-    const text = (x, y, t, more = '') => `<text x="${f(x)}" y="${f(y)}" fill="${C.soft}" ${more}>${escH(t)}</text>`;
-    const out = (inner, about, rest = {}) => ({ svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escH(about)}" font-family="system-ui, sans-serif" font-size="11"><rect width="${W}" height="${H}" fill="${C.back}"/>${ch.title ? `<text x="${f(W / 2)}" y="24" text-anchor="middle" font-size="14" font-weight="600" fill="${C.text}">${escH(ch.title)}</text>` : ''}${inner}</svg>`, points: [], notes: [], ...rest });
-    const say = (t) => out(text(W / 2, H / 2, t, 'text-anchor="middle" font-size="13"'), t);
-    if (!d) return say('Type some numbers and they are charted here');
-    if (!d.series.length) return say('There are no numbers in the chosen cells');
-    const good = (v) => v !== null && (!log || v > 0);
-    const all = d.series.flatMap((r) => r.values).filter(good);
-    if (!all.length) return say('A log scale needs numbers above zero');
-    const notes = [];
-    if (d.left.length) notes.push(`${d.left.slice(0, 4).join(', ')}${d.left.length > 4 ? '…' : ''}: no numbers, so not drawn.`);
-    const under = d.series.reduce((k, r) => k + r.values.filter((v) => v !== null && !good(v)).length, 0);
-    if (under) notes.push(`${plural(under, 'value')} of zero or less left out: a log scale cannot show them.`);
-
-    // the side axis. It starts at 0 unless the numbers are close together and far from it
-    let lo = all.reduce((a, b) => Math.min(a, b)), hi = all.reduce((a, b) => Math.max(a, b)), yt;
-    if (log) yt = Sheet.logTicks(lo, hi);
-    else {
-      if (bars || (lo > 0 && lo < hi * 0.8)) lo = Math.min(0, lo);
-      if (bars || (hi < 0 && hi > lo * 0.8)) hi = Math.max(0, hi);
-      if (lo === hi) { const by = Math.abs(lo) * 0.1 || 1; lo -= by; hi += by; }
-      yt = Sheet.ticks(lo, hi, 5);
-      if (yt[yt.length - 1] < hi) yt.push(Number((yt[yt.length - 1] + (yt[1] - yt[0])).toPrecision(12)));
-    }
-    const tf = (v) => (log ? Math.log10(v) : v), ylo = tf(yt[0]), yhi = tf(yt[yt.length - 1]);
-
-    // the names, in rows above the plot
-    const named = d.series.length > 1 || d.header, yName = ch.yName || (!named || d.series.length > 1 ? '' : d.series[0].name);
-    const L = 16 + Math.max(...yt.map((t) => textW(Sheet.show(t)))) + (yName || log ? 20 : 4), R = W - 20;
-    let g = '', lx = L, ly = ch.title ? 48 : 20;
-    if (named) {
-      const names = d.series.slice(0, CHART_NAMES_MAX).map((r) => (r.name.length > 24 ? `${r.name.slice(0, 23)}…` : r.name));
-      if (d.series.length > CHART_NAMES_MAX) names.push(`+ ${d.series.length - CHART_NAMES_MAX} more`);
-      names.forEach((n, i) => {
-        const w = 18 + textW(n, 12) + 14;
-        if (lx + w > R && lx > L) { lx = L; ly += 18; }
-        if (i < CHART_NAMES_MAX) g += bars ? `<rect x="${f(lx)}" y="${ly - 9}" width="10" height="10" rx="2" fill="${chartColour(i)}"/>` : chartMark(i, lx + 5, ly - 4, 4);
-        g += `<text x="${f(lx + 16)}" y="${ly}" font-size="12" fill="${C.text}">${escH(n)}</text>`;
-        lx += w;
-      });
-      ly += 16;
-    } else ly = ch.title ? 40 : 16;
-    const T = ly, xName = d.xName && !/^(Column [A-Z]+|Row \d+)$/.test(d.xName) ? d.xName : '', B = H - (xName ? 44 : 28);
-    const y = (v) => T + (B - T) * (1 - (tf(v) - ylo) / (yhi - ylo || 1));
-
-    // the bottom axis: numbers where they belong, or one place for each row
-    const n = d.labels.length, real = !bars && !!d.xs;
-    let xlo = real ? Math.min(...d.xs) : 0, xhi = real ? Math.max(...d.xs) : n - 1;
-    if (xlo === xhi) { xlo -= 1; xhi += 1; }
-    const slot = (R - L) / n, inset = bars ? 0 : 10;
-    const x = (i) => (bars ? L + slot * (i + 0.5) : L + inset + (R - L - inset * 2) * ((real ? d.xs[i] : i) - xlo) / (xhi - xlo));
-    for (const t of yt) g += `<line x1="${f(L)}" x2="${f(R)}" y1="${f(y(t))}" y2="${f(y(t))}" stroke="${C.grid}"/>${text(L - 8, y(t) + 4, Sheet.show(t), 'text-anchor="end"')}`;
-    if (real) {
-      for (const t of Sheet.ticks(xlo, xhi, Math.max(2, Math.min(10, Math.floor((R - L) / 70))))) {
-        if (t < xlo - 1e-9 || t > xhi + 1e-9) continue;
-        const at = L + inset + (R - L - inset * 2) * (t - xlo) / (xhi - xlo);
-        g += `<line x1="${f(at)}" x2="${f(at)}" y1="${f(B)}" y2="${f(B + 4)}" stroke="${C.axis}"/>${text(at, B + 17, Sheet.show(t), 'text-anchor="middle"')}`;
-      }
-    } else {
-      const short = d.labels.map((t) => (t.length > 16 ? `${t.slice(0, 15)}…` : t)), room = n > 1 ? x(1) - x(0) : R - L;
-      const every = Math.max(1, Math.ceil((short.reduce((w, t) => Math.max(w, textW(t)), 0) + 10) / room));
-      short.forEach((t, i) => { if (i % every === 0) g += text(x(i), B + 17, t, 'text-anchor="middle"'); });
-    }
-    g += `<line x1="${f(L)}" x2="${f(R)}" y1="${f(B)}" y2="${f(B)}" stroke="${C.axis}"/><line x1="${f(L)}" x2="${f(L)}" y1="${T}" y2="${f(B)}" stroke="${C.axis}"/>`;
-    if (xName) g += text((L + R) / 2, H - 8, xName.slice(0, CHART_NAME_MAX), 'text-anchor="middle" font-size="12"');
-    if (yName || log) { const m = f((T + B) / 2); g += `<text x="14" y="${m}" transform="rotate(-90 14 ${m})" text-anchor="middle" font-size="12" fill="${C.soft}">${escH(yName ? `${yName}${log ? ' (log)' : ''}` : 'log scale')}</text>`; }
-
-    const zero = log ? B : y(Math.min(Math.max(0, yt[0]), yt[yt.length - 1])), bw = slot * 0.8 / d.series.length;
-    d.series.forEach((sr, si) => {
-      const col = chartColour(si);
-      if (bars) return sr.values.forEach((v, i) => { if (v !== null) g += `<rect x="${f(x(i) - slot * 0.4 + bw * si)}" y="${f(Math.min(y(v), zero))}" width="${f(Math.max(0.6, bw - (bw > 4 ? 1.5 : 0)))}" height="${f(Math.max(0.5, Math.abs(zero - y(v))))}" rx="${bw > 8 ? 2 : 0}" fill="${col}"/>`; });
-      const pts = sr.values.map((v, i) => (good(v) ? [x(i), y(v)] : null));
-      if (ch.type !== 'scatter') {
-        let path = '', pen = false;
-        for (const p of pts) { if (p) path += `${pen ? 'L' : 'M'}${f(p[0])} ${f(p[1])}`; pen = !!p; }
-        g += `<path d="${path}" fill="none" stroke="${col}" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>`;
-      }
-      // a single point between two gaps has no line, so it always gets its mark
-      pts.forEach((p, i) => { if (p && (ch.type === 'scatter' || n <= CHART_DOTS_MAX || (!pts[i - 1] && !pts[i + 1]))) g += chartMark(si, p[0], p[1], ch.type === 'scatter' ? 4 : 3.2); });
-      return undefined;
-    });
-    const points = d.labels.map((label, i) => ({ x: x(i), label: d.first ? `${xName} ${label}`.trim() : `${ch.by === 'rows' ? 'Column' : 'Row'} ${label}`, items: d.series.map((sr, si) => ({ name: sr.name, colour: chartColour(si), value: sr.values[i], y: good(sr.values[i]) ? y(sr.values[i]) : null })).filter((k) => k.value !== null) }));
-    const kind = CHART_TYPES.find(([t]) => t === ch.type)[1];
-    return out(g, `${ch.title || 'Chart'}. ${kind}: ${d.series.map((r) => r.name).slice(0, 8).join(', ')}; ${plural(n, 'point')}`, { points, notes, data: d, top: T, bottom: B, W });
-  }
+  // ---- the options: [title, [[field, label, choices or kind, for which graphs]]] ----
+  const CH_LINE = ['line', 'growth', 'area', 'dose', 'scatter'], CH_GROUP = ['means', 'dots', 'box', 'violin', 'paired'], CH_BAR = ['bar', 'stack', 'share', 'hbar'], CH_ROUND = ['pie', 'donut', 'radar', 'heat', 'corr'];
+  const CHART_OPTS = [
+    ['Values', [
+      ['x', 'Bottom axis', [['', 'Automatic'], ['first', 'First column'], ['count', 'Count the rows']], (t) => !['corr', 'pca', 'survival', 'volcano', 'bland'].includes(t), 'sh-cx'],
+      ['by', 'Series', [['', 'Each column'], ['rows', 'Each row']], () => true, 'sh-cby'],
+      ['rep', 'Replicates (WT 1, WT 2…)', [['', 'Automatic'], ['avg', 'Average them'], ['sep', 'Keep apart']], (t) => !['pie', 'donut', 'heat', 'corr', 'pca', 'survival', 'volcano', 'bland', 'paired', 'bubble'].includes(t)],
+      ['err', 'Margin of error', [['', '± SD'], ['sem', '± SEM'], ['ci95', '95% confidence interval'], ['range', 'Lowest to highest'], ['none', 'None']], (t) => [...CH_LINE, 'bar', 'hbar', 'means', 'dots'].includes(t)],
+      ['errAs', 'Shown as', [['', 'Automatic'], ['bar', 'Error bars'], ['band', 'Shaded']], (t) => CH_LINE.includes(t)],
+      ['pts', 'Single values', [['', 'Automatic'], ['dots', 'Dots'], ['lines', 'Thin lines'], ['off', 'Hide']], (t) => [...CH_LINE, 'bar', 'means', 'box', 'violin'].includes(t)],
+      ['bins', 'Bars in the histogram', 'number', (t) => t === 'hist'],
+    ]],
+    ['Significance', [
+      ['sig', 'Compare the groups', [['', 'No'], ...Object.entries(Stats.POST)], (t) => CH_GROUP.includes(t)],
+      ['ctl', 'Only against', 'group', (t, ch) => CH_GROUP.includes(t) && !!ch.sig],
+      ['sigAs', 'Write', [['', 'Stars'], ['p', 'p values']], (t, ch) => CH_GROUP.includes(t) && !!ch.sig],
+      ['sigAll', 'Also the ones that do not differ', 'flag', (t, ch) => CH_GROUP.includes(t) && !!ch.sig],
+      ['over', 'ANOVA above the graph', 'flag', (t) => CH_GROUP.includes(t)],
+    ]],
+    ['Line through the points', [
+      ['fit', 'Fit', [['', 'None'], ['linear', 'Straight line'], ['poly2', 'Curve (x²)'], ['poly3', 'Curve (x³)'], ['loess', 'Smooth, no formula'], ...Object.entries(Stats.MODELS).map(([id, m]) => [id, m.name])], (t) => CH_LINE.includes(t)],
+      ['band', '95% band around it', 'flag', (t, ch) => (CH_LINE.includes(t) && (!!ch.fit || t === 'dose')) || t === 'survival'],
+      ['eq', 'Formula and R² on the graph', 'flag', (t, ch) => CH_LINE.includes(t) && (!!ch.fit || t === 'dose')],
+    ]],
+    ['Look', [
+      ['panels', 'A panel for each group', 'flag', (t) => [...CH_LINE, 'bar', 'hist', 'density', 'ecdf', 'qq'].includes(t)],
+      ['pal', 'Colours', Object.entries(Plot.PALETTES).map(([id, [n]]) => [id === 'helium' ? '' : id, n]), (t) => !['heat', 'corr'].includes(t)],
+      ['scale', 'Colours', [['', 'Automatic'], ...Object.entries(Plot.SCALES).map(([id, [n]]) => [id, n])], (t) => ['heat', 'corr'].includes(t)],
+      ['leg', 'Names', [['', 'Automatic'], ['top', 'Above'], ['right', 'Beside'], ['off', 'Hide']], (t) => !['heat', 'corr'].includes(t)],
+      ['grid', 'Grid', [['', 'Across'], ['both', 'Both ways'], ['off', 'None']], (t) => !CH_ROUND.includes(t)],
+      ['nums', 'Write the numbers', 'flag', (t) => [...CH_BAR, 'means', 'pie', 'donut', 'heat'].includes(t)],
+      ['italic', 'Names in italics', 'flag', (t) => !['heat', 'corr', 'volcano'].includes(t)],
+      ['tell', 'Say what is drawn, under the title', 'tell', (t) => [...CH_LINE, 'bar', 'hbar', ...CH_GROUP].includes(t)],
+    ]],
+    ['Axes and words', [
+      ['yName', 'Side axis name', 'text', (t) => !CH_ROUND.includes(t), 'sh-cy'], ['xName', 'Bottom axis name', 'text', (t) => !CH_ROUND.includes(t)], ['sub', 'Line under the title', 'text', () => true],
+      ['logY', 'Side axis: log scale', 'flag', (t) => ['line', 'area', 'scatter', 'dose', 'bar', 'bubble', ...CH_GROUP].includes(t)], ['logX', 'Bottom axis: log scale', 'flag', (t) => ['line', 'area', 'scatter', 'growth', 'bubble'].includes(t)],
+      ['y0', 'Side axis from', 'number', (t) => !['pie', 'donut', 'corr', 'hist', 'density', 'ecdf', 'pca', 'volcano', 'bland', 'survival', 'qq'].includes(t)], ['y1', 'to', 'number', (t) => !['pie', 'donut', 'corr', 'hist', 'density', 'ecdf', 'pca', 'volcano', 'bland', 'survival', 'qq'].includes(t)],
+      ['x0', 'Bottom axis from', 'number', (t) => ['line', 'growth', 'area', 'scatter', 'dose', 'bubble'].includes(t)], ['x1', 'to', 'number', (t) => ['line', 'growth', 'area', 'scatter', 'dose', 'bubble', 'survival'].includes(t)],
+      ['ref', 'Line at', 'number', (t) => !CH_ROUND.includes(t) && !['hist', 'density', 'ecdf', 'pca', 'survival', 'bland', 'hbar'].includes(t)],
+    ]],
+  ];
 
   // ---- on the page ----
   function chartPaint(wrap, s, table) {
-    if (!state.settings.sheetChart) { chartUI.drawn = null; return; }
+    if (!state.settings.sheetChart || sheetUI.panel === 'stats') { chartUI.drawn = null; return; }
     const box = wrap.querySelector('.sh-chart');
-    const drawn = chartDraw(s, sheetUI.values, Math.round(Math.max(CHART_MIN_W, Math.min(CHART_MAX_W, box.clientWidth || CHART_PIC[0]))), Math.round(Math.max(CHART_H[0], Math.min(CHART_H[2], window.innerHeight * CHART_H[1]))), CHART_PAGE);
+    if (!box) return;
+    const drawn = Plot.draw(s.chart, sheetUI.values, { W: Math.round(Math.max(CHART_MIN_W, Math.min(CHART_MAX_W, box.clientWidth || Plot.PIC[0]))), H: Math.round(Math.max(CHART_H[0], Math.min(CHART_H[2], window.innerHeight * CHART_H[1]))), C: CHART_PAGE });
     chartUI.drawn = drawn;
-    box.querySelector('.sh-svg').innerHTML = drawn.svg; // made above from numbers, fixed shapes and escaped text
+    box.querySelector('.sh-svg').innerHTML = drawn.svg; // made in plot.js from numbers, fixed shapes and escaped text
     box.querySelector('.sh-tip').hidden = true;
-    const ch = s.chart, cells = chartCells(ch, sheetUI.values), range = cells ? `${cells[0]}:${cells[1]}` : '', d = drawn.data;
+    const ch = s.chart, cells = Plot.cellsOf(ch, sheetUI.values), range = cells ? `${cells[0]}:${cells[1]}` : '', d = drawn.data;
     const field = wrap.querySelector('.sh-crange');
     if (document.activeElement !== field) field.value = ch.from && ch.to ? range : '';
     field.placeholder = range ? `All the numbers (${range})` : 'Cells, such as A1:C9';
-    const axis = !d ? '' : d.first ? `${ch.by === 'rows' ? `Row ${d.axis + 1}` : `Column ${Sheet.colName(d.axis)}`} is the bottom axis.` : `The ${ch.by === 'rows' ? 'columns' : 'rows'} are counted along the bottom.`;
-    wrap.querySelector('.sh-cnote').textContent = [d && `Drawn from ${d.box.join(':')}.`, axis, ...drawn.notes].filter(Boolean).join(' ');
-    if (cells && d) chartShowCells(table, ch, d);
+    const axis = !d || ['pie', 'donut', 'radar', 'heat'].includes(ch.type) ? '' : d.first ? `${ch.by === 'rows' ? `Row ${d.axis + 1}` : `Column ${Sheet.colName(d.axis)}`} is the bottom axis.` : `The ${ch.by === 'rows' ? 'columns' : 'rows'} are counted along the bottom.`;
+    wrap.querySelector('.sh-cnote').textContent = [drawn.box && `Drawn from ${drawn.box.join(':')}.`, axis, ...drawn.notes].filter(Boolean).join(' ');
+    if (drawn.box) chartShowCells(table, ch, drawn);
   }
   // in the sheet: a frame around the charted cells, and each series' colour on its letter or number
   function chartShowCells(table, ch, d) {
@@ -14039,7 +14183,7 @@
     const cell = (c, r) => { const tr = table.rows[r + 1]; return tr && tr.cells[c + 1]; };
     for (let c = c0; c <= c1; c++) { const a = cell(c, r0), b = cell(c, r1); if (a) a.classList.add('ch-t'); if (b) b.classList.add('ch-b'); }
     for (let r = r0; r <= r1; r++) { const a = cell(c0, r), b = cell(c1, r); if (a) a.classList.add('ch-l'); if (b) b.classList.add('ch-r'); }
-    d.series.forEach((sr, i) => { const th = ch.by === 'rows' ? table.rows[sr.at + 1] && table.rows[sr.at + 1].cells[0] : table.rows[0].cells[sr.at + 1]; if (th) { th.classList.add('ch-s'); th.style.setProperty('--ch', chartColour(i)); } });
+    for (const [at, colour] of d.colours) { const th = ch.by === 'rows' ? table.rows[at + 1] && table.rows[at + 1].cells[0] : table.rows[0].cells[at + 1]; if (th) { th.classList.add('ch-s'); th.style.setProperty('--ch', colour); } }
   }
   // the values under the pointer. The listeners go with the element
   function chartHover(box) {
@@ -14050,17 +14194,18 @@
     box.addEventListener('pointerleave', hide);
     box.addEventListener('pointermove', (e) => {
       const d = chartUI.drawn, r = svg.getBoundingClientRect();
-      if (!d || !d.points.length || !r.width) return hide();
+      if (!d || !d.hits.length || !r.width) return hide();
       const k = r.width / d.W, at = (e.clientX - r.left) / k, up = (e.clientY - r.top) / k;
-      if (up < d.top - 6 || up > d.bottom + 20) return hide();
-      const near = d.points.reduce((a, b) => (Math.abs(b.x - at) < Math.abs(a.x - at) ? b : a));
-      if (!near.items.length) return hide();
-      const rows = near.items.slice(0, 12).map((i) => { const p = el('div', 'sh-tiprow'), dot = el('i'); dot.style.background = i.colour; p.append(dot, el('span', null, i.name), el('b', null, Sheet.show(i.value))); return p; });
+      const far = (h) => (h.near ? Math.hypot(h.x - at, h.y - up) : Math.abs(h.x - at));
+      let near = null;
+      for (const h of d.hits) if (h.items.length && at >= h.l && at <= h.r && up >= h.t && up <= h.b && (!near || far(h) < far(near))) near = h;
+      if (!near) return hide();
+      const rows = near.items.slice(0, 12).map((i) => { const p = el('div', 'sh-tiprow'), dot = el('i'); dot.style.background = i.colour; p.append(dot, el('span', null, i.name), el('b', null, i.text || Plot.show(i.value))); return p; });
       tip.replaceChildren(el('div', 'sh-tiphead', near.label), ...rows);
-      line.hidden = tip.hidden = false;
-      line.style.left = `${near.x * k}px`; line.style.top = `${d.top * k}px`; line.style.height = `${(d.bottom - d.top) * k}px`;
-      const right = near.x * k + 14 + tip.offsetWidth > r.width;
-      tip.style.left = `${right ? Math.max(0, near.x * k - 14 - tip.offsetWidth) : near.x * k + 14}px`; tip.style.top = `${(d.top + 4) * k}px`;
+      tip.hidden = false; line.hidden = !near.guide;
+      if (near.guide) { line.style.left = `${near.x * k}px`; line.style.top = `${near.guide[0] * k}px`; line.style.height = `${(near.guide[1] - near.guide[0]) * k}px`; }
+      const right = near.x * k + 14 + tip.offsetWidth > r.width, top = near.guide ? near.guide[0] + 4 : near.y === undefined ? near.t + 8 : near.y - 10;
+      tip.style.left = `${right ? Math.max(0, near.x * k - 14 - tip.offsetWidth) : near.x * k + 14}px`; tip.style.top = `${Math.max(2, Math.min(r.height - tip.offsetHeight - 2, top * k))}px`;
       return undefined;
     });
     return box;
@@ -14072,70 +14217,112 @@
     const m = /^(\$?[A-Z]+\$?\d+)\s*[:\-–]\s*(\$?[A-Z]+\$?\d+)$/.exec(t), a = m && Sheet.parseRef(m[1]), b = m && Sheet.parseRef(m[2]);
     return a && b ? [Sheet.refName(Math.min(a.c, b.c), Math.min(a.r, b.r)), Sheet.refName(Math.max(a.c, b.c), Math.max(a.r, b.r))] : null;
   }
-  function chartControls(wrap, s) {
-    const change = (what) => { Object.assign(s.chart, what); for (const k of ['x', 'by', 'yName']) if (!s.chart[k]) delete s.chart[k]; sheetTouch(s); sheetPaint(wrap, s); };
-    const pick = (cls, label, list, now, fn) => { const n = el('select', cls); n.setAttribute('aria-label', label); for (const [v, l] of list) n.append(new Option(l, v)); n.value = now; n.onchange = () => fn(n.value); return n; };
-    const write = (cls, label, now, max, fn) => { const n = el('input', `plain-input ${cls}`); n.placeholder = label; n.setAttribute('aria-label', label); n.value = now; n.maxLength = max; if (fn) n.oninput = () => fn(n.value); return n; };
-    const type = pick('lib-sort', 'Kind of chart', CHART_TYPES, s.chart.type, (v) => change({ type: v }));
-    const title = write('sh-ctitle', 'Chart title', s.chart.title, 120, (v) => change({ title: v }));
-    const range = write('sh-crange', 'Cells', '', 20);
-    range.title = 'The cells the chart is drawn from, such as A1:D9. Leave it empty for all the numbers; the chart then grows as you add rows';
+  // a list to choose from; `list` is [[value, name]] or [[group, [[value, name, …]]]]
+  function shPick(cls, label, list, now, fn) {
+    const n = el('select', cls); n.setAttribute('aria-label', label);
+    for (const [v, l] of list) { if (Array.isArray(l)) { const g = document.createElement('optgroup'); g.label = v; for (const [id, name] of l) g.append(new Option(name, id)); n.append(g); } else n.append(new Option(l, v)); }
+    n.value = now; n.onchange = () => fn(n.value); return n;
+  }
+  // the cells to read, chosen from the selection or written: for the graph and for the statistics
+  function shCells(s, get, set, word) {
+    const range = el('input', 'plain-input sh-crange');
+    range.setAttribute('aria-label', 'Cells'); range.maxLength = 20;
+    range.title = 'The cells it is made from, such as A1:D9. Leave it empty for all the numbers; it then grows as you add rows';
     const put = () => {
-      const r = readRange(range.value);
-      if (!r) { range.value = s.chart.from ? `${s.chart.from}:${s.chart.to}` : ''; return toast('Write the cells as A1:D9, or leave it empty for all the numbers.'); }
-      if (r[0] !== s.chart.from || r[1] !== s.chart.to) change({ from: r[0], to: r[1] });
+      const r = readRange(range.value), now = get();
+      if (!r) { range.value = now.from ? `${now.from}:${now.to}` : ''; return toast('Write the cells as A1:D9, or leave it empty for all the numbers.'); }
+      if (r[0] !== (now.from || '') || r[1] !== (now.to || '')) set({ from: r[0], to: r[1] });
       return undefined;
     };
     range.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); put(); } };
     range.onblur = put;
-    const use = el('button', 'btn', 'Chart this');
-    use.title = 'Chart the selected cells. With one cell selected: the whole block around it';
+    const use = el('button', 'btn', word);
+    use.title = 'Use the selected cells. With one cell selected: the whole block around it';
     use.onclick = () => {
       const { c0, c1, r0, r1 } = selRange(), v = sheetUI.values;
       const one = c0 === c1 && r0 === r1, cells = one ? Sheet.blockAround(v, c0, r0) : [Sheet.refName(c0, r0), Sheet.refName(c1, r1)];
-      const d = cells && Sheet.chartData(v, cells[0], cells[1], { by: s.chart.by });
-      if (!d || !d.series.length) return toast(cells ? `There are no numbers in ${cells[0]}:${cells[1]}. Select the cells with your numbers first.` : 'This cell is empty. Select the cells with your numbers first.');
-      // the block a new chart shows by itself: leave it open, so that it grows with the rows
+      const t = cells && Sheet.columns(v, cells[0], cells[1]);
+      if (!t || !t.cols.some((c) => c.numbers)) return toast(cells ? `There are no numbers in ${cells[0]}:${cells[1]}. Select the cells with your numbers first.` : 'This cell is empty. Select the cells with your numbers first.');
+      // the block a new graph shows by itself: leave it open, so that it grows with the rows
       const open = one && String(Sheet.chartRange(v)) === String(cells);
-      return change(open ? { from: '', to: '' } : { from: cells[0], to: cells[1] });
+      return set(open ? { from: '', to: '' } : { from: cells[0], to: cells[1] });
     };
+    return [range, use];
+  }
+  // a change to the graph: empty and unticked fields are not kept
+  function chartChange(wrap, s, what) {
+    Object.assign(s.chart, what);
+    for (const k of Object.keys(Plot.FIELDS)) if (s.chart[k] === '' || s.chart[k] === false || s.chart[k] === undefined || s.chart[k] === null) delete s.chart[k];
+    sheetTouch(s); sheetPaint(wrap, s);
+  }
+  function chartControls(wrap, s) {
     const main = el('div', 'lib-bar sh-cbar');
-    main.append(type, title, range, use);
-    const more = el('div', 'lib-bar sh-copts');
-    const axis = pick('lib-sort sh-cx', 'Bottom axis', CHART_X, s.chart.x || '', (v) => change({ x: v }));
-    const by = pick('lib-sort sh-cby', 'What each line or colour is', [['', 'Each column is a series'], ['rows', 'Each row is a series']], s.chart.by || '', (v) => change({ by: v }));
-    const side = write('sh-cy', 'Side axis name', s.chart.yName || '', CHART_NAME_MAX, (v) => change({ yName: v }));
-    more.append(axis, by, side);
+    const type = shPick('lib-sort', 'Kind of graph', Plot.TYPES, s.chart.type, (v) => { chartChange(wrap, s, { type: v }); chartOptsPaint(wrap, s); });
+    const title = el('input', 'plain-input sh-ctitle'); title.placeholder = 'Title'; title.setAttribute('aria-label', 'Title'); title.value = s.chart.title; title.maxLength = 120; title.oninput = () => chartChange(wrap, s, { title: title.value });
     const pic = el('button', 'btn ghost', 'Picture ▾');
-    pic.id = 'sh-pic';
-    pic.title = 'The chart as a picture, dark on white';
-    pic.setAttribute('aria-haspopup', 'menu');
+    pic.id = 'sh-pic'; pic.title = 'The graph as a picture, dark on white'; pic.setAttribute('aria-haspopup', 'menu');
     pic.onclick = () => {
-      const r = pic.getBoundingClientRect();
-      showMenu(r.left, r.bottom + 4, [['Copy picture', 'copy'], ['Save as PNG…', 'save'], ['Put on notes', 'notes']].map(([label, how]) => ({ label, fn: () => chartAction(s, how) })).concat({ label: 'Put on a card…', fn: () => chartCardMenu(s, r.left, r.bottom + 4) }));
+      const r = pic.getBoundingClientRect(), row = (label, how) => ({ label, fn: () => chartAction(s, how) });
+      showMenu(r.left, r.bottom + 4, [row('Copy picture', 'copy'), row('Save as PNG…', 'save'), row('Save as SVG (sharp at any size)…', 'svg'), row('Put on notes', 'notes'), { label: 'Put on a card…', fn: () => chartCardMenu(s, r.left, r.bottom + 4) },
+        ...(s.charts.length > 1 ? [null, { label: `One figure of all ${s.charts.length} graphs…`, fn: () => chartFigure(s) }] : [null, { label: 'One figure of several graphs: add a graph first', disabled: true, fn() {} }])]);
     };
-    more.append(pic);
-    return [main, more];
+    main.append(type, title, ...shCells(s, () => s.chart, (r) => chartChange(wrap, s, r), 'Chart this'), pic);
+    return main;
+  }
+  // the options beside the graph: only the ones that do something for this kind
+  function chartOpts(wrap, s) { const side = el('div', 'sh-opts'); side.setAttribute('aria-label', 'Graph options'); queueMicrotask(() => chartOptsPaint(wrap, s)); return side; }
+  function chartOptsPaint(wrap, s) {
+    const side = wrap.querySelector('.sh-opts');
+    if (!side) return;
+    const ch = s.chart, change = (what) => { chartChange(wrap, s, what); if (Object.keys(what).some((k) => ['sig', 'fit'].includes(k))) chartOptsPaint(wrap, s); };
+    const top = side.scrollTop;
+    side.replaceChildren();
+    for (const [name, rows] of CHART_OPTS) {
+      const shown = rows.filter(([, , , when]) => when(ch.type, ch));
+      if (!shown.length) continue;
+      const box = el('details', 'sh-osec'), head = el('summary', null, name);
+      box.open = chartUI.open.has(name); box.ontoggle = () => { if (box.open) chartUI.open.add(name); else chartUI.open.delete(name); };
+      box.append(head);
+      for (const [key, label, kind, , cls = ''] of shown) {
+        const row = el('label', 'sh-orow'); row.dataset.opt = key;
+        if (kind === 'flag' || kind === 'tell') { const c = el('input'); c.type = 'checkbox'; c.checked = kind === 'tell' ? ch.tell !== 'off' : !!ch[key]; c.onchange = () => change({ [key]: kind === 'tell' ? (c.checked ? '' : 'off') : c.checked }); row.classList.add('flag'); row.append(c, el('span', null, label)); } else if (kind === 'text' || kind === 'number') {
+          const n = el('input', `plain-input ${cls}`); n.value = ch[key] === undefined ? '' : String(ch[key]); n.maxLength = kind === 'text' ? Plot.FIELDS[key].text : 20; if (kind === 'number') { n.inputMode = 'decimal'; n.placeholder = 'automatic'; }
+          n.oninput = () => { if (kind === 'text') return change({ [key]: n.value }); const t = n.value.trim().replace(',', '.'), v = Number(t), ok = t === '' || Number.isFinite(v); n.classList.toggle('bad', !ok); if (ok) change({ [key]: t === '' ? '' : v }); return undefined; };
+          n.onkeydown = (e) => e.stopPropagation(); row.append(el('span', null, label), n);
+        } else {
+          const names = kind === 'group' && chartUI.drawn && chartUI.drawn.groups ? chartUI.drawn.groups.panels[0].groups.map((g) => g.name) : [], list = kind === 'group' ? [['', ch.sig === 'dunnett' ? `The first (${names[0] || '–'})` : 'Every pair'], ...names.map((n) => [n, n])] : kind;
+          row.append(el('span', null, label), shPick(`lib-sort ${cls}`, label, list, ch[key] || '', (v) => change({ [key]: v })));
+        }
+        box.append(row);
+      }
+      side.append(box);
+    }
+    side.scrollTop = top;
   }
 
   // ---- as a picture ----
-  async function chartPng(svgText) {
+  // `size` = [width, height] of the drawing; the picture is CHART_PRINT times as fine
+  async function chartPng(svgText, [w, h] = Plot.PIC) {
     const url = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
     try {
       const img = new Image();
       await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
       const c = el('canvas');
-      c.width = CHART_PIC[0] * 2; c.height = CHART_PIC[1] * 2;
+      const k = Math.min(CHART_PRINT, 8000 / Math.max(w, h)); // a canvas has a largest size
+      c.width = Math.round(w * k); c.height = Math.round(h * k);
       const g = c.getContext('2d');
-      g.scale(2, 2);
+      g.scale(k, k);
       g.drawImage(img, 0, 0);
       return await new Promise((r) => c.toBlob(r, 'image/png'));
     } finally { URL.revokeObjectURL(url); }
   }
-  async function chartAction(s, how) {
-    const blob = await chartPng(chartDraw(s, sheetUI.values).svg).catch(() => null);
+  const chartFile = (t, ext) => `${String(t).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'Graph'} chart.${ext}`;
+  // pic: { svg, size, title }, the shown graph when not given (a figure of several gives its own)
+  async function chartAction(s, how, pic = { svg: Plot.draw(s.chart, sheetUI.values).svg, size: Plot.PIC, title: s.chart.title || s.name }) {
+    if (how === 'svg') { await exportText(chartFile(pic.title, 'svg'), () => pic.svg); return; }
+    const blob = await chartPng(pic.svg, pic.size).catch(() => null);
     if (!blob) return toast('Could not draw the chart as a picture.');
-    const name = `${(s.chart.title || s.name).replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 60)} chart.png`;
+    const name = chartFile(pic.title, 'png');
     if (how === 'copy') {
       try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('Chart copied. Paste it anywhere.'); }
       catch { toast('Copying pictures isn’t allowed here. Use Save PNG instead.'); }
@@ -14166,6 +14353,212 @@
     const here = cards.filter((e) => e.board === state.boardId);
     const pick = [...here, ...cards.filter((e) => e.board !== state.boardId)].slice(-CHART_CARD_MENU_MAX).reverse();
     showMenu(x, y, pick.map((c) => ({ label: String(c.title || 'Untitled card').slice(0, 60), fn: () => chartAction(s, { card: c.id }) })));
+  }
+
+  // ---- one figure of several graphs, lettered ----
+  function chartFigure(s) {
+    const n = s.charts.length, on = s.charts.map(() => true), opt = { cols: n > 4 ? 3 : 2, letters: true, title: '' };
+    const { box, close } = shWindow('One figure of several graphs', 'sh-fig');
+    const list = el('div', 'sh-figlist'), view = el('div', 'sh-figview');
+    const make = () => Plot.figure(s.charts.filter((_, i) => on[i]).map((c) => Plot.draw(c, sheetUI.values).svg), opt);
+    const paint = () => { view.innerHTML = on.some(Boolean) ? make().svg : ''; }; // from plot.js: escaped text and fixed shapes
+    s.charts.forEach((c, i) => { const l = el('label', 'sh-orow flag'), t = el('input'); t.type = 'checkbox'; t.checked = true; t.onchange = () => { on[i] = t.checked; paint(); }; l.append(t, el('span', null, c.title || `Chart ${i + 1}`)); list.append(l); });
+    const row = el('div', 'lib-bar'), title = el('input', 'plain-input'); title.placeholder = 'Title of the figure'; title.setAttribute('aria-label', 'Title of the figure'); title.maxLength = 120; title.oninput = () => { opt.title = title.value; paint(); };
+    const letters = el('label', 'sh-orow flag'), lt = el('input'); lt.type = 'checkbox'; lt.checked = true; lt.onchange = () => { opt.letters = lt.checked; paint(); }; letters.append(lt, el('span', null, 'Letters A, B, C…'));
+    row.append(title, shPick('lib-sort', 'Graphs beside each other', [['1', '1 beside another'], ['2', '2 beside each other'], ['3', '3 beside each other']].map(([v, l]) => [v, v === '1' ? 'One under another' : l]), String(opt.cols), (v) => { opt.cols = Number(v); paint(); }), letters);
+    const foot = el('div', 'modal-foot');
+    for (const [label, how, cls] of [['Copy picture', 'copy', 'btn ghost'], ['Put on notes', 'notes', 'btn ghost'], ['Save as SVG…', 'svg', 'btn ghost'], ['Save as PNG…', 'save', 'btn primary']]) { const b = el('button', cls, label); b.type = 'button'; b.onclick = () => { if (!on.some(Boolean)) return toast('Tick at least one graph.'); const f = make(); chartAction(s, how, { svg: f.svg, size: [f.W, f.H], title: opt.title || s.name }); if (how !== 'copy') close(); return undefined; }; foot.append(b); }
+    box.append(row, list, view, foot); paint();
+  }
+  // ---------- Library → Sheets: the statistics ----------
+  // What a test finds is worked out in analyse.js (pure), again after every change of a cell, so what
+  // is shown is never from old numbers. The choice of test is kept with the sheet (s.stat).
+  const STAT_PLACES_MAX = 25; // cards offered by "Put on a card…"
+  const STAT_WAIT_MS = 150; // after a key in one of its fields: a test of many groups takes a moment
+  let statTimer = 0;
+
+  // a small window over everything; closes with ✕, Escape or a press beside it
+  function shWindow(title, cls) {
+    const over = el('div', 'overlay'), box = el('div', `modal ${cls}`), head = el('div', 'modal-head'), h = el('h2', null, title), x = el('button', 'icon-btn', '✕');
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', title);
+    x.type = 'button'; x.setAttribute('aria-label', 'Close');
+    const close = () => over.remove();
+    x.onclick = close;
+    over.addEventListener('mousedown', (e) => { if (e.target === over) close(); });
+    over.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } });
+    head.append(h, x); box.append(head); over.append(box); document.body.append(over);
+    queueMicrotask(() => { const f = box.querySelector('input, select, .btn') || x; f.focus(); });
+    return { box, close };
+  }
+
+  function statControls(wrap, s) {
+    s.stat = Analyse.clean(s.stat);
+    const change = (what, now = true) => {
+      Object.assign(s.stat, what); s.stat = Analyse.clean(s.stat); sheetTouch(s);
+      clearTimeout(statTimer);
+      if (now) statPaint(wrap, s); else statTimer = setTimeout(() => { if (wrap.isConnected) statPaint(wrap, s); }, STAT_WAIT_MS);
+    };
+    const main = el('div', 'lib-bar sh-cbar'), more = el('div', 'lib-bar sh-copts');
+    main.append(shPick('lib-sort sh-test', 'Test', Analyse.TESTS, s.stat.test, (v) => { change({ test: v }, false); statRepaint(wrap, s); }), ...shCells(s, () => s.stat, (r) => { delete s.stat.from; delete s.stat.to; change(r.from ? r : {}); }, 'Test this'));
+    const needs = Analyse.TEST.get(s.stat.test).needs, names = statGroups(s), pick = (key, label, list) => more.append(statField(label, shPick('lib-sort', label, list, s.stat[key] || '', (v) => change({ [key]: v }))));
+    const number = (key, label, start) => { const n = el('input', 'plain-input sh-num'); n.inputMode = 'decimal'; n.value = s.stat[key] === undefined ? String(start) : String(s.stat[key]); n.setAttribute('aria-label', label); n.onkeydown = (e) => e.stopPropagation(); n.oninput = () => { const v = Number(n.value.trim().replace(',', '.')); const ok = n.value.trim() !== '' && Number.isFinite(v); n.classList.toggle('bad', !ok); if (ok) change({ [key]: key === 'share' || key === 'target' ? (v > 1 ? v / 100 : v) : v }, false); }; more.append(statField(label, n)); };
+    const all = names.map((n) => [n, n]);
+    if (needs.includes('ab')) { pick('a', 'First', [['', names[0] || '–'], ...all.slice(1)]); pick('b', 'Second', [['', names[1] || '–'], ...all.filter((n) => n[0] !== names[1])]); }
+    if (needs.includes('a')) pick('a', 'Group', [['', 'Every group'], ...all]);
+    if (needs.includes('mu')) number('mu', 'Against', 0);
+    if (needs.includes('share')) number('share', 'Against a share of', 0.5);
+    if (needs.includes('post')) pick('post', 'Then compare with', [['', Stats.POST.tukey], ...Analyse.POST_ANOVA.slice(1).map((k) => [k, Stats.POST[k]])]);
+    if (needs.includes('ctl')) pick('ctl', 'Only against', [['', 'Every pair'], ...all]);
+    if (needs.includes('y')) { const t = statColumns(s).filter((c) => c.numbers > c.words).map((c) => c.name); pick('y', 'What is explained', [['', t[t.length - 1] || '–'], ...t.slice(0, -1).map((n) => [n, n])]); }
+    if (needs.includes('model')) pick('model', 'Curve', [['', Stats.MODELS.growth.name], ...Object.entries(Stats.MODELS).filter(([k]) => k !== 'growth').map(([k, m]) => [k, m.name])]);
+    if (needs.includes('win')) number('win', 'Readings in the steepest stretch', 5);
+    if (needs.includes('d')) number('d', 'Difference, in SDs', 0.8);
+    if (needs.includes('target')) number('target', 'Chance of finding it (%)', 80);
+    if (needs.includes('kind')) pick('kind', 'Design', [['', 'Two groups'], ['paired', 'Pairs']]);
+    const out = el('div', 'sh-stat'); out.setAttribute('aria-live', 'polite');
+    return more.childElementCount ? [main, more, out] : [main, out];
+  }
+  function statField(label, node) { const l = el('label', 'sh-field'); l.append(el('span', null, label), node); return l; }
+  const statCells = (s) => Plot.cellsOf({ from: s.stat.from || '', to: s.stat.to || '' }, sheetUI.values);
+  function statColumns(s) { const c = statCells(s), t = c && Sheet.columns(sheetUI.values, c[0], c[1]); return t ? t.cols : []; }
+  function statGroups(s) { const c = statCells(s), g = c && Plot.readGroups({ type: 'means', from: c[0], to: c[1] }, sheetUI.values); return g && g.panels.length ? g.panels[0].groups.map((r) => r.name) : []; }
+  // the controls again, after another test was chosen
+  function statRepaint(wrap, s) { const old = wrap.querySelector('.sh-statbox'); if (!old) return; const box = el('div', 'sh-statbox'); box.append(...statControls(wrap, s)); old.replaceWith(box); statPaint(wrap, s); const t = box.querySelector('.sh-test'); if (t) t.focus(); }
+
+  function statTable(t, onPick) {
+    const box = el('div', 'sh-stabox'), table = el('table', 'sh-stable'), head = el('tr');
+    if (t.name) box.append(el('h4', null, t.name));
+    for (const h of t.head) { const c = el('th', null, h); c.scope = 'col'; head.append(c); }
+    table.append(head);
+    t.rows.forEach((r, i) => {
+      const tr = el('tr');
+      r.forEach((c, j) => { const td = el('td', /^[<−-]?\s?[\d.,]+(e[+-]?\d+)?%?$/.test(c) ? 'num' : ''); if (onPick && j === 0) { const b = el('button', 'link', c); b.type = 'button'; b.onclick = () => onPick(t.picks[i]); td.append(b); } else td.textContent = c; tr.append(td); });
+      table.append(tr);
+    });
+    const scroll = el('div', 'sh-stscroll'); scroll.append(table); box.append(scroll);
+    return box;
+  }
+  function statPaint(wrap, s) {
+    const out = wrap.querySelector('.sh-stat');
+    if (!out) return;
+    const c = s.stat.test === 'power' ? null : statCells(s), field = wrap.querySelector('.sh-crange');
+    if (field && document.activeElement !== field) { field.value = s.stat.from ? `${s.stat.from}:${s.stat.to}` : ''; field.placeholder = c ? `All the numbers (${c[0]}:${c[1]})` : 'Cells, such as A1:C9'; }
+    let r;
+    try { r = Analyse.run(s.stat, sheetUI.values); } catch (e) {
+      const known = e instanceof Stats.StatsError; // anything else is a fault of Helium's: said plainly, with the detail in the console
+      if (!known) console.error('statistics', e);
+      out.replaceChildren(el('p', 'sh-lead dim', known ? e.message : 'This could not be worked out. Nothing on the sheet was changed.'));
+      return;
+    }
+    const go = (test) => { s.stat = Analyse.clean({ ...s.stat, test }); sheetTouch(s); statRepaint(wrap, s); };
+    const bar = el('div', 'lib-bar sh-sbar'), act = (label, tip, fn, cls = 'btn ghost') => { const b = el('button', cls, label); b.type = 'button'; b.title = tip; b.onclick = fn; bar.append(b); return b; };
+    if (r.test !== 'auto') {
+      if (r.sheet) act('Compare these numbers', 'A new sheet with one row for each well, a graph and the tests for it', () => statSheet(s, r.sheet), 'btn primary');
+      if (r.graph) act('Show on the graph', 'A graph that shows this', () => statGraph(s, r.graph), r.sheet ? 'btn ghost' : 'btn primary');
+      act('Copy', 'The result as text and tables, for Word, Excel or a report', () => statCopy(r));
+      const put = act('Put it in ▾', 'The result with its tables, in a note, a document or a card', () => { const b = put.getBoundingClientRect(); showMenu(b.left, b.bottom + 4, [{ label: 'A new note', fn: () => statPut(r, 'note') }, { label: 'A new document', fn: () => statPut(r, 'doc', s) }, { label: 'A new sheet', fn: () => statSheet(s, { name: r.title, rows: r.tables.flatMap((t) => [...(t.name ? [[t.name]] : []), t.head, ...t.rows, []]) }) }, { label: 'A card…', fn: () => statCard(r, b.left, b.bottom + 4) }]); });
+      put.setAttribute('aria-haspopup', 'menu');
+    }
+    out.replaceChildren(el('p', 'sh-lead', r.lead), ...(bar.childElementCount ? [bar] : []), ...r.tables.map((t) => statTable(t, t.picks && go)), ...(r.notes.length ? [(() => { const u = el('ul', 'sh-snotes'); for (const n of [...new Set(r.notes)]) u.append(el('li', null, n)); return u; })()] : []));
+  }
+
+  // ---- what can be done with a result ----
+  async function statCopy(r) {
+    const text = Analyse.toText(r);
+    try {
+      if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([Analyse.toHtml(r)], { type: 'text/html' }) })]); else await navigator.clipboard.writeText(text);
+      toast('Copied, with its tables.');
+    } catch { try { await navigator.clipboard.writeText(text); toast('Copied as text.'); } catch { toast('Could not copy.'); } }
+  }
+  function statGraph(s, graph) {
+    const c = { ...Plot.clean({ ...graph, from: s.stat.from, to: s.stat.to }) }, before = snapshot(), at = s.charts.length < SHEET_CHARTS_MAX ? s.charts.length : s.chartAt;
+    // an untouched first graph is used, not left behind
+    const blank = s.charts.length === 1 && !s.chart.title && !s.chart.from && Object.keys(s.chart).length <= 4, i = blank ? 0 : at;
+    s.charts[i] = c; s.chartAt = i; s.chart = c; sheetUI.panel = 'graph'; sheetTouch(s); renderLibrary(); undoable('Made a graph', before);
+  }
+  function statSheet(s, sheet) {
+    const t = newSheet(`${s.name}: ${sheet.name}`.slice(0, 80), Sheet.fromRows(sheet.rows));
+    if (!t) return;
+    if (sheet.chart) { t.chart = t.charts[0] = Plot.clean(sheet.chart); sheetUI.panel = 'graph'; }
+    save(); renderLibrary(); toast('Made a new sheet. Yours is unchanged.');
+  }
+  function statPut(r, where, s) {
+    const html = sanitize(Analyse.toHtml(r));
+    if (where === 'doc') return newDocument({ title: `${s.name}: ${r.title}`, html });
+    const n = newNote(null, { w: 520, h: 360 });
+    n.html = html; n.updated = new Date().toISOString(); save(); renderNotes();
+    return undefined;
+  }
+  function statCard(r, x, y) {
+    const cards = state.events.filter((e) => e.board && e.list);
+    if (!cards.length) return toast('There are no board cards yet. Make one in Projects first.');
+    const here = cards.filter((e) => e.board === state.boardId), list = [...here, ...cards.filter((e) => e.board !== state.boardId)].slice(0, STAT_PLACES_MAX);
+    return showMenu(x, y, list.map((c) => ({ label: String(c.title || 'Untitled card').slice(0, 60), fn: () => { const before = snapshot(); c.desc = sanitize(`${c.desc || ''}${Analyse.toHtml(r)}`); save(); undoable(`Added to “${c.title || 'Untitled card'}”`, before); } })));
+  }
+  // ---------- Library → Sheets: plate reader files ----------
+  // plate.js reads the file; here its wells are marked as groups (drag over them, name them) and made
+  // into a sheet with a column for each replicate. The last marks are kept (settings.plateMap), since
+  // the next plate is often laid out the same.
+  const PLATE_FILE_MAX = 20 * 1024 * 1024, PLATE_NAME_MAX = 40, PLATE_GROUPS_MAX = 96;
+  const PLATE_BLANK = 'Blank';
+
+  function openPlate() {
+    const { box, close } = shWindow('From a plate reader', 'sh-plate');
+    const body = el('div', 'sh-plbody'); box.append(body);
+    const ask = (why = '') => {
+      const file = el('input'); file.type = 'file'; file.accept = '.csv,.tsv,.txt,.asc,text/csv'; file.hidden = true;
+      const choose = el('button', 'btn primary', 'Choose a file…'); choose.type = 'button'; choose.onclick = () => file.click();
+      const area = el('textarea', 'plain-input'); area.rows = 7; area.placeholder = '…or paste here, straight from Excel'; area.setAttribute('aria-label', 'Paste the plate reader’s table');
+      const use = (text, name) => { const p = Plate.read(text); if (p.error) return ask(p.error); return mark(p, name); };
+      file.onchange = async () => { const f = file.files[0]; if (!f) return; if (/\.xlsx?$/i.test(f.name)) return ask('That is an Excel file. Open it, select the table and paste it here, or save it as CSV.'); if (f.size > PLATE_FILE_MAX) return ask('That file is over 20 MB.'); use(await f.text(), f.name.replace(/\.[^.]+$/, '')); };
+      area.addEventListener('paste', (e) => { const t = e.clipboardData.getData('text/plain'); if (t.length > 40) { e.preventDefault(); use(t, 'Plate'); } });
+      area.onchange = () => { if (area.value.trim()) use(area.value, 'Plate'); };
+      body.replaceChildren(el('p', 'set-hint', 'The table your plate reader exported, as CSV or text. One reading or many over time, 6 to 384 wells.'), ...(why ? [el('p', 'sh-lead', why)] : []), choose, file, area);
+    };
+    const mark = (p, title) => {
+      const last = state.settings.plateMap && typeof state.settings.plateMap === 'object' ? state.settings.plateMap : {}, map = {}; for (const w of p.wells) if (typeof last[w] === 'string') map[w] = last[w].slice(0, PLATE_NAME_MAX);
+      const known = Object.keys(map).length, big = p.wells.some((w) => { const [r, c] = Plate.at(w); return r > 7 || c > 11; }), R = big ? 16 : 8, C = big ? 24 : 12, have = new Set(p.wells);
+      let sel = new Set(), from = null; const pal = Plot.PALETTES.science[1], groups = () => [...new Set(p.wells.map((w) => map[w]).filter(Boolean))], colour = (g) => (g === PLATE_BLANK ? 'var(--muted)' : pal[groups().filter((x) => x !== PLATE_BLANK).indexOf(g) % pal.length]);
+      const grid = el('table', 'sh-plate-grid' + (big ? ' big' : '')), cells = new Map(), hr = el('tr'); hr.append(el('th')); for (let c = 0; c < C; c++) { const th = el('th', null, String(c + 1)); th.dataset.c = String(c); hr.append(th); } grid.append(hr);
+      for (let r = 0; r < R; r++) { const tr = el('tr'), th = el('th', null, String.fromCharCode(65 + r)); th.dataset.r = String(r); tr.append(th); for (let c = 0; c < C; c++) { const w = `${String.fromCharCode(65 + r)}${c + 1}`, td = el('td'), b = el('button', 'sh-well'); b.type = 'button'; b.dataset.well = w; b.disabled = !have.has(w); td.append(b); tr.append(td); cells.set(w, b); } grid.append(tr); }
+      const name1 = el('input', 'plain-input'); name1.placeholder = 'Name, such as Wild Type'; name1.maxLength = PLATE_NAME_MAX; name1.setAttribute('aria-label', 'Name of the selected wells');
+      const put = el('button', 'btn', 'Name them'), blank = el('button', 'btn ghost', 'Blank'), none = el('button', 'btn ghost', 'Clear'), chips = el('div', 'sh-plchips'), info = el('p', 'set-hint');
+      const subRow = el('label', 'sh-orow flag'), sub = el('input'); sub.type = 'checkbox'; sub.checked = true; subRow.append(sub, el('span', null, 'Take the blank off every reading'));
+      const go = el('button', 'btn primary', 'Make the sheet');
+      const paint = () => {
+        for (const [w, b] of cells) { const g = map[w]; b.classList.toggle('sel', sel.has(w)); b.style.setProperty('--w', g ? colour(g) : 'transparent'); b.classList.toggle('has', !!g); b.title = !have.has(w) ? `${w}: no reading` : g ? `${w}: ${g}` : w; b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', sel.has(w) ? 'true' : 'false'); }
+        const gs = groups(); chips.replaceChildren(...gs.map((g) => { const b = el('button', 'sh-plchip', `${g} (${p.wells.filter((w) => map[w] === g).length})`); b.type = 'button'; b.style.setProperty('--w', colour(g)); b.title = 'Select these wells'; b.onclick = () => { sel = new Set(p.wells.filter((w) => map[w] === g)); name1.value = g; paint(); }; return b; }));
+        const left = p.wells.filter((w) => !map[w]).length; info.textContent = `${plural(p.wells.length, 'well')}${p.times ? `, ${plural(p.times.length, 'reading')} from ${Plot.show(Number(p.times[0].toPrecision(3)))} to ${Plot.show(Number(p.times[p.times.length - 1].toPrecision(4)))} hours` : ', one reading each'}. ${gs.length ? (left ? `${left} without a name will be left out.` : 'Every well has a name.') : 'Drag over the wells that belong together and name them.'}${p.guessed ? ` ${p.guessed}` : ''}${p.cut ? ` Only the first ${p.times.length} of ${p.cut} readings fit in a sheet.` : ''}`;
+        subRow.hidden = !gs.includes(PLATE_BLANK) || gs.length < 2; put.disabled = blank.disabled = none.disabled = !sel.size; go.disabled = !gs.length;
+      };
+      const name = (g) => { if (!sel.size) return; if (g && !groups().includes(g) && groups().length >= PLATE_GROUPS_MAX) { toast(`That is ${PLATE_GROUPS_MAX} groups.`); return; } for (const w of sel) { if (g) map[w] = g; else delete map[w]; } sel = new Set(); name1.value = ''; paint(); };
+      put.onclick = () => { const g = name1.value.trim(); if (!g) { name1.focus(); return toast('Write a name for these wells first.'); } name(g); return undefined; };
+      name1.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); put.onclick(); } };
+      blank.onclick = () => name(PLATE_BLANK); none.onclick = () => name('');
+      const rect = (a, b) => { const [r0, c0] = Plate.at(a), [r1, c1] = Plate.at(b); return p.wells.filter((w) => { const [r, c] = Plate.at(w); return r >= Math.min(r0, r1) && r <= Math.max(r0, r1) && c >= Math.min(c0, c1) && c <= Math.max(c0, c1); }); };
+      let kept = new Set();
+      const wellAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY), b = t && t.closest('.sh-well'); return b && grid.contains(b) ? b.dataset.well : null; };
+      grid.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return; const more = e.ctrlKey || e.metaKey || e.shiftKey, th = e.target.closest('th');
+        if (th && (th.dataset.r || th.dataset.c)) { const l = p.wells.filter((w) => { const [r, c] = Plate.at(w); return th.dataset.r ? r === Number(th.dataset.r) : c === Number(th.dataset.c); }); sel = new Set([...(more ? sel : []), ...l]); return paint(); }
+        const w = wellAt(e); if (!w) return undefined; e.preventDefault(); from = w; kept = more ? new Set(sel) : new Set(); sel = new Set([...kept, ...rect(w, w)]); grid.setPointerCapture(e.pointerId); return paint();
+      });
+      grid.addEventListener('pointermove', (e) => { if (!from) return; const w = wellAt(e); if (w) { sel = new Set([...kept, ...rect(from, w)]); paint(); } });
+      const end = () => { if (from) { from = null; name1.focus(); } }; grid.addEventListener('pointerup', end); grid.addEventListener('pointercancel', end);
+      grid.addEventListener('keydown', (e) => { const b = e.target.closest('.sh-well'), d = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key]; if (!b) return; if (d) { e.preventDefault(); let [r, c] = Plate.at(b.dataset.well); for (;;) { r += d[0]; c += d[1]; const n = cells.get(`${String.fromCharCode(65 + r)}${c + 1}`); if (!n) break; if (!n.disabled) { n.focus(); break; } } } else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); const w = b.dataset.well; if (sel.has(w)) sel.delete(w); else sel.add(w); paint(); } });
+      go.onclick = () => {
+        const subtract = sub.checked && !subRow.hidden, rows = Plate.toRows(p, map, { blank: PLATE_BLANK, subtract }); if (!rows.length) return toast('Name some wells first.');
+        if (rows[0].length > Sheet.MAX_COLS) return toast(`That is ${rows[0].length} columns; a sheet holds ${Sheet.MAX_COLS}. Name fewer wells, or import the plate in two parts.`);
+        if (rows.length * rows[0].length > SHEET_CELLS_MAX) return toast(`That is more than the ${SHEET_CELLS_MAX.toLocaleString('en-GB')} cells a sheet holds. Name fewer wells.`);
+        const t = newSheet((title || 'Plate').slice(0, 80), Sheet.fromRows(rows)); if (!t) return undefined;
+        t.chart = t.charts[0] = Plot.clean(p.times ? { type: 'line', yName: 'OD600', pal: 'science' } : { type: 'means', yName: 'OD600', pal: 'science' }); t.stat = { test: p.times ? 'growth' : 'auto' };
+        state.settings.plateMap = { ...map }; sheetUI.panel = 'graph'; save(); close(); renderLibrary(); return toast(`Made from ${plural(p.wells.filter((w) => map[w]).length, 'well')}.${subtract ? ' The blank is taken off.' : ''}`);
+      };
+      const naming = el('div', 'lib-bar sh-plname'), foot = el('div', 'modal-foot'), back = el('button', 'btn ghost', 'Another file'); back.type = 'button'; back.onclick = () => ask(); for (const b of [put, blank, none, go]) b.type = 'button';
+      naming.append(name1, put, blank, none); foot.append(back, go);
+      const wrap = el('div', 'sh-plscroll'); wrap.append(grid); body.replaceChildren(info, wrap, naming, chips, subRow, foot); paint(); if (known) toast('Marked as on the last plate. Change what is different.');
+    };
+    ask();
   }
   // ---------- Gmail new-mail alerts (Widgets › Gmail; needs internet; off until set up) ----------
   // Rust logs in to Gmail with an app password kept in Windows Credential Manager, opens the
@@ -21929,7 +22322,7 @@
       const lang = codeLangOf(path);
       const model = monaco.editor.createModel(text, lang);
       t = { path, model, saved: model.getAlternativeVersionId(), lang };
-      model.onDidChangeContent(() => { codePaintTabs(); codeAutoSave(); });
+      model.onDidChangeContent(() => { codePaintTabs(); codeAutoSave(); bcChanged(); });
       cl.open.push(t);
       lspOpened(t);
     }
@@ -21970,6 +22363,7 @@
     }
     cl.editor.focus();
     codePaintStatus();
+    bcChanged(true);
   }
   function codeAutoSave() {
     if (state.settings.codeAutoSave === false) return;
@@ -22261,6 +22655,7 @@
     btn('Find', 'Find and replace in this file (Ctrl + F, Ctrl + H)', () => { if (cl.editor) { cl.editor.focus(); cl.editor.trigger('helium', 'actions.find', null); } });
     btn('Go to file', 'Open a file by name (Ctrl + P)', () => codeQuickOpen());
     btn('Commands', 'All of the editor’s commands (F1)', () => { if (cl.editor) { cl.editor.focus(); cl.editor.trigger('helium', 'editor.action.quickCommand', null); } });
+    const by = btn('Bytecode', 'What this file compiles to, beside it: Luau, Python and Rust. The code is not run', bcToggle); by.setAttribute('aria-pressed', bcUI.on ? 'true' : 'false'); by.classList.toggle('on', bcUI.on);
     btn('VS Code', 'Open this file in VS Code itself', () => codeVsCode(cl.active || ''));
     const top = el('div', 'code-top'); top.append(tabs, acts);
     if (!cl.host) { cl.host = el('div', 'code-editor'); }
@@ -22273,6 +22668,7 @@
     empty.append(er, el('p', 'set-hint code-keys', 'Ctrl + S save · Ctrl + P go to a file · Ctrl + F find · Ctrl + H replace · F1 commands · Ctrl + / comment · Alt + ↑↓ move a line · Ctrl + W close'));
     const main = el('div', 'code-main');
     main.append(cl.open.length ? cl.host : empty);
+    if (bcUI.on && cl.open.length) { main.append(bcPane()); main.classList.add('with-bc'); bcUI.path = ''; }
     const status = el('div', 'code-status');
     wrap.append(top, main, status);
     // after it is on the page: the editor goes into its host
@@ -22289,6 +22685,108 @@
   window.heliumDiagnostics.codeLib = () => ({ entries: (cl.entries || []).map((e) => `${e.kind}:${e.path}`), open: cl.open.map((t) => ({ path: t.path, dirty: codeDirty(t), lang: t.lang })), active: cl.active, editor: !!cl.editor, text: codeActive() ? codeActive().model.getValue() : null,
     type: (text) => { const t = codeActive(); if (t) t.model.pushEditOperations([], [{ range: t.model.getFullModelRange(), text }], () => null); }, save: () => codeSave(cl.active, true),
     refresh: () => codeRefresh(), openFile: (p) => codeOpenFile(p), closeTab: (p) => codeCloseTab(p, true), switchFolder: (id) => codeSwitchFolder(id) });
+  // ---------- Library › Code: what the code compiles to (3.5.0) ----------
+  // Beside the editor: the bytecode of the open file, linked to its lines. Luau comes from luau-lsp,
+  // which ships with Helium; Python and Rust from the compiler on this computer (bytecode.rs). The
+  // code is compiled and never run. bytecode.js reads the text; what is shown is text only.
+  // Ownership: bcUI holds the last answer; its one timer is cleared when the pane goes. The editor's
+  // lines are marked through one set of decorations, emptied then as well.
+  const BC_WAIT_MS = 450; // after the last key
+  const BC_FORMS = {
+    luau: [['bytecode', 'Bytecode'], ['native', 'Native code (x64)'], ['arm', 'Native code (ARM)'], ['remarks', 'Compiler’s remarks']],
+    python: [['bytecode', 'Bytecode']], rust: [['mir', 'Middle form (MIR)'], ['asm', 'Assembly']],
+  };
+  const BC_LEVELS = { luau: [['1', 'O1 (Roblox Studio)'], ['2', 'O2 (live games)'], ['0', 'O0 (nothing)']], python: [['0', 'As written'], ['1', 'Without assert']], rust: [['0', 'Debug'], ['2', 'Release (O2)'], ['3', 'O3']] };
+  const bcUI = { on: false, form: {}, level: {}, timer: 0, turn: 0, read: null, path: '', marks: null, moves: null };
+
+  const bcLang = (t) => (t ? lspLangOf(t.path) || ({ lua: 'luau', python: 'python', rust: 'rust' })[t.lang] || '' : '');
+  function bcToggle() { bcUI.on = !bcUI.on; if (!bcUI.on) bcLeave(); renderLibrary(); }
+  function bcLeave() { clearTimeout(bcUI.timer); bcUI.turn++; if (bcUI.marks) bcUI.marks.clear(); if (bcUI.moves) bcUI.moves.dispose(); bcUI.marks = bcUI.moves = bcUI.read = null; }
+
+  // the pane, put beside the editor by renderCode
+  function bcPane() {
+    const pane = el('div', 'bc-pane'), bar = el('div', 'bc-bar'), body = el('div', 'bc-body');
+    pane.setAttribute('aria-label', 'Compiled code'); body.tabIndex = 0;
+    body.addEventListener('click', (e) => { const r = e.target.closest('[data-line]'); if (r && cl.editor) { const n = Number(r.dataset.line); cl.editor.revealLineInCenterIfOutsideViewport(n); cl.editor.setPosition({ lineNumber: n, column: 1 }); } });
+    pane.append(bar, body);
+    return pane;
+  }
+  // called when another file is shown, when its text changed and when the pane opens
+  function bcChanged(now = false) {
+    if (!bcUI.on || !$('#view .bc-pane')) return;
+    if (!bcUI.moves && cl.editor) bcUI.moves = cl.editor.onDidChangeCursorPosition(() => bcFollow());
+    clearTimeout(bcUI.timer);
+    if (now) bcAsk(); else bcUI.timer = setTimeout(bcAsk, BC_WAIT_MS);
+  }
+  async function bcAsk() {
+    const pane = $('#view .bc-pane'), t = codeActive();
+    if (!pane) return;
+    const lang = bcLang(t), turn = ++bcUI.turn, forms = BC_FORMS[lang], bar = pane.querySelector('.bc-bar'), body = pane.querySelector('.bc-body');
+    const tell = (text) => { bcUI.read = null; if (bcUI.marks) bcUI.marks.clear(); body.replaceChildren(el('p', 'set-hint', text)); };
+    if (!forms) { bar.replaceChildren(el('b', null, 'Compiled code')); return tell(t ? 'Luau, Python and Rust files can be shown here. JavaScript and most other languages have no compiled form that can be read without running the code.' : 'Open a file first.'); }
+    const form = forms.some(([f]) => f === bcUI.form[lang]) ? bcUI.form[lang] : forms[0][0], level = bcUI.level[lang] || BC_LEVELS[lang][0][0];
+    if (bcUI.path !== `${t.path}|${form}|${level}`) {
+      const find = el('input', 'plain-input bc-find'); find.type = 'search'; find.placeholder = 'Find'; find.setAttribute('aria-label', 'Find in the compiled code'); find.oninput = () => bcFind(find.value); find.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') bcFind(find.value, e.shiftKey ? -1 : 1); };
+      bar.replaceChildren(...(forms.length > 1 ? [shPick('lib-sort', 'What to show', forms, form, (v) => { bcUI.form[lang] = v; bcAsk(); })] : [el('b', null, 'Bytecode')]), shPick('lib-sort', 'Optimisation', BC_LEVELS[lang], level, (v) => { bcUI.level[lang] = v; bcAsk(); }), find);
+      const copy = el('button', 'btn ghost wg-mini', 'Copy'); copy.type = 'button'; copy.onclick = () => { if (bcUI.read) navigator.clipboard.writeText(bcUI.read.text).then(() => toast('Copied.'), () => toast('Could not copy.')); };
+      const x = el('button', 'icon-btn', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close the compiled code'); x.onclick = bcToggle; bar.append(copy, x);
+      bcUI.path = `${t.path}|${form}|${level}`; tell('Compiling…');
+    }
+    let text;
+    try { text = lang === 'luau' ? await bcLuau(t, form, Number(level)) : await api.codeBytecode(lang, form, Number(level), t.model.getValue()); } catch (e) { if (turn === bcUI.turn) tell(String(e && e.message || e)); return undefined; }
+    if (turn !== bcUI.turn || !body.isConnected) return undefined; // another file, or newer text
+    if (!String(text).trim()) return tell(form === 'native' || form === 'arm' ? 'Nothing here becomes native code. Only functions do, not lines that run once.' : 'Nothing to show: the file has no code yet.');
+    const r = Bytecode.read(form === 'remarks' || form === 'native' || form === 'arm' ? 'other' : lang, text);
+    if (r.error) { // the last good listing stays while something is half typed
+      let note = body.querySelector('.bc-wrong'); if (!note) { note = el('button', 'bc-wrong'); note.type = 'button'; body.prepend(note); if (!bcUI.read) body.replaceChildren(note); }
+      note.dataset.line = String(r.errorLine); note.textContent = `Line ${r.errorLine}: ${r.error}`; return undefined;
+    }
+    bcUI.read = { ...r, text, lang }; bcShow(body, r, lang, form); bcFollow(); return undefined;
+  }
+  // luau-lsp's own requests; the server is the one the editor already uses
+  async function bcLuau(t, form, level) {
+    if (t.lsp === undefined || !t.lsp) lspOpened(t);
+    let s = null; for (let i = 0; i < 60; i++) { s = t.lsp && lspUI.sessions.get(t.lsp); if (s && s.state !== 'starting') break; await new Promise((r) => setTimeout(r, 100)); }
+    if (!s || s.state !== 'ready') throw new Error(lspOn('luau') ? 'The Luau helper is not running. Open the file again.' : 'The Luau helper is switched off. Press Luau at the bottom of the editor to turn it on.');
+    if (!s.docs.has(t.path)) lspSendOpen(s, t); if (lspUI.timers.has(t.path)) { clearTimeout(lspUI.timers.get(t.path)); lspUI.timers.delete(t.path); lspSendChange(t); }
+    const what = { textDocument: { uri: Lsp.uriOf(t.path) }, optimizationLevel: level };
+    if (form === 'bytecode') return s.client.request('luau-lsp/bytecode', what);
+    if (form === 'remarks') return s.client.request('luau-lsp/compilerRemarks', what);
+    return s.client.request('luau-lsp/codeGen', { ...what, codeGenTarget: form === 'arm' ? 'a64' : 'x64_windows' });
+  }
+  function bcShow(body, r, lang, form) {
+    const top = body.scrollTop, list = document.createDocumentFragment(), many = r.functions.length;
+    if (many > 1) { const jump = shPick('lib-sort bc-jump', 'Go to a function', [['', `${many} functions, ${r.functions.reduce((a, f) => a + f.ops, 0)} instructions`], ...r.functions.map((f, i) => [String(i), `${f.name} (${f.ops})`])], '', (v) => { if (v) body.querySelector(`[data-fn="${v}"]`).scrollIntoView({ block: 'start' }); jump.value = ''; }); list.append(jump); }
+    let fn = 0;
+    for (const l of r.lines) {
+      const row = el('div', `bc-${l.kind}`);
+      if (l.kind === 'fn') { row.dataset.fn = String(fn++); row.textContent = l.text; } else if (l.kind === 'src') { row.append(el('i', null, String(l.line)), el('span', null, l.text)); } else if (l.op) {
+        const at = l.text.indexOf(l.op), why = Bytecode.meaning(lang, l.op), op = el('b', null, l.op); if (why) { op.title = why; op.classList.add('known'); }
+        row.append(l.text.slice(0, at), op, l.text.slice(at + l.op.length));
+      } else row.textContent = l.kind === 'note' ? `Compiler: ${l.text}` : l.text;
+      if (l.line) row.dataset.line = String(l.line);
+      list.append(row);
+    }
+    if (r.cut) list.append(el('p', 'set-hint', `Only the first ${Bytecode.LINES_MAX.toLocaleString('en-GB')} of ${r.cut.toLocaleString('en-GB')} lines are shown. Copy gives all of them.`));
+    if (form === 'native' || form === 'arm') list.prepend(el('p', 'set-hint', 'What a script with --!native becomes. Roblox compiles it on the player’s own computer.'));
+    body.classList.toggle('plain', form === 'remarks'); body.replaceChildren(list); body.scrollTop = top;
+  }
+  // the instructions of the line the caret is on
+  function bcFollow() {
+    const body = $('#view .bc-body'); if (!body || !bcUI.read || !cl.editor) return;
+    const pos = cl.editor.getPosition(), n = pos ? pos.lineNumber : 0, on = [...body.querySelectorAll(`[data-line="${n}"]`)];
+    for (const o of body.querySelectorAll('.here')) o.classList.remove('here'); for (const o of on) o.classList.add('here');
+    if (on.length && document.activeElement !== body && !body.contains(document.activeElement)) { const b = body.getBoundingClientRect(), r = on[0].getBoundingClientRect(); if (r.top < b.top || r.bottom > b.bottom) body.scrollTop += r.top - b.top - b.height / 3; }
+    if (!bcUI.marks) bcUI.marks = cl.editor.createDecorationsCollection([]);
+    bcUI.marks.set(on.length ? [{ range: new cl.monaco.Range(n, 1, n, 1), options: { isWholeLine: true, className: 'bc-from' } }] : []);
+  }
+  function bcFind(text, step = 0) {
+    const body = $('#view .bc-body'), q = text.trim().toLowerCase(); if (!body) return;
+    const was = body.querySelector('.found'); if (was) was.classList.remove('found'); if (!q) return;
+    const hits = [...body.children].filter((r) => r.textContent.toLowerCase().includes(q)); if (!hits.length) return;
+    const at = was ? hits.indexOf(was) : -1, hit = hits[at < 0 ? 0 : (at + step + hits.length) % hits.length]; hit.classList.add('found'); hit.scrollIntoView({ block: 'center' });
+  }
+  window.heliumDiagnostics.bytecode = () => ({ on: bcUI.on, functions: bcUI.read ? bcUI.read.functions : null, rows: document.querySelectorAll('#view .bc-op').length, here: [...document.querySelectorAll('#view .bc-op.here')].map((r) => r.textContent.trim()) });
   // ---------- Desktop customisation (2.7 test 2) ----------
   // state.desktop.look: how the dashboard looks (card order and sizes, card style, density, the
   // clock, the greeting, which parts of the top show). state.desktop.pins: the side panel's
@@ -23187,11 +23685,21 @@
     });
     if (api.onWatchPage) api.onWatchPage(tabPageNews);
     if (api.onWatchPopup) api.onWatchPopup(tabPopup);
-    api.onWatchDownload(({ url, label, library }) => {
+    // what became of a file the page wanted to save (watch.rs, download_rule)
+    api.onWatchDownload(({ url, label, library, file, ask, flood, failed }) => {
       if (label && !watchIdFor(label)) return; // another part of a split view asked for it
-      if (library) return void toast(`Saving “${library}” to your Library…`);
-      const safe = typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
-      toast('Only PDF, EPUB and text files are saved here, into your Library.', safe && api.openExternal ? { label: 'Open in my browser', fn: () => api.openExternal(safe) } : undefined);
+      const short = (n) => String(n).slice(0, 80);
+      if (library) return void toast(`Saving “${short(library)}” to your Library…`);
+      if (file) return void toast(`Downloading “${short(file)}”…`);
+      if (flood) return void toast('This page tried to save many files at once. Helium stopped the rest.');
+      if (failed) return void toast(`Could not save “${short(failed)}”: there is no folder for it.`);
+      if (!ask) return undefined;
+      // on Linux the event does not say which tab asked: it is the one on screen
+      const tab = label || watchUI.label[watchUI.sel] || '';
+      return void toast(`This page wants to save a program: “${short(ask)}”. Keep it only if you trust the site.`, { label: 'Save it', fn: async () => {
+        const again = await api.watchDownloadAllow(tab, String(url), String(ask)).catch(() => false);
+        if (!again) toast('Press the download on the page once more: it is allowed now.');
+      } });
     });
     if (api.onWatchSuspended) api.onWatchSuspended(({ label, ok }) => {
       const id = watchIdFor(label);
@@ -27691,6 +28199,7 @@
   const WALL_FULL_W = 2560; // living wallpapers are drawn at the screen's own size, up to this
   const WALL_BEHIND_W = 480; // what is only seen softly, through a card
   const WALL_PIC_W = 2048; // your own picture, at most this wide on the graphics card
+  const WALL_GAS = 0.7; // the night sky's gas has no hard edges, so it is kept a little smaller
   const WALL_SOFT = 6; // the blurred copy is this many times smaller
   const GLASS_BLUR_PX = 48; // the blur behind glass at 100
   const WALL_DAY_MS = 5 * 60 * 1000; // a still picture of a living wallpaper follows the clock this often
@@ -27808,7 +28317,7 @@
   // The wallpapers, at the screen's own resolution. v runs from the top left (0, 0) to the bottom
   // right (1, 1); `px` is the height of one pixel, so edges and stars are sharp at any size.
   // Only what moves is worked out for every drawing (WALL_PAPER). What stands still (the Milky Way,
-  // clouds, hills, the stars behind the aurora) is drawn once into `base` (WALL_BASE), and what
+  // clouds, hills, the sea floor, the stars behind the aurora) is drawn once into `base` (WALL_BASE), and what
   // depends only on how far to the right a point is (the aurora's folds) once for each column into
   // `rows` (WALL_ROWS). That is what lets it be this fine and still cost little.
   // tn is noise read from a small texture (one look-up instead of four sums).
@@ -27834,6 +28343,12 @@ vec4 hills(vec4 c, float x, vec3 near_, vec3 far_, float at, float tall){ for (i
     c = mix(c, vec4(mix(far_, near_, (k + 1.) / 3.), 0.), smoothstep(-px, px, v.y - y)); } return c; }
 vec4 aurora(){ float x = v.x * asp; vec3 c = mix(c0, c1, smoothstep(.05, .95, v.y)) + sky(vec2(x, v.y), 0.) * night * smoothstep(.95, .35, v.y);
   return hills(vec4(c, 1.), x, day > .5 ? mix(c0, vec3(.10, .30, .42), .45) : c0 * .42, day > .5 ? mix(c1, c0, .55) : mix(c0, c1, .55) * .85, .985, .22); }
+// the water itself, a reef in the distance and the sea floor. a: how far off a thing is (1: open water)
+vec4 sea(){ float x = v.x * asp; vec3 c = mix(c0, c1, smoothstep(-.05, .95, v.y)); c = mix(c, c2, (day > .5 ? .46 : .26) * exp(-v.y * 4.2)); c += c2 * (day > .5 ? .0 : .10) * exp(-v.y * 3.6) * (1. - .55 * abs(v.x - .42)); c = mix(c, c1, .22 * fbm(vec2(x * 1.4, v.y * 2.2 + 4.)) * v.y); float open_ = 1.;
+  for (int i = 0; i < 3; i++) { float k = float(i), y = .84 + .065 * k - (.21 - .055 * k) * (.6 * n(vec2(x * (1.25 + .4 * k) + k * 11.3, k + 2.)) + .26 * n(vec2(x * 4.7 + k * 5., k + 8.)) + .14 * tn(vec2(x * 13. + k * 3., k)));
+    float up = v.y - y, in_ = smoothstep(-px, px, up); vec3 rock = mix(mix(c0, c1, .75), day > .5 ? mix(c0, vec3(.12, .34, .46), .55) : c1 * .40, (k + 1.) / 3.2); rock += c2 * (day > .5 ? .16 : .07 + .10 * (1. - night)) * smoothstep(.05, .0, up) * (.4 + .9 * tn(vec2(x * 31., v.y * 47. + k * 9.)));
+    rock *= .90 + .20 * fbm(vec2(x * 9. + k * 4., v.y * 16.)); c = mix(c, rock, in_); open_ = mix(open_, .62 - .30 * k, in_); }
+  return vec4(c, open_); }
 vec4 tide(){ float x = v.x * asp; vec3 c = mix(c0, c1, smoothstep(0., .60, v.y)); float far = length(vec2(x, v.y) - vec2(.72 * asp, .34));
   c += sky(vec2(x, v.y), 0.) * night * smoothstep(.5, .1, v.y); c = mix(c, mix(c3, vec3(1.), .35), .92 * smoothstep(px, -px, far - .052)); c += c3 * (.30 * exp(-far * 5.2) + .22 * exp(-far * 22.)) * (day > .5 ? .5 : 1.);
   return vec4(mix(c, mix(c1, c3, .5), smoothstep(.52, .78, fbm(vec2(x * 1.6, v.y * 7. + 3.))) * .42 * smoothstep(.56, .20, v.y)), 1.); }
@@ -27845,22 +28360,23 @@ vec4 morning(){ float x = v.x * asp; vec3 rose = mix(mix(c0, c1, .5), vec3(1., .
     float up = v.y - (.655 + .02 * k - (.155 - .055 * k) * a * a - .036 * b * a - .012 * tn(vec2(x * 29., k + 4.)) - .005 * tn(vec2(x * 83., k + 6.))); float snow = smoothstep(.030, .012, up + .030 * (tn(vec2(x * 24., v.y * 70. + k * 8.)) - .5));
     vec3 rock = mix(mix(c0, c2, .62), c1, .50 - .20 * k); rock = mix(rock, vec3(1., .96, .95), snow * .72); c = mix(c, mix(rock, c1, smoothstep(.02, .13, up) * .6), smoothstep(-px, px, up)); }
   return vec4(c, 1.); }
-// a: how many stars there are to see
-vec4 stars(){ if (day > .5) return morning(); vec2 p = vec2(v.x * asp, v.y); vec3 c = mix(c0, c1, pow(v.y, 1.7)); vec2 q = mat2(.80, -.60, .60, .80) * (p - vec2(.56 * asp, .42)); float wide = .11 + .07 * n(vec2(q.x * 1.6, 3.));
-  float veil = exp(-q.y * q.y / (2. * wide * wide)), cloud = fbm(q * 4.2 + 1.7 * fbm(q * 2.3 + 5.)), fine = fbm(q * 17. + 3.); float dust = smoothstep(.46, .66, fbm(q * vec2(3.1, 7.4) + 1.3 * cloud + 40.)) * exp(-pow(q.y / (wide * .62), 2.));
-  float milk = veil * (.30 + 1.25 * smoothstep(.28, .72, cloud)) * (.72 + .56 * fine) * (1. - .80 * dust); vec3 haze = mix(c2, c3, smoothstep(.35, .65, fbm(q * 1.9 + 9.)));
-  if (day > .5) c = mix(c, mix(haze, vec3(1.), .22 * clamp(milk, 0., 1.)), clamp(milk * .58, 0., .80)); else c += (haze * .72 + vec3(.10, .09, .08) * smoothstep(.55, 1.1, milk)) * milk * (.30 + .70 * night);
-  c += (sheet(p, 71., .10 + clamp(milk, 0., 1.) * .55, 4.) * .8 + sheet(p, 113., clamp(milk, 0., 1.) * .5, 5.) * .55) * mix(.30, 1., night) * (1. - .75 * dust);
-  return hills(vec4(c, clamp(.35 + .65 * milk, 0., 1.) * (1. - .7 * dust)), p.x, day > .5 ? mix(c0, vec3(.12, .14, .35), .4) : c0 * .32, day > .5 ? mix(c1, c0, .5) : mix(c0, c1, .5) * .62, 1.0, .19); }
+// the gas is not here: it moves (WALL_ROWS). a: how much sky there is
+vec4 stars(){ if (day > .5) return morning(); vec2 p = vec2(v.x * asp, v.y); return hills(vec4(mix(c0, c1, pow(v.y, 1.7)), 1.), p.x, c0 * .32, mix(c0, c1, .5) * .62, 1.0, .19); }
 // a clear sky without a galaxy: only the smallest stars are drawn here, the others twinkle
 vec4 twinkle(){ vec2 p = vec2(v.x * asp, v.y); vec3 c = mix(mix(c0, c2, smoothstep(.10, .70, v.y)), c1, smoothstep(.50, 1., v.y)); float air = fbm(p * vec2(.9, 1.6) + 11.);
   c = mix(c, c3, .34 * smoothstep(.40, .75, air) * smoothstep(.95, .35, v.y)); float up = smoothstep(day > .5 ? .74 : .98, .30, v.y);
   c += (sheet(p, 61., .30, 4.) * .55 + sheet(p, 97., .34, 5.) * .36) * up; return hills(vec4(c, up), p.x + 3.7, day > .5 ? mix(c0, vec3(.16, .14, .38), .4) : c0 * .30, day > .5 ? mix(c1, c0, .48) : mix(c0, c1, .5) * .60, 1.0, .19); }
-void main(){ vec4 c = kind < 3.5 ? aurora() : kind < 4.5 ? tide() : kind < 6.5 ? stars() : twinkle(); gl_FragColor = clamp(c, 0., 1.); }`;
+void main(){ vec4 c = kind < 3.5 ? aurora() : kind < 4.5 ? tide() : kind < 6.5 ? stars() : kind < 7.5 ? twinkle() : sea(); gl_FragColor = clamp(c, 0., 1.); }`;
   // two rows for each of the aurora's three curtains: its lower edge in two parts (one byte is too
   // coarse for a sharp edge), its rays and how strong it is; then how far up it reaches
+  // …and, for the night sky, its gas: worked out once, then made to flow by reading it from places
+  // that drift apart (WALL_PAPER, `gas`), so it reaches a little past every edge. a: how many stars there are to see through it
   const WALL_ROWS = `${WALL_HEAD}
-void main(){ float row = floor((1. - v.y) * 6.), k = floor(row / 2.), x = v.x * asp, dir = 1. - 2. * mod(k, 2.);
+void gas(){ vec2 wide_ = (v - .5) * 1.14 + .5, p = vec2(wide_.x * asp, wide_.y); vec2 q = mat2(.80, -.60, .60, .80) * (p - vec2(.56 * asp, .42)); float wide = .11 + .07 * n(vec2(q.x * 1.6, 3.));
+  float veil = exp(-q.y * q.y / (2. * wide * wide)), cloud = fbm(q * 4.2 + 1.7 * fbm(q * 2.3 + 5.)), fine = fbm(q * 17. + 3.); float dust = smoothstep(.46, .66, fbm(q * vec2(3.1, 7.4) + 1.3 * cloud + 40.)) * exp(-pow(q.y / (wide * .62), 2.));
+  float milk = veil * (.30 + 1.25 * smoothstep(.28, .72, cloud)) * (.72 + .56 * fine) * (1. - .80 * dust); vec3 haze = mix(c2, c3, smoothstep(.35, .65, fbm(q * 1.9 + 9.)));
+  gl_FragColor = clamp(vec4((haze * .72 + vec3(.10, .09, .08) * smoothstep(.55, 1.1, milk)) * milk * (.30 + .70 * night) + (h(v * 733.) - .5) / 255., clamp(.35 + .65 * milk, 0., 1.) * (1. - .7 * dust)), 0., 1.); }
+void main(){ if (kind > 5.5) { gas(); return; } float row = floor((1. - v.y) * 6.), k = floor(row / 2.), x = v.x * asp, dir = 1. - 2. * mod(k, 2.);
   float w = x * (1.05 + .22 * k) + k * 4.7 + t * .012 * dir, u = w + big(vec2(w * 1.3, t * .028 + k * 3.)) * 1.05;
   float ray = .50 * tn(vec2(u * 26. + k * 9., t * .16 + k)) + .32 * tn(vec2(u * 71., t * .23 + k * 5.)) + .18 * tn(vec2(u * 173., t * .3));
   if (mod(row, 2.) > .5) { gl_FragColor = vec4((2.1 + 6.6 * (1. - big(vec2(u * 2.6 + 31., t * .05 + k))) + 2.2 * (1. - ray)) / 12., 0., 0., 1.); return; }
@@ -27907,11 +28423,45 @@ vec3 clouds(){ float x = v.x * asp, left = 1.; vec3 c = vec3(0.); if (v.y > .50)
     w += vec3(1., .90, .74) * .07 * lit * (1. - deep) + (vec3(1., .82, .60) - w) * .42 * exp(-abs(x - .66 * asp) * 2.2) * (1. - near_) * (.5 + .5 * lit) ;
     float cover = smoothstep(-.004, .007 + .006 * near_, into); c += w * cover * left; left *= 1. - cover; if (left < .01) return c; }
   return c + still().rgb * left; }
-vec3 stars(){ if (day > .5) return clouds(); vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; if (b.a < .01) return c;
-  c += (sheet(p, 9., .55, 1.) + sheet(p, 19., .28 + b.a * .3, 2.) + sheet(p, 37., .10 + b.a * .55, 3.)) * mix(.30, 1., night) * min(1., b.a * 2.8);
+// The gas flows along the arm of the galaxy and curls a little. Two readings, each carried off for 48
+// seconds and then set back while the other hides it: it streams for ever and never comes apart
+vec4 gas(vec2 p){ vec2 flow = vec2(.80, -.60) * .055 + (vec2(tn(p * 2.3 + 3.), tn(p * 2.3 + 71.)) - .5) * .11; float a = fract(t / 48.), b = fract(t / 48. + .5), w = abs(1. - 2. * a);
+  vec2 to = vec2(1. / asp, 1.); vec2 one = (v - flow * (a - .5) * to - .5) / 1.14 + .5, two = (v - flow * (b - .5) * to - .5) / 1.14 + .5; return mix(texture2D(rows, vec2(one.x, 1. - one.y)), texture2D(rows, vec2(two.x, 1. - two.y)), w); }
+vec3 stars(){ if (day > .5) return clouds(); vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; if (b.a < .01) return c; vec4 g = gas(p); c += g.rgb * (.94 + .12 * tn(p * 1.7 + t * .03)) * b.a; float thick = clamp((g.a - .35) * 1.6, 0., 1.); b.a *= g.a;
+  c += (sheet(p, 71., .10 + thick * .55, 4.) * .8 + sheet(p, 113., thick * .5, 5.) * .55 + sheet(p, 9., .55, 1.) + sheet(p, 19., .28 + b.a * .3, 2.) + sheet(p, 37., .10 + b.a * .55, 3.)) * mix(.30, 1., night) * min(1., b.a * 2.8);
   float k = floor(t / 13.), go = (t - k * 13.) / .85; // now and then one falls
   if (go < 1.) { vec2 a = vec2((.15 + .7 * h(vec2(k, 2.))) * asp, .08 + .30 * h(vec2(k, 5.))), dir = normalize(vec2(h(vec2(k, 7.)) > .5 ? 1. : -1., .42)), e = p - a - dir * go * .55; float along = dot(e, dir), off = abs(dot(e, vec2(-dir.y, dir.x))) / px;
     c += vec3(.85, .93, 1.) * night * exp(-off * off / 1.8) * smoothstep(-.17, 0., along) * step(along, 0.) * sin(go * 3.14); }
+  return c; }
+// light on the water's skin as it falls on what lies below: bright lines that wander and part
+float web(vec2 p){ vec2 w = vec2(tn(p * .9 + t * .09), tn(p * .9 + 40. - t * .08)) * 1.7; float a = 1. - abs(2. * tn(p * 1.5 + w + t * .05) - 1.), b = 1. - abs(2. * tn(p * 2.3 - w * .8 - t * .06 + 9.) - 1.); return pow(a, 7.) * .75 + pow(b, 9.) * .55; }
+// a jellyfish: its bell opens and closes, its arms trail behind. at: its middle, s: its size
+vec4 jelly(vec2 p, vec2 at, float s, float beat){ vec2 e = (p - at) / s; if (abs(e.x) > 3.2 || e.y < -3.2 || e.y > 4.6) return vec4(0.); float halo = exp(-dot(e, e) * .5) * smoothstep(3.2, 2., length(e)); if (abs(e.x) > 1.5) return vec4(0., 0., 0., halo); float pull = .5 + .5 * sin(beat), w = .92 - .20 * pull, up = .78 + .16 * pull;
+  float d = length(vec2(e.x / w, e.y / up)), rim = .10 * sin(e.x * 9. + beat) * .4, bell = smoothstep(1., .93, d) * smoothstep(.16 + rim, .05 + rim, e.y), edge = exp(-abs(d - .96) * 15.) * smoothstep(.16, .0, e.y), ribs = .5 + .5 * cos(atan(e.x, up - e.y) * 15.);
+  float light = bell * (.20 + .26 * (1. - d) + .20 * ribs * d) + edge * .55 + exp(-dot(e - vec2(0., -.22), e - vec2(0., -.22)) * 7.) * .60; float arms = 0.;
+  if (e.y > .0) for (int i = 0; i < 6; i++) { float k = float(i) - 2.5, x = k * .27 * w + (.05 + .085 * e.y) * sin(e.y * 2.4 - beat * .9 + k * 1.7), long_ = 2.5 + 1.5 * h(vec2(k, 3.)); arms += exp(-pow((e.x - x) * s / px / (1.1 + (abs(k) < 1. ? 2.6 : 0.) * exp(-e.y)), 2.)) * smoothstep(long_, .1, e.y) * .55; }
+  return vec4(light + arms, light, arms, halo); }
+// one fish, seen from the side: body, tail that beats. dir: 1 swims to the right
+float fish(vec2 e, float dir, float beat){ e.x *= dir; e.y += .13 * sin(e.x * 2.2 - beat) * smoothstep(.5, -1.5, e.x); float body = -1.;
+  if (abs(e.x) < 1.) { float half_ = .43 * sqrt(1. - e.x * e.x) * (.58 + .42 * smoothstep(-1., .35, e.x)); half_ += e.y < 0. ? .19 * smoothstep(.42, -.22, e.x) * smoothstep(-.66, -.30, e.x) : .10 * smoothstep(.12, -.30, e.x) * smoothstep(-.60, -.36, e.x); body = half_ - abs(e.y); }
+  float a = (-.74 - e.x) / .62, tail = a < 0. || a > 1. ? -1. : min(.07 + .42 * a - abs(e.y), abs(e.y) - .62 * (a - .60)); return max(body, tail); }
+vec3 sea(){ vec4 b = still(); float x = v.x * asp, sun = 1. - night; vec2 p = vec2(x, v.y); vec3 c = b.rgb;
+  // light that falls in from above, in slow shafts
+  vec2 from = vec2(.38 * asp, -.42); float turn = (x - from.x) / (v.y - from.y), shaft = smoothstep(.42, .92, tn(vec2(turn * 5.2 + t * .030, t * .05)) * .62 + tn(vec2(turn * 12.5 - t * .045, 9. + t * .06)) * .38) * exp(-v.y * (1.55 + night * .9)) * smoothstep(1.55, .15, abs(turn));
+  float beam = shaft * (.35 + .65 * b.a); c = day > .5 ? mix(c, c2, beam * .50) : c + c2 * beam * (.16 + .30 * sun);
+  // the skin of the water at the top, and its web of light on the floor
+  if (v.y < .16) c = mix(c, c2, smoothstep(.16, 0., v.y) * clamp(web(vec2(x * 4.5, 7. + v.y * 46.)), 0., 1.) * (day > .5 ? .75 : .14 + .40 * sun));
+  if (b.a < .9) c = mix(c, c2, clamp(web(vec2(x * 7., v.y * 21.)), 0., 1.) * (day > .5 ? .62 : .07 + .34 * sun) * (.95 - b.a) * smoothstep(.64, .95, v.y + .12));
+  // fish by day: a shoal that turns together
+  if (sun > .02) for (int i = 0; i < 11; i++) { float k = float(i), far = h(vec2(k, 41.)), s = mix(.012, .027, far), way = h(vec2(floor(k / 6.), 8.)) > .5 ? 1. : -1., pace = (.020 + .010 * far) * way, wide = asp + .5;
+    vec2 at = vec2(mod(h(vec2(floor(k / 6.), 3.)) * wide + (h(vec2(k, 5.)) - .5) * .46 + t * pace, wide) - .25, .32 + .20 * floor(k / 6.) + (h(vec2(k, 6.)) - .5) * .19 + .016 * sin(t * .23 + k)); vec2 e = (p - at) / s; if (abs(e.x) > 2.2 || abs(e.y) > .9) continue;
+    float f = fish(e, way, t * (3.6 + far * 2.) + k * 2.), in_ = smoothstep(-px / s, px / s, f); vec3 skin = day > .5 ? mix(c3, c2, .30 + .45 * smoothstep(.1, -.3, e.y)) : mix(mix(c1, c3, .34), c2, .42 * smoothstep(.1, -.35, e.y)); skin = mix(skin, c1 * .4, smoothstep(.10, .06, length((e - vec2(.62 * way, -.07)) * vec2(1., 1.)))); c = mix(c, mix(b.rgb, skin, .50 + .45 * far), in_ * sun * .92); }
+  // jellyfish by night, each with its own light around it
+  if (night > .02) for (int i = 0; i < 7; i++) { float k = float(i), s = .026 + .050 * pow(h(vec2(k, 21.)), 1.6), high = 1.62, beat = t * (.85 + .4 * h(vec2(k, 23.))) + k * 2.2; vec2 at = vec2((.16 + .125 * k + .05 * h(vec2(k, 25.))) * asp + .045 * sin(t * .06 + k * 1.9), high - .42 - mod((k * .618 + .22) * high + t * (.0055 + .004 * h(vec2(k, 29.))), high) + s * .10 * sin(beat));
+    vec4 j = jelly(p, at, s, beat); vec3 tint = mix(c3, vec3(1., .62, .86), .75 * step(.5, h(vec2(k, 31.)))); c += tint * (j.x * .84 + j.w * .10) * night; }
+  // what floats in the water and catches the light; at night it glows by itself
+  for (int i = 0; i < 3; i++) { float k = float(i), g = 9. + 9. * k; vec2 q = p * g + vec2(.35 * sin(t * .11 + k * 2.), t * (.09 + .05 * k)), id = floor(q); float z = h(id + k * 19.); if (z > .34) continue; vec2 to = vec2(h(id + 4.), h(id + 8.)) * .6 + .2 + .10 * vec2(sin(t * .5 + z * 90.), cos(t * .4 + z * 70.)); float d = length(fract(q) - to) / g / px;
+    c += mix(c2, c3, night) * (exp(-d * d / (1.6 + 2.4 * z)) * .55 + night * .16 * exp(-d / 4.5)) * (.35 + .65 * sin(t * (.5 + z) + z * 300.) * sin(t * (.5 + z) + z * 300.)) * (day > .5 ? .8 : 1.) * smoothstep(0., .1, v.y); }
   return c; }
 // a star that flares up and dies down in its own time, the bright ones with a fine cross of light
 vec3 gem(vec2 p, float g, float many, float k){ vec2 s = p * g, id = floor(s); float z = h(id + k * 17.3); if (z > many) return vec3(0.);
@@ -27930,7 +28480,7 @@ void main(){ vec3 c;
     c = mix(c, vec3(.733, .420, .851), (day > .5 ? .56 : .50) * glow(vec2(.92, .08), vec2(.50), .70)); c = mix(c, c0, (day > .5 ? .66 : .56) * glow(vec2(.12, 0.), vec2(.60, .55), .70)); }
   else if (kind < 1.5) { vec2 d = vec2(sin(angle), -cos(angle)); float l = abs(asp * d.x) + abs(d.y); c = mix(c0, c1, clamp(dot((v - .5) * vec2(asp, 1.), d) / l + .5, 0., 1.)); }
   else if (kind < 2.5) c = texture2D(pic, v * fit.zw + fit.xy).rgb;
-  else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else if (kind < 6.5) c = stars(); else c = twinkle();
+  else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else if (kind < 6.5) c = stars(); else if (kind < 7.5) c = twinkle(); else c = sea();
   c += (h(v * 911. + .5) - .5) / 160.; // no stripes in the long gradients
   gl_FragColor = vec4(mix(clamp(c, 0., 1.), bg, dim), 1.); }`;
   const WALL_BLUR = `precision highp float; varying vec2 v; uniform sampler2D src; uniform vec2 step_;
@@ -28135,7 +28685,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   function wallParts(layer, to, at) {
     const { gl } = layer, draw = (prog, target) => { gl.useProgram(prog.p); gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb); gl.viewport(0, 0, target.w, target.h); wallCommon(layer, prog.u, { ...at, h: to.h }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
     const key = JSON.stringify([to.w, to.h, at.kind, at.cols, at.night, at.light]);
-    if (at.kind !== 5 && layer.made !== key) { draw(layer.base, wallTarget(layer, 'base', to.w, to.h)); layer.made = key; }
+    if (at.kind !== 5 && layer.made !== key) { draw(layer.base, wallTarget(layer, 'base', to.w, to.h)); if (at.kind === 6 && !at.light) draw(layer.rows, wallTarget(layer, 'rows', Math.ceil(to.w * WALL_GAS), Math.ceil(to.h * WALL_GAS))); layer.made = key; }
     if (at.kind === 3) draw(layer.rows, wallTarget(layer, 'rows', to.w, 6));
   }
   function wallPartsUsed(layer, u) {
@@ -28769,6 +29319,110 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     }, true);
   }
   window.heliumDiagnostics.grab = () => ({ on: !!grab.now, moving: !!(grab.now && grab.now.moving), gliding: !!(grab.now && grab.now.raf), vy: grab.now ? grab.now.vy : 0 });
+  // ---------- a row that is dragged sideways (3.5) ----------
+  // Like a row on a phone: take hold of it anywhere, words and buttons included, and it follows,
+  // glides on when let go, may be pulled a little past its end and springs back. The wheel and the
+  // arrow keys move it as smoothly. It has no scroll bar; its edges fade where there is more.
+  //
+  // glideRow(box): box scrolls sideways and has one child, the row itself, which is what moves when
+  // it is past the end. Ownership: the listeners are on the box and go with it. `glide.held` is the
+  // one row being dragged (nothing draws the page again under a hand); a row's animation frame ends
+  // when it stands still or leaves the page.
+  const GLIDE_START_PX = 5, GLIDE_KEEP = 0.955, GLIDE_STOP = 0.015, GLIDE_PAST = 64, GLIDE_SPRING = 13;
+  const GLIDE_WHEEL_MS = 75; // the wheel's distance is made up at this rate
+  const glide = { held: null };
+  function glideRow(box) {
+    const row = box.firstElementChild, track = el('div', 'glide-in'), g = { pos: 0, v: 0, to: null, wheel: 0, raf: 0, last: 0 };
+    // the row moves inside a track that stays: moved by itself it would change how far the box scrolls
+    row.replaceWith(track); track.append(row);
+    box.classList.add('glide'); box.dataset.noGrab = ''; box.tabIndex = 0;
+    const end = () => Math.max(0, box.scrollWidth - box.clientWidth);
+    const edges = () => { box.classList.toggle('more-l', box.scrollLeft > 2); box.classList.toggle('more-r', box.scrollLeft < end() - 2); };
+    const put = () => {
+      const most = end(), inside = Math.max(0, Math.min(most, g.pos)), past = g.pos - inside;
+      box.scrollLeft = inside;
+      row.style.transform = past ? `translate3d(${(-past).toFixed(2)}px, 0, 0)` : '';
+      edges();
+    };
+    const rest = () => { cancelAnimationFrame(g.raf); g.raf = 0; };
+    const sync = () => { if (!g.raf && glide.held !== g) { g.pos = box.scrollLeft; g.v = 0; g.to = null; } };
+    const step = (now) => {
+      g.raf = 0;
+      if (!box.isConnected) return;
+      const ms = Math.min(48, Math.max(1, now - g.last)), most = end(); g.last = now;
+      if (g.to != null) {
+        if (now - g.wheel > 90) g.to = Math.max(0, Math.min(most, g.to)); // the wheel has stopped: no longer past the end
+        g.pos += (g.to - g.pos) * (1 - Math.exp(-ms / GLIDE_WHEEL_MS));
+        if (Math.abs(g.to - g.pos) < 0.4 && g.to >= 0 && g.to <= most) { g.pos = g.to; g.to = null; g.v = 0; return put(); }
+      } else {
+        for (let left = ms; left > 0; left -= 4) {
+          const dt = Math.min(4, left), edge = g.pos < 0 ? 0 : g.pos > most ? most : null;
+          if (edge == null) g.v *= Math.pow(GLIDE_KEEP, dt / 16);
+          else { const s = GLIDE_SPRING / 1000; g.v += (s * s * (edge - g.pos) - 2 * s * g.v) * dt; }
+          g.pos += g.v * dt;
+          // back at the end: it stays there, whatever speed is left
+          if (edge != null && (edge === 0 ? g.pos >= -0.3 && g.v >= 0 : g.pos <= edge + 0.3 && g.v <= 0)) { g.pos = edge; g.v = 0; }
+        }
+        if (Math.abs(g.v) < GLIDE_STOP && g.pos >= 0 && g.pos <= most) { g.v = 0; return put(); }
+      }
+      put();
+      g.raf = requestAnimationFrame(step);
+    };
+    const run = () => { if (!g.raf) { g.last = performance.now(); g.raf = requestAnimationFrame(step); } };
+    const go = (by, past) => {
+      sync(); g.v = 0; g.wheel = performance.now();
+      const most = end();
+      g.to = Math.max(-past, Math.min(most + past, (g.to == null ? g.pos : g.to) + by));
+      if (calmMotion()) { rest(); g.pos = Math.max(0, Math.min(most, g.to)); g.to = null; put(); } else run();
+    };
+    // The wheel over a row moves the row and nothing else, not even at its first or last item
+    box.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || end() <= 1) return; // it all fits: nothing to take over
+      e.preventDefault();
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      go(e.deltaMode === 1 ? d * 40 : d, 34);
+    }, { passive: false });
+    box.addEventListener('keydown', (e) => {
+      const d = { ArrowLeft: -1, ArrowRight: 1, PageUp: -4, PageDown: 4, Home: -1e5, End: 1e5 }[e.key];
+      if (!d || e.target !== box || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault(); e.stopPropagation(); go(d * 110, 0);
+    });
+    box.addEventListener('scroll', edges, { passive: true });
+    box.addEventListener('dragstart', (e) => e.preventDefault());
+    box.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.pointerType === 'touch' || e.target.closest('input') || end() <= 1) return;
+      const caught = !!g.raf && (g.to != null || Math.abs(g.v) > 0.05); // a press on a moving row only stops it
+      sync(); rest(); g.to = null; g.v = 0;
+      const from = g.pos, sx = e.clientX;
+      let lx = sx, lt = e.timeStamp, moving = false;
+      const move = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        if (ev.buttons === 0) return up(ev); // let go outside the window
+        if (!moving) { if (Math.abs(ev.clientX - sx) < GLIDE_START_PX) return; moving = true; glide.held = g; box.classList.add('held'); }
+        const dt = Math.max(1, ev.timeStamp - lt); // px per ms, smoothed over a few moves
+        g.v += (Math.max(-4.5, Math.min(4.5, -(ev.clientX - lx) / dt)) - g.v) * Math.min(1, dt / 40);
+        lx = ev.clientX; lt = ev.timeStamp;
+        const raw = from - (ev.clientX - sx), most = end(), inside = Math.max(0, Math.min(most, raw));
+        g.pos = inside + (calmMotion() ? 0 : rubber(raw - inside, GLIDE_PAST * 1.6, 150));
+        put();
+      };
+      const up = (ev) => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); window.removeEventListener('blur', up);
+        box.classList.remove('held');
+        if (glide.held === g) glide.held = null;
+        if (moving || caught) { // the click that ends a drag presses nothing
+          const stop = (c) => { c.stopPropagation(); c.preventDefault(); };
+          window.addEventListener('click', stop, { capture: true, once: true });
+          setTimeout(() => window.removeEventListener('click', stop, true), 60);
+        }
+        if (ev.type !== 'pointerup' || ev.timeStamp - lt > 70 || calmMotion()) g.v = 0;
+        run();
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up); window.addEventListener('blur', up);
+    });
+    requestAnimationFrame(edges);
+    return box;
+  }
   // ---------- the Desktop's cards where you put them (3.3.2) ----------
   // Drag a card by its top line, or pull its corner. The first time, the cards keep exactly the
   // places they had and from then on lie where they are put (state.desktop.look.free and .place;
@@ -29793,29 +30447,249 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
       const [, name, make] = WIDGETS.find((w) => w[0] === id);
       let c;
       try { c = make(); } catch (e) { console.error('widget', id, e); c = el('section', 'wg'); c.append(el('p', 'set-hint', `${name} could not be shown.`)); }
-      if (c) { c.dataset.wg = c.dataset.wg || id; out.push(c); }
+      if (c) { c.dataset.wg = c.dataset.wg || id; c.inert = false; out.push(c); } // some cards are kept from one drawing to the next, and Edit makes them inert
     }
     return out;
   }
-  function widgetEditor() {
-    const box = el('section', 'wg wg-edit'), on = widgetIds();
-    box.append(el('p', 'set-hint', 'Choose what shows and in which order. The small square ones stand two in a row.'));
-    const set = (list, key) => { state.settings.widgets = list; save(); paintWidgets(); const n = key && $(`#widgets [data-we="${key}"]`); if (n) n.focus(); };
-    for (const [id, name] of [...on.map((x) => WIDGETS.find((w) => w[0] === x)), ...WIDGETS.filter((w) => !on.includes(w[0]))]) {
-      const i = on.indexOf(id), r = el('div', 'wg-row'), move = (d) => { const l = [...on]; [l[i], l[i + d]] = [l[i + d], l[i]]; set(l, `${d < 0 ? 'up' : 'dn'}-${id}`); };
-      const sw = switchCtl(i >= 0, (v) => set(v ? [...on, id] : on.filter((x) => x !== id), `sw-${id}`)); sw.querySelector('input').setAttribute('aria-label', `Show ${name}`); sw.querySelector('input').dataset.we = `sw-${id}`;
-      r.append(sw, el('span', 'wg-ev', name));
-      for (const [d, t, w] of [[-1, '↑', 'up'], [1, '↓', 'down']]) { const b = el('button', 'icon-btn', t); b.type = 'button'; b.dataset.we = `${d < 0 ? 'up' : 'dn'}-${id}`; b.setAttribute('aria-label', `Move ${name} ${w}`); b.disabled = i < 0 || !on[i + d]; b.onclick = () => move(d); r.append(b); }
-      box.append(r);
-    }
-    const all = el('button', 'btn ghost', 'Show them all, in the usual order'); all.type = 'button'; all.onclick = () => { delete state.settings.widgets; save(); paintWidgets(); };
-    box.append(all);
-    return box;
-  }
   function wireFaces() {
     const b = $('#widgets-edit');
-    if (b) b.onclick = () => { widgetEdit = !widgetEdit; b.textContent = widgetEdit ? 'Done' : 'Edit'; b.setAttribute('aria-pressed', String(widgetEdit)); paintWidgets(); };
+    if (b) b.onclick = () => { widgetEdit = !widgetEdit; b.textContent = widgetEdit ? 'Done' : 'Edit'; b.setAttribute('aria-pressed', String(widgetEdit)); $('#widgets').classList.toggle('editing', widgetEdit); paintWidgets(); if (widgetEdit) $('#widgets-body').scrollTop = 0; };
+    wireWidgetEdit();
   }
+  // ---------- the Widgets panel as you want it (3.5) ----------
+  // Its left side is held to make it wider. In Edit, a widget is dragged to its place, its corner
+  // pulled to size it, and − takes it away; those not shown wait at the top with a +. Everything
+  // also works from the keyboard: arrows move, Shift and arrows size, Delete removes.
+  //
+  // Kept: settings.widgets (which, in what order), settings.widgetsW (px) and settings.widgetSizes
+  // { id: { w, h } }: w in columns; h in columns for the square ones, in px for the others (a card
+  // shorter than what is in it scrolls inside). Cards of different heights are packed: the grid has
+  // rows of 4 px and each card takes as many as it is high.
+  //
+  // Ownership: `wgEd.held` is the one card or side being dragged; nothing draws the panel again
+  // meanwhile. Its listeners are on the window and go when the button does.
+  const WG_W = 440, WG_W_MIN = 320, WG_W_MAX = 1000, WG_GAP = 12, WG_ROW = 4;
+  const WG_COL_PX = 205; // about this wide; there are always at least two
+  const WG_SQUARE = new Set(['clock', 'day', 'month', 'next', 'rings', 'progress']);
+  const WG_NARROW = new Set([...WG_SQUARE, 'today', 'clocktools', 'tools', 'self', 'reminders', 'music', 'habits', 'search']); // fine in one column
+  const WG_H_MIN = 110;
+  const wgEd = { held: null, ro: null, cols: 2, col: 200 };
+  const wgName = (id) => (WIDGETS.find((w) => w[0] === id) || [id, id])[1];
+  const wgItems = () => [...$('#widgets-body').children].filter((n) => n.dataset.wg);
+  const wgCard = (n) => (n.classList.contains('wg-slot') ? n.firstElementChild : n);
+  /** The size a widget has now: what was chosen, as far as the panel is wide enough for it. */
+  function wgSize(id, cols = wgEd.cols) {
+    const s = (state.settings.widgetSizes || {})[id] || {}, sq = WG_SQUARE.has(id), whole = (v, or) => (Number.isFinite(v) ? Math.round(v) : or);
+    const w = Math.max(WG_NARROW.has(id) ? 1 : 2, Math.min(cols, sq ? 2 : cols, whole(s.w, sq ? 1 : 2)));
+    return { w, h: sq ? Math.max(1, Math.min(2, whole(s.h, 1))) : s.h > 0 ? Math.max(WG_H_MIN, whole(s.h, 0)) : 0 };
+  }
+  function wgResize(id, w, h) {
+    const all = { ...(state.settings.widgetSizes || {}) };
+    all[id] = { w, ...(h ? { h } : {}) };
+    state.settings.widgetSizes = all;
+  }
+  // columns first, then every card's place; heights are read once, after all widths are set
+  function widgetsLayout() {
+    const body = $('#widgets-body'), items = wgItems();
+    if (!body || !items.length) return;
+    const st = getComputedStyle(body), inner = body.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+    if (inner <= 0) return;
+    wgEd.cols = Math.max(2, Math.round((inner + WG_GAP) / (WG_COL_PX + WG_GAP))); wgEd.col = (inner - (wgEd.cols - 1) * WG_GAP) / wgEd.cols;
+    body.style.setProperty('--cols', String(wgEd.cols));
+    for (const n of items) {
+      const id = n.dataset.wg, s = wgSize(id), c = wgCard(n);
+      n.style.gridColumn = `span ${s.w}`; n.classList.toggle('one', s.w === 1);
+      if (WG_SQUARE.has(id) && c.classList.contains('wg-sq')) {
+        const big = s.w === 2 && s.h === 2 ? 2 : 1; // four times the room: the same picture, twice the size
+        c.style.zoom = big === 2 ? '2' : '';
+        c.style.height = `${(s.h * wgEd.col + (s.h - 1) * WG_GAP) / big}px`;
+      } else { c.classList.toggle('cut', !!s.h); c.style.maxHeight = s.h ? `${s.h}px` : ''; }
+    }
+    wgPack(items);
+  }
+  function wgPack(items) {
+    const top = $('#widgets-body > .wg-edit');
+    if (top) items = [top, ...items];
+    const high = items.map((n) => wgCard(n).getBoundingClientRect().height);
+    items.forEach((n, i) => { const v = `span ${Math.max(1, Math.ceil((high[i] + WG_GAP) / WG_ROW))}`; if (n.style.gridRowEnd !== v) n.style.gridRowEnd = v; });
+  }
+  // a card that grows or shrinks by itself (a forecast arrives, a list gets longer) is packed again
+  function wgWatch() {
+    if (!wgEd.ro) wgEd.ro = new ResizeObserver((list) => { if (list.some((e) => e.target.id === 'widgets-body')) widgetsLayout(); else wgPack(wgItems()); });
+    wgEd.ro.disconnect();
+    wgEd.ro.observe($('#widgets-body'));
+    for (const n of wgItems()) wgEd.ro.observe(wgCard(n));
+    if (widgetEdit) wgEd.ro.observe($('#widgets-body > .wg-edit'));
+  }
+  // cards that change place glide there; `but` is under the hand and stays with it
+  function wgGlide(change, but) {
+    const before = new Map(wgItems().map((n) => [n.dataset.wg, n.getBoundingClientRect()]));
+    change();
+    if (calmMotion()) return;
+    for (const n of wgItems()) {
+      const a = before.get(n.dataset.wg);
+      if (!a || n === but) continue;
+      const b = n.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+      if (Math.abs(dx) + Math.abs(dy) > 2) n.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2, .8, .25, 1)' });
+    }
+    if (wall.gl) wallFollow(280);
+  }
+  function wgFocus(id) { const n = $(`#widgets-body .wg-slot[data-wg="${id}"] .wg-hold`); if (n) n.focus({ preventScroll: false }); }
+  function wgSet(ids, focus) { wgGlide(() => { state.settings.widgets = ids; save(); paintWidgetsNow(); }); if (focus) wgFocus(focus); }
+  function wgRemove(id) {
+    const ids = widgetIds(), i = ids.indexOf(id), left = ids.filter((x) => x !== id);
+    wgSet(left, widgetEdit ? left[Math.min(i, left.length - 1)] : null);
+    toast(`${wgName(id)} is gone from Widgets. Edit brings it back.`, null, { safe: true });
+  }
+  function wgBy(id, dw, dh) {
+    const s = wgSize(id), sq = WG_SQUARE.has(id), n = $(`#widgets-body [data-wg="${id}"]`);
+    const had = s.h || (n ? Math.round(wgCard(n).getBoundingClientRect().height) : 0);
+    wgGlide(() => { wgResize(id, s.w + dw, sq ? s.h + dh : dh ? had + dh * 60 : s.h); const now = wgSize(id); wgResize(id, now.w, now.h); wgFit(id); save(); widgetsLayout(); });
+  }
+  // a card made higher than what is in it is simply as high as that
+  function wgFit(id) {
+    if (WG_SQUARE.has(id)) return;
+    const s = wgSize(id), n = $(`#widgets-body [data-wg="${id}"]`), c = n && wgCard(n);
+    if (!s.h || !c) return;
+    const was = c.style.maxHeight; c.style.maxHeight = 'none';
+    if (s.h >= c.getBoundingClientRect().height - 4) wgResize(id, s.w, 0);
+    c.style.maxHeight = was;
+  }
+
+  // ----- Edit -----
+  function widgetEditor() {
+    const top = el('section', 'wg wg-edit'), on = widgetIds(), off = WIDGETS.filter((w) => !on.includes(w[0]));
+    top.append(el('p', 'set-hint', 'Drag a widget to move it. Pull its corner to change its size. Hold the left side of the panel to make it wider.'));
+    const add = el('div', 'wg-adds');
+    for (const [id, name] of off) {
+      const b = el('button', 'wg-add'); b.type = 'button'; b.dataset.we = `add-${id}`;
+      b.append(el('span', 'wg-plus', '+'), el('span', null, name)); b.setAttribute('aria-label', `Add ${name}`);
+      b.onclick = () => { wgSet([id, ...on], id); $('#widgets-body').scrollTo({ top: 0, behavior: calmMotion() ? 'auto' : 'smooth' }); };
+      add.append(b);
+    }
+    top.append(off.length ? add : el('p', 'set-hint', 'Every widget is shown. Take one away with −, and it waits here.'));
+    const all = el('button', 'btn ghost', 'Put everything back as it was at first'); all.type = 'button'; all.dataset.we = 'reset';
+    all.onclick = () => wgGlide(() => { delete state.settings.widgets; delete state.settings.widgetSizes; delete state.settings.widgetsW; save(); widgetsWidth(); paintWidgetsNow(); });
+    top.append(all);
+    return [top, ...widgetList().map(wgSlot)];
+  }
+  function wgSlot(card) {
+    const id = card.dataset.wg, slot = el('div', 'wg-slot'), hold = el('div', 'wg-hold'), rm = el('button', 'wg-rm', '−'), corner = el('span', 'wg-corner');
+    slot.dataset.wg = id; card.inert = true;
+    hold.tabIndex = 0; hold.setAttribute('role', 'group'); hold.setAttribute('aria-label', `${wgName(id)}. Arrow keys move it, Shift and arrow keys change its size, Delete removes it`);
+    rm.type = 'button'; rm.dataset.we = `rm-${id}`; rm.title = `Remove ${wgName(id)}`; rm.setAttribute('aria-label', rm.title); rm.onclick = () => wgRemove(id);
+    corner.title = 'Pull to change the size · double-click for the usual size'; corner.setAttribute('aria-hidden', 'true');
+    corner.ondblclick = () => wgGlide(() => { const s = { ...(state.settings.widgetSizes || {}) }; delete s[id]; state.settings.widgetSizes = s; save(); widgetsLayout(); });
+    hold.onkeydown = (e) => {
+      if (e.target !== hold || e.ctrlKey || e.metaKey || e.altKey) return;
+      const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key], side = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+      if (e.key === 'Delete' || e.key === 'Backspace') wgRemove(id);
+      else if (!d) return;
+      else if (e.shiftKey) wgBy(id, side ? d : 0, side ? 0 : d);
+      else { const ids = widgetIds(), i = ids.indexOf(id); if (ids[i + d]) { [ids[i], ids[i + d]] = [ids[i + d], ids[i]]; wgSet(ids, id); } }
+      e.preventDefault(); e.stopPropagation();
+    };
+    hold.addEventListener('pointerdown', (e) => { if (e.target !== rm && e.target !== corner) wgDrag(slot, e); });
+    corner.addEventListener('pointerdown', (e) => wgPull(slot, e));
+    hold.append(rm, corner); slot.append(card, hold);
+    return slot;
+  }
+  // what a drag has in common: the window's listeners, one frame at a time, and an end
+  function wgHold(e, { start, step, end, slack = 5 }) {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.currentTarget && e.currentTarget.focus) e.currentTarget.focus({ preventScroll: true });
+    const at = { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY };
+    let raf = 0, on = false;
+    const frame = () => { raf = 0; if (step(at) && on) raf = requestAnimationFrame(frame); };
+    const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      at.x = ev.clientX; at.y = ev.clientY;
+      if (!on) { if (Math.hypot(at.x - at.fromX, at.y - at.fromY) < slack) return; on = true; wgEd.held = e.pointerId; document.body.classList.add('wg-dragging'); start(at); }
+      if (!raf) raf = requestAnimationFrame(frame);
+    };
+    const up = (ev) => {
+      for (const n of ['pointermove', 'pointerup', 'pointercancel', 'blur']) window.removeEventListener(n, n === 'pointermove' ? move : up);
+      cancelAnimationFrame(raf); raf = 0;
+      document.body.classList.remove('wg-dragging'); wgEd.held = null;
+      if (on) { if (ev.type === 'pointerup') step(at); end(); }
+      on = false;
+    };
+    window.addEventListener('pointermove', move); for (const n of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(n, up);
+  }
+  function wgDrag(slot, e) {
+    const body = $('#widgets-body'); let off = null;
+    const place = (n) => { const t = n.style.transform; n.style.transform = ''; const r = n.getBoundingClientRect(); n.style.transform = t; return r; };
+    wgHold(e, {
+      start: (at) => { const r = slot.getBoundingClientRect(); off = { x: at.fromX - r.left, y: at.fromY - r.top }; slot.classList.add('lifted'); },
+      step: (at) => {
+        const b = body.getBoundingClientRect(), was = body.scrollTop, near = at.y > b.bottom - 50 ? 1 : at.y < b.top + 50 ? -1 : 0;
+        if (near) body.scrollTop += near * 12;
+        // over another card: it goes before that one when it comes from below, after it from above
+        const items = wgItems(), over = items.find((n) => { if (n === slot) return false; const r = { l: b.left + n.offsetLeft, t: b.top + n.offsetTop - body.scrollTop }; return at.x > r.l && at.x < r.l + n.offsetWidth && at.y > r.t && at.y < r.t + n.offsetHeight; });
+        const mine = place(slot), inside = at.x > mine.left && at.x < mine.right && at.y > mine.top && at.y < mine.bottom;
+        if (over && !inside && over !== wgEd.last) { wgEd.last = over; wgGlide(() => { if (items.indexOf(over) > items.indexOf(slot)) over.after(slot); else over.before(slot); }, slot); } else if (!over || inside) wgEd.last = null;
+        const now = place(slot);
+        slot.style.transform = `translate(${at.x - off.x - now.left}px, ${at.y - off.y - now.top}px) scale(1.03)`;
+        return near && body.scrollTop !== was;
+      },
+      end: () => {
+        const t = slot.style.transform; slot.style.transform = ''; slot.classList.remove('lifted'); wgEd.last = null;
+        if (!calmMotion() && t) slot.animate([{ transform: t }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, .9, .3, 1)' });
+        state.settings.widgets = wgItems().map((n) => n.dataset.wg); save();
+        $('#widgets-body .wg-hold') && wgFocus(slot.dataset.wg);
+      },
+    });
+  }
+  function wgPull(slot, e) {
+    const id = slot.dataset.wg, sq = WG_SQUARE.has(id); let was = null;
+    wgHold(e, {
+      slack: 3,
+      start: () => { const r = wgCard(slot).getBoundingClientRect(); was = { w: r.width, h: r.height }; slot.classList.add('sizing'); },
+      step: (at) => {
+        const cell = wgEd.col + WG_GAP, w = Math.round((was.w + at.x - at.fromX + WG_GAP) / cell), high = was.h + at.y - at.fromY;
+        const old = wgSize(id);
+        wgResize(id, Math.max(1, w), sq ? Math.max(1, Math.round((high + WG_GAP) / cell)) : Math.max(WG_H_MIN, Math.round(high)));
+        const now = wgSize(id); wgResize(id, now.w, now.h); wgFit(id);
+        if (now.w !== old.w || now.h !== old.h) { if (now.w !== old.w || sq) wgGlide(widgetsLayout, slot); else widgetsLayout(); }
+        return false;
+      },
+      end: () => { slot.classList.remove('sizing'); save(); if (wall.gl) wallLater(); },
+    });
+  }
+
+  // ----- the panel's own side -----
+  const wgMaxW = () => Math.max(WG_W_MIN, Math.min(WG_W_MAX, window.innerWidth - 60));
+  function widgetsWidth() {
+    const w = Number(state.settings.widgetsW) || WG_W, p = $('#widgets'), edge = $('#widgets-edge');
+    p.style.setProperty('--wg-w', `${Math.max(WG_W_MIN, Math.min(wgMaxW(), Math.round(w)))}px`);
+    if (edge) { edge.setAttribute('aria-valuenow', String(Math.round(Math.min(w, wgMaxW())))); edge.setAttribute('aria-valuemin', String(WG_W_MIN)); edge.setAttribute('aria-valuemax', String(wgMaxW())); }
+  }
+  function wireWidgetEdit() {
+    const edge = $('#widgets-edge'), body = $('#widgets-body'), set = (w) => { state.settings.widgetsW = Math.max(WG_W_MIN, Math.min(wgMaxW(), Math.round(w))); widgetsWidth(); widgetsLayout(); if (wall.gl) wallLater(); };
+    let from = 0;
+    edge.addEventListener('pointerdown', (e) => wgHold(e, { slack: 2, start: () => { from = $('#widgets').offsetWidth; }, step: (at) => { set(from + at.fromX - at.x); return false; }, end: () => save() }));
+    edge.addEventListener('dblclick', () => { delete state.settings.widgetsW; save(); widgetsWidth(); widgetsLayout(); });
+    edge.addEventListener('keydown', (e) => { const d = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (!d) return; e.preventDefault(); set($('#widgets').offsetWidth + d); save(); });
+    window.addEventListener('resize', () => { if (!$('#widgets').hidden) widgetsWidth(); });
+    // right-click a widget: its size, Edit, or away with it
+    body.addEventListener('contextmenu', (e) => {
+      const n = e.target.closest('#widgets-body > [data-wg]');
+      if (!n || e.defaultPrevented || e.target.closest('input, textarea, a, [contenteditable="true"], .wx-place, iframe')) return;
+      e.preventDefault(); e.stopPropagation();
+      const id = n.dataset.wg, sq = WG_SQUARE.has(id), s = wgSize(id);
+      showMenu(e.clientX, e.clientY, [
+        s.w < Math.min(wgEd.cols, sq ? 2 : wgEd.cols) && { label: 'Wider', fn: () => wgBy(id, 1, 0) }, s.w > (WG_NARROW.has(id) ? 1 : 2) && { label: 'Narrower', fn: () => wgBy(id, -1, 0) },
+        sq ? { label: s.h > 1 ? 'Shorter' : 'Taller', fn: () => wgBy(id, 0, s.h > 1 ? -1 : 1) } : { label: 'Shorter', fn: () => wgBy(id, 0, -1) },
+        !sq && !!s.h && { label: 'As high as what is in it', fn: () => wgGlide(() => { wgResize(id, s.w, 0); save(); widgetsLayout(); }) },
+        null,
+        { label: widgetEdit ? 'Done editing' : 'Edit widgets', fn: () => $('#widgets-edit').click() },
+        { label: 'Remove this widget', fn: () => wgRemove(id) },
+      ].filter((x) => x !== false));
+    });
+    widgetsWidth();
+  }
+  window.heliumDiagnostics.widgets = () => ({ width: $('#widgets').offsetWidth, cols: wgEd.cols, ids: widgetIds(), sizes: state.settings.widgetSizes || {}, held: wgEd.held !== null });
   // ---------- clock ----------
   function tickClock() {
     const n = new Date();

@@ -212,6 +212,18 @@ The message says why: the core file is not Live2D Cubism Core for Web, the model
 - **A sign-in window does not open:** it is a pop-up. Press **Pop-ups** in the bar and pick **Open them in new tabs** for that site. A few sites need their window to talk back to the page, and that does not work in a tab: sign in on the site's own page instead.
 - **An open tab is gone after a restart:** open tabs are not kept. Press the star to keep a page as a site.
 
+## A download from Internet (3.5)
+- **It is not in the Library.** Only PDF, EPUB and text go there. Anything else is in your computer's Downloads folder: press **Show it** in Downloads.
+- **“This page wants to save a program”.** Press **Save it** only when you meant to download it. Windows may still warn about it when you open it.
+- **“This page tried to save many files at once”.** Helium stops a page after 12 in a minute. Wait a minute and try again.
+
+## Bytecode says a program is missing (3.5)
+- **Python**: install it from python.org and tick “Add python.exe to PATH”, then open the file again. Python from the Microsoft Store is not found, because Windows only shows Helium a stand-in for it.
+- **Rust**: install Rust from rustup.rs. A file that uses other crates cannot be compiled by itself; that is said in the message.
+
+## The weather's sky is heavy on an old computer (3.5)
+Settings › Online › Sky behind the weather: **A still picture**, or **None**.
+
 ## Split view (3.3.1)
 
 - **"Internet is already open in another part":** it can be in one part at a time. Library › Browser can be open beside it.

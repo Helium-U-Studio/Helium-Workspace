@@ -161,7 +161,7 @@
     q('#music-pop .add-task').click();
     await wait(900);
     const tracks = [...document.querySelectorAll('.mp-track .mp-name')].map((n) => n.textContent);
-    await check('music: Rust lists the stations and a song added through Rust', st.length === 9 && tracks.includes('Song A'), `${st.length} stations, songs: ${tracks.join(', ')}`);
+    await check('music: Rust lists the stations and a song added through Rust', st.length === 10 && tracks.includes('Song A'), `${st.length} stations, songs: ${tracks.join(', ')}`);
   });
 
   await safe('music: playing works, or fails politely when there is no sound device', async () => {
@@ -449,7 +449,7 @@
     const hours = document.querySelectorAll('.wx-hour').length, days = document.querySelectorAll('.wx-day').length;
     const chip = q('#btn-widgets').textContent;
     const cards = [...document.querySelectorAll('.wg h3')].map((h) => h.textContent).join(', ');
-    await check('widgets panel: weather stays off until turned on, then loads; offline keeps the last forecast', open && offCard && temp === '7°' && hours === 12 && days === 7 && chip.includes('7°'),
+    await check('widgets panel: weather stays off until turned on, then loads; offline keeps the last forecast', open && offCard && temp === '7°' && hours === 24 && days === 10 && chip.includes('7°'),
       `panel ${open}, off card ${offCard}, now ${temp}, ${hours} hours, ${days} days, title bar "${chip}" | cards: ${cards}`);
     q('#widgets-close').click(); await wait(300);
   });
@@ -720,11 +720,11 @@
     const lifeRow = document.querySelector('.life-row'); if (lifeRow) lifeRow.click(); await wait(250);
     const lifeControls = [...document.querySelectorAll('.life-tools .rt-select')].map((x) => x.getAttribute('aria-label')).join();
     const lifeButtons = document.querySelectorAll('.life-tools .rt-btn').length;
-    const lifeDictate = !!document.querySelector('.life-tools .stt-dictate'); // 12 buttons since 2.8c: Read aloud (🔊) joined the bar
+    const lifeDictate = !!document.querySelector('.life-tools .stt-dictate'); // 13 buttons since 3.5: Table joined the bar (12 with Read aloud, 2.8c)
     q('[data-lib-tab=shelves]').click(); await wait(100);
     q('[data-mode=calendar]').click(); await wait(100);
     await check('text styles: titles, sizes and fonts in sticky notes and Life Notes; nothing else gets through',
-      barShown && h1 && /<h1>/.test(saved) && /size="5"/.test(saved) && /face="hw-serif"/.test(saved) && /Georgia/.test(fam) && cleaned === '<h2>Big</h2>a<font size="2" face="hw-mono">b</font>c' && lifeControls === 'Text style,Text size,Font' && lifeButtons === 12 && lifeDictate,
+      barShown && h1 && /<h1>/.test(saved) && /size="5"/.test(saved) && /face="hw-serif"/.test(saved) && /Georgia/.test(fam) && cleaned === '<h2>Big</h2>a<font size="2" face="hw-mono">b</font>c' && lifeControls === 'Text style,Text size,Font' && lifeButtons === 13 && lifeDictate,
       `bar shown ${barShown}; saved: ${saved}; font in use: ${fam.slice(0, 30)}; cleaned: ${cleaned}; Life Notes controls [${lifeControls}] + ${lifeButtons} buttons`);
   });
 
@@ -781,10 +781,10 @@
     const can = row && row.scrollWidth > row.clientWidth;
     const start = row ? row.scrollLeft : -1;
     if (row) for (let i = 0; i < 3; i++) row.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
-    await wait(100);
+    await wait(700);
     const moved = row ? row.scrollLeft : -1;
     if (row) for (let i = 0; i < 6; i++) row.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }));
-    await wait(100);
+    await wait(900);
     const back = row ? row.scrollLeft : -1;
     // at either end the wheel is still swallowed, so the panel behind never moves
     const panel = q('#widgets-body'); const panelBefore = panel.scrollTop;
@@ -2319,7 +2319,7 @@
     [...document.querySelectorAll('.sh-cbar .btn')].find((b) => b.textContent === 'Chart this').click(); await wait(100);
     const sel = q('.sh-cbar select'); sel.value = 'growth'; sel.dispatchEvent(new Event('change')); await wait(100);
     const svg = q('.sh-chart svg');
-    const drawn = !!svg && svg.querySelectorAll('circle').length === 4 && /* three points and the legend's */ !!svg.querySelector('path') && /log/.test(svg.textContent) && /OD600/.test(svg.textContent) && !svg.querySelector('script');
+    const drawn = !!svg && svg.querySelectorAll('circle').length === 3 && /* the points; one series is named on the side */ !!svg.querySelector('path') && /log/.test(svg.textContent) && /OD600/.test(svg.textContent) && !svg.querySelector('script');
     // Delete clears the selection; Undo brings it back
     td('C1').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); window.dispatchEvent(new MouseEvent('mouseup')); await wait(20);
     q('.sh-scroll').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })); await wait(50);
@@ -2381,7 +2381,7 @@
     await type('nonsense'); const refused = cells.value === 'B1:C5'; await type('d5:a1'); const typed = /A1:D5/.test(note()) && window.heliumDiagnostics.sheet().chart.from === 'A1';
     await type(''); cells.blur(); await wait(50); down(td(0, 5)); await paste('5\t9\t9\t9'); const grows = /A1:D6/.test(note());
     // the values under the pointer
-    const box = q('.sh-svg').getBoundingClientRect(); q('.sh-chart').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: box.left + box.width - 24, clientY: box.top + box.height / 2 })); await wait(30);
+    const box = q('.sh-svg').getBoundingClientRect(); for (let x = box.right - 4; x > box.left && q('.sh-tip').hidden; x -= 6) q('.sh-chart').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: box.top + box.height / 2 })); await wait(30);
     const tip = !q('.sh-tip').hidden && /9/.test(q('.sh-tip').textContent) && document.querySelectorAll('.sh-tiprow').length === 4;
     q('.sh-chart').dispatchEvent(new PointerEvent('pointerleave')); const away = q('.sh-tip').hidden;
     // text from a cell is never markup
@@ -2394,6 +2394,85 @@
     await check('Sheet charts (3.4.2): only the filled cells, the right bottom axis, live as you type, values under the pointer, picking columns', Object.values(all).every(Boolean), JSON.stringify(all));
   });
 
+  // ---- 3.5.0: graphs, statistics, plate reader, tables ----
+  const sheet350 = { open: async (rows) => { q('[data-mode=library]').click(); await wait(200); q('[data-lib-tab=sheets]').click(); await wait(200); [...document.querySelectorAll('.lib-side-add')].find((b) => b.textContent === '+ New sheet').click(); await wait(250); if (rows) { const dt = new DataTransfer(); dt.setData('text/plain', rows.map((r) => r.join('\t')).join('\n')); q('.sh-scroll').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); await wait(150); } },
+    pick: async (sel, v) => { const n = typeof sel === 'string' ? q(sel) : sel; n.value = v; n.dispatchEvent(new Event('change')); await wait(100); }, opt: (k) => q(`.sh-orow[data-opt=${k}] :is(select, input)`), btn: (sel, re) => [...document.querySelectorAll(sel)].find((b) => re.test(b.textContent)), menu: (re) => [...document.querySelectorAll('#ctx-menu .ctx-item')].find((b) => re.test(b.textContent)),
+    gone: async () => { [...document.querySelectorAll('.sh-wrap .lib-bar .btn')].find((b) => b.textContent === 'Delete sheet').click(); await wait(150); } };
+  const GROUPS350 = [['WT', 'KO', 'Mut'], [1.575, 0.93, 1.07], [1.42, 0.905, 1.04], [1.21, 0.88, 1.01], [1.16, 0.85, 0.735]];
+  await safe('Graphs (3.5.0): every kind draws in the app, replicates get a mean and shade, options change the graph and are kept, a figure and an SVG', async () => {
+    const X = sheet350, svg = () => q('.sh-svg').innerHTML, all = {};
+    await X.open(GROUPS350); const kinds = [...q('.sh-cbar select').options].map((o) => o.value), bad = [];
+    for (const k of kinds) { await X.pick('.sh-cbar select', k); if (!q('.sh-svg svg') || /NaN|undefined/.test(svg())) bad.push(k); }
+    all.kinds = kinds.length >= 28 && !bad.length;
+    await X.pick('.sh-cbar select', 'means'); X.opt('sig'); await X.pick(X.opt('sig'), 'tukey'); all.stars = />\*+</.test(svg()) && !!X.opt('ctl');
+    X.opt('over').click(); await wait(80); all.anova = /One-way ANOVA p/.test(svg()); const y = X.opt('y1'); y.value = '3,5'; y.dispatchEvent(new Event('input')); await wait(80); all.comma = window.heliumDiagnostics.sheet().chart.y1 === 3.5; y.value = 'x'; y.dispatchEvent(new Event('input')); all.badMarked = y.classList.contains('bad') && window.heliumDiagnostics.sheet().chart.y1 === 3.5;
+    [...document.querySelectorAll('.sh-cadd')][0].click(); await wait(200); q('#sh-pic').click(); await wait(100); X.menu(/^One figure/).click(); await wait(250); all.figure = document.querySelectorAll('.sh-figview svg svg').length === 2 && />A</.test(q('.sh-figview').innerHTML);
+    q('.sh-fig .icon-btn').click(); await wait(80); all.closed = !q('.sh-fig'); q('#sh-pic').click(); await wait(100); X.menu(/SVG/).click(); await wait(500); all.saved = /Saved/.test(q('#toast, .toast')?.textContent || '');
+    await wait(500); const kept = (await inv('load_data')).sheets.find((s) => s.id === window.heliumDiagnostics.sheet().id); all.kept = kept.charts.length === 2 && kept.charts[0].sig === 'tukey' && kept.charts[0].over === true && kept.charts[0].y1 === 3.5; await X.gone();
+    await X.open([['Hour', 'WT 1', 'WT 2', 'KO 1', 'KO 2'], ...Array.from({ length: 14 }, (_, i) => [i, 1 + i, 1.2 + i, 1 + i / 2, 1.1 + i / 2])]); all.shade = /shaded = ± SD/.test(svg()) && /2 replicates/.test(q('.sh-cnote').textContent); X.opt('panels').click(); await wait(100); all.panels = /Thin lines = replicates/.test(svg()); await X.gone();
+    await check('Graphs (3.5.0): every kind draws in the app, replicates get a mean and shade, options change the graph and are kept, a figure and an SVG', Object.values(all).every(Boolean), `${JSON.stringify(all)} ${bad}`);
+  });
+  await safe('Statistics (3.5.0): a test, its sentence and tables, live, shown on the graph, put in a document and a note, and growth numbers', async () => {
+    const X = sheet350, all = {}, lead = () => q('.sh-lead').textContent; await X.open(GROUPS350); q('[data-panel=stats]').click(); await wait(250);
+    all.suggests = !!X.btn('.sh-stable .link', /One-way ANOVA/); X.btn('.sh-stable .link', /One-way ANOVA/).click(); await wait(200); all.anova = /^At least one group differs.*F\(2, 9\) = /.test(lead()) && document.querySelectorAll('.sh-stable').length === 2;
+    let ran = 0; const broke = []; for (const o of [...q('.sh-test').options].map((n) => n.value)) { await X.pick('.sh-test', o); await wait(30); if (/could not be worked out/.test(lead())) broke.push(o); else ran++; } all.every = ran >= 30 && !broke.length;
+    await X.pick('.sh-test', 'welch'); all.live = /^WT is higher than KO/.test(lead()); const td = q('.sh-grid td[data-c="0"][data-r="1"]'); td.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })); window.dispatchEvent(new MouseEvent('mouseup')); const fx = q('.sh-fx'); fx.focus(); fx.value = '0.1'; fx.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await wait(150); all.live = all.live && /do not clearly differ/.test(lead());
+    X.btn('.sh-sbar .btn', /^Show on the graph/).click(); await wait(250); all.graph = window.heliumDiagnostics.sheet().chart.type === 'means' && q('[data-panel=graph]').classList.contains('on');
+    q('[data-panel=stats]').click(); await wait(200); X.btn('.sh-sbar .btn', /^Put it in/).click(); await wait(100); X.menu(/^A new document/).click(); await wait(400); all.doc = !!q('.doc-body table td') && /t test/.test(q('.doc-body').textContent);
+    q('[data-lib-tab=sheets]').click(); await wait(200); await X.gone();
+    await X.open([['Time (h)', 'WT 1', 'WT 2', 'KO 1', 'KO 2'], ...Array.from({ length: 25 }, (_, i) => [i / 2, ...[0.8, 0.78, 0.4, 0.42].map((k) => (0.05 + 0.02 * Math.exp(k * Math.min(i / 2, 5))).toFixed(4))])]); q('[data-panel=stats]').click(); await wait(200); await X.pick('.sh-test', 'growth'); all.growth = /4 wells in 2 groups/.test(lead());
+    X.btn('.sh-sbar .btn', /^Compare these/).click(); await wait(350); all.metrics = window.heliumDiagnostics.sheet().cells.A1 === 'Group' && /Doubling time/.test(q('.sh-svg').textContent); await X.gone(); await X.gone();
+    await check('Statistics (3.5.0): a test, its sentence and tables, live, shown on the graph, put in a document and a note, and growth numbers', Object.values(all).every(Boolean), `${JSON.stringify(all)} ${broke}`);
+  });
+  await safe('Plate reader (3.5.0): a pasted plate, wells marked by dragging, the blank taken off, marks kept for the next plate', async () => {
+    const X = sheet350, all = {}; await X.open(); X.btn('.sh-wrap .lib-bar .btn', /^Plate reader/).click(); await wait(150);
+    const area = q('.sh-plate textarea'); area.value = 'nothing here'; area.dispatchEvent(new Event('change')); await wait(100); all.refused = /No wells were found/.test(q('.sh-plate').textContent);
+    const wells = [...'ABCDEFGH'].flatMap((r) => Array.from({ length: 12 }, (_, c) => [r, c + 1])), text = [['Time [s]', ...wells.map(([r, c]) => `${r}${c}`)], ...Array.from({ length: 12 }, (_, i) => [i * 1800, ...wells.map(([r]) => (0.1 + (r === 'H' ? 0 : r === 'A' ? i * 0.1 : i * 0.05)).toFixed(3))])].map((r) => r.join('\t')).join('\n');
+    const again = q('.sh-plate textarea'); again.value = text; again.dispatchEvent(new Event('change')); await wait(200); all.read = /96 wells, 12 readings from 0 to 5\.5 hours/.test(q('.sh-plate').textContent);
+    const drag = async (a, b) => { const p = q(`[data-well=${a}]`).getBoundingClientRect(), z = q(`[data-well=${b}]`).getBoundingClientRect(), g = q('.sh-plate-grid'); g.setPointerCapture = () => {}; const ev = (type, r) => (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) || g).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 5, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })); ev('pointerdown', p); ev('pointermove', z); ev('pointerup', z); await wait(40); };
+    const name = async (t) => { const n = q('.sh-plname input'); n.value = t; X.btn('.sh-plname .btn', /^Name them/).click(); await wait(40); };
+    await drag('A1', 'A3'); all.three = document.querySelectorAll('.sh-well.sel').length === 3; await name('WT'); await drag('B1', 'C2'); all.box = document.querySelectorAll('.sh-well.sel').length === 4; await name('KO'); await drag('H1', 'H12'); X.btn('.sh-plname .btn', /^Blank/).click(); await wait(40);
+    X.btn('.sh-plate .modal-foot .btn', /^Make/).click(); await wait(400); const s = window.heliumDiagnostics.sheet(); all.sheet = s.cells.B1 === 'WT 1' && s.cells.H1 === 'KO 4' && !s.cells.I1 && s.cells.A3 === '0.5' && s.cells.B2 === '0' && Math.abs(Number(s.cells.B3) - 0.1) < 1e-9; all.drawn = /3 replicates|up to 4 replicates/.test(q('.sh-cnote').textContent); await X.gone();
+    X.btn('.sh-wrap .lib-bar .btn', /^Plate reader/).click(); await wait(120); const third = q('.sh-plate textarea'); third.value = text; third.dispatchEvent(new Event('change')); await wait(150); all.kept = document.querySelectorAll('.sh-well.has').length === 19; q('.sh-plate .icon-btn').click(); await wait(80); await X.gone();
+    await check('Plate reader (3.5.0): a pasted plate, wells marked by dragging, the blank taken off, marks kept for the next plate', Object.values(all).every(Boolean), JSON.stringify(all));
+  });
+  await safe('Tables (3.5.0): in a card, a sticky note, a Life Note and a document: size picker, Tab, rows and columns, sorting, pasting from Excel, kept, to a sheet', async () => {
+    const X = sheet350, all = {}, caret = (n) => { const r = document.createRange(); r.selectNodeContents(n); r.collapse(true); const s = document.getSelection(); s.removeAllRanges(); s.addRange(r); document.dispatchEvent(new Event('selectionchange')); };
+    const tab = (n, more = {}) => n.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true, ...more }));
+    const run = async (body, button) => { // the same in every editor
+      body.focus(); caret(body); await wait(60); button().click(); await wait(100); const g = q('.rt-size-grid'); if (!g) return 'no picker'; const dot = g.children[8 + 1]; dot.dispatchEvent(new PointerEvent('pointermove', { bubbles: true })); dot.click(); await wait(80);
+      const size = () => { const t = body.querySelector('table'); return t ? `${t.rows.length}x${t.rows[0].cells.length}` : 'none'; }; if (size() !== '2x2') return `made ${size()}`;
+      document.execCommand('insertText', false, 'Name'); tab(body); document.execCommand('insertText', false, 'OD'); tab(body); document.execCommand('insertText', false, 'WT'); tab(body); document.execCommand('insertText', false, '10'); tab(body); await wait(40); if (size() !== '3x2') return `Tab gave ${size()}`;
+      document.execCommand('insertText', false, 'KO'); tab(body); document.execCommand('insertText', false, '9'); button().click(); await wait(80); X.menu(/^Sort by this/).click(); await wait(60); if (body.querySelector('table').rows[1].cells[0].textContent !== 'KO') return 'not sorted as numbers';
+      body.querySelector('table').rows[1].cells[1].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 })); await wait(80); X.menu(/^Column to the right/).click(); await wait(60); if (size() !== '3x3') return `column gave ${size()}`;
+      const c = body.querySelector('table').rows[1].cells[2]; caret(c); button().click(); await wait(80); X.menu(/^Delete this column/).click(); await wait(60); return size() === '3x2' ? '' : `delete gave ${size()}`;
+    };
+    // a task, as the description of a card is the same field
+    q('[data-mode=calendar]').click(); await wait(200); q('#btn-new').click(); await wait(300); all.desc = await run(q('#f-desc'), () => q('#f-rt-bar [data-cmd=table]')); all.descClean = /<table>.*<td>9<\/td>/s.test(q('#f-desc').innerHTML);
+    q('#f-title').value = 'Table 350'; q('#f-title').dispatchEvent(new Event('input', { bubbles: true })); q('#f-desc').closest('form').requestSubmit(); await wait(700); const ev = (await inv('load_data')).events.find((e) => e.title === 'Table 350'); all.descKept = !!ev && /<table><tbody><tr><th>Name<\/th>/.test(ev.desc || '');
+    q('[data-mode=notes]').click(); await wait(300); q('#btn-new-note').click(); await wait(300); const note = [...document.querySelectorAll('.note-body')].pop(); all.note = note ? await run(note, () => X.btn('.note-format .rt-btn', /^Table/)) : 'no note';
+    q('[data-mode=library]').click(); await wait(200); q('[data-lib-tab=shelves]').click(); await wait(250); X.btn('.lib-side-add, .lib-main .btn, .lib-bar .btn, .lib-side .btn', /New document/)?.click(); await wait(200); X.menu(/^Blank/)?.click(); await wait(300); const doc = q('.doc-body'); all.doc = doc ? await run(doc, () => X.btn('.doc-tools .rt-btn', /^Table/)) : 'no document';
+    if (doc) { // from Excel
+      const p = [...doc.querySelectorAll('p')].pop(); caret(p || doc); const dt = new DataTransfer(); dt.setData('text/html', '<html><body><table><tr><td style="x">Strain</td><td>Rate<img src=x onerror=alert(1)></td></tr><tr><td>WT</td><td>0.8</td></tr></table></body></html>'); dt.setData('text/plain', 'Strain\tRate\nWT\t0.8'); (p || doc).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); await wait(80); all.excel = doc.querySelectorAll('table').length === 2 && !doc.querySelector('img, [style]');
+      caret(doc.querySelectorAll('table')[1].rows[1].cells[0]); X.btn('.doc-tools .rt-btn', /^Table/).click(); await wait(80); X.menu(/^Open as a sheet/).click(); await wait(150); q('[data-lib-tab=sheets]').click(); await wait(250); all.toSheet = window.heliumDiagnostics.sheet().cells.B2 === '0.8'; await X.gone();
+    }
+    const good = ['desc', 'note', 'doc'].every((k) => all[k] === '') && all.descClean && all.descKept && all.excel && all.toSheet;
+    await check('Tables (3.5.0): in a card, a sticky note, a Life Note and a document: size picker, Tab, rows and columns, sorting, pasting from Excel, kept, to a sheet', good, JSON.stringify(all));
+  });
+
+  await safe('Bytecode (3.5.0): beside the open Luau file, linked to its lines both ways, follows typing, a half-typed line keeps the last listing, native code and Python', async () => {
+    const all = {}, B = () => window.heliumDiagnostics.bytecode(), C = window.heliumDiagnostics.codeLib, X = sheet350, until = async (f, ms = 9000) => { for (let i = 0; i < ms / 60; i++) { if (f()) return true; await wait(60); } return false; };
+    q('[data-mode=library]').click(); await wait(200); q('[data-lib-tab=code]').click(); await wait(600);
+    const made = async (name, text) => { await inv('code_create', { path: name, dir: false }).catch(() => {}); await inv('code_write', { path: name, text }); await C().refresh(); await C().openFile(name); await until(() => C().active === name); };
+    await made('bc350.luau', '--!strict\nlocal function add(a: number, b: number): number\n\treturn a + b\nend\n\nfor i = 1, 3 do\n\tprint(add(i, 2))\nend\n');
+    X.btn('.code-acts .btn', /^Bytecode/).click(); await until(() => B().functions); all.functions = !!B().functions && B().functions.map((f) => f.name).join() === 'add,main'; all.known = !!q('.bc-op b.known[title*="worked out once"]');
+    const row = q('.bc-op[data-line="3"]'); row.click(); await wait(120); all.linked = B().here.some((t) => /^ADD R2 R0 R1/.test(t)) && !!q('.bc-from');
+    C().type('local x = 1\nprint(x * 2)\n'); all.follows = await until(() => B().functions && B().functions.length === 1); C().type('local x = = 1\n'); await until(() => q('.bc-wrong')); all.mistake = /^Line 1: Expected identifier/.test(q('.bc-wrong')?.textContent || '') && B().rows > 0;
+    C().type('local x = 1\nprint(x * 2)\n'); await until(() => !q('.bc-wrong')); await X.pick('.bc-bar select', 'native'); all.none = await until(() => /Only functions do/.test(q('.bc-body').textContent)); C().type('local function f(a: number)\n\tlocal s = 0\n\tfor i = 1, a do s += i end\n\treturn s\nend\nprint(f(4))\n'); all.native = await until(() => /\bmov\b/.test(q('.bc-body').textContent)); await X.pick('.bc-bar select', 'bytecode'); await until(() => B().functions);
+    await made('bc350.py', 'def add(a, b):\n    return a + b\n'); all.python = await until(() => /RETURN_VALUE/.test(q('.bc-body').textContent), 12000); X.btn('.code-acts .btn', /^Bytecode/).click(); await wait(200); all.closed = !q('.bc-pane') && !B().on && !q('.bc-from');
+    for (const f of ['bc350.luau', 'bc350.py']) { C().closeTab(f); await inv('code_delete', { path: f }).catch(() => {}); } await C().refresh(); q('[data-lib-tab=shelves]').click(); await wait(100);
+    await check('Bytecode (3.5.0): beside the open Luau file, linked to its lines both ways, follows typing, a half-typed line keeps the last listing, native code and Python', Object.values(all).every(Boolean), JSON.stringify(all));
+  });
   await safe('Sheets: more than one chart per sheet, and a chart put on a board card', async () => {
     // a board card to put it on (setMode makes a first board; the card is added here)
     q('[data-mode=boards]').click(); await wait(250);
@@ -3505,13 +3584,71 @@
     const f0 = q('#widgets .face').getAttribute('class'); q('#widgets [data-wg=clock]').click(); await wait(150); const face = q('#widgets .face').getAttribute('class') !== f0;
     const now = new Date(), minute = (parseFloat(q('#widgets .f-m').style.animationDelay) * -1) / 60, right = Math.abs(minute - now.getMinutes() - now.getSeconds() / 60) < 1.2;
     const inWidgets = !!q('#widgets [data-sk=airplane]'); q('#widgets [data-sk=airplane]').click(); const plane = await at332.until(async () => (await st()).airplane === true); await at332.until(() => q('#widgets [data-sk=airplane].on')); q('#widgets [data-sk=airplane]').click(); await at332.until(async () => (await st()).airplane === false);
-    q('#widgets-edit').click(); await wait(150); q('#widgets [data-we="sw-news"]').click(); await wait(150); q('#widgets [data-we="dn-clock"]').click(); await wait(150); q('#widgets-edit').click(); await wait(200);
+    q('#widgets-edit').click(); await wait(150); q('#widgets [data-we="rm-news"]').click(); await wait(150); { const h = q('#widgets .wg-slot[data-wg=clock] .wg-hold'); h.focus(); h.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })); } await wait(150); q('#widgets-edit').click(); await wait(200);
     const chosen = !q('#widgets [data-wg=news]') && q('#widgets-body').firstElementChild.dataset.wg === 'day' && await at332.until(async () => (await inv('load_data')).settings.prefs.widgets[1] === 'clock');
     q('#widgets-close').click(); q('#mode [data-mode=calendar]').click();
     const quiet = await at332.until(() => !S().timer, 9000);
     await check('The computer’s switches (3.4): Wi-Fi, sound, the mixer, airplane mode in the Control Centre and in Widgets; asked only while shown',
       tile && wifi && vol && bright && app && unmute && refused && squares && face && right && inWidgets && plane && chosen && quiet,
       `tile ${tile}, Wi-Fi ${wifi}, volume ${vol}, brightness ${bright}, one program ${app}, unmuted ${unmute}, refused ${refused}; squares ${squares} ${sizes.join(', ')}, another face ${face}, right time ${right} (${minute}); in Widgets ${inWidgets}, airplane ${plane}; chosen ${chosen}; quiet ${quiet}`);
+  });
+
+  await safe('Weather (3.5.0): the sky behind it follows the weather, a row is dragged past its end and springs back, stands still when asked, and can be turned off', async () => {
+    const D = window.heliumDiagnostics, K = () => D.wxSky();
+    q('#btn-widgets').click(); await at332.until(() => q('.wx-temp') && K().shown);
+    const panes = document.querySelectorAll('.wx-pane').length, tiles = [...document.querySelectorAll('.wx-tile h4')].map((n) => n.textContent).join();
+    const d0 = K().draws; await wait(700); const moves = K().moving && K().draws - d0 > 3;
+    const kinds = [];
+    for (const [code, kind] of [[0, 'clear'], [95, 'storm'], [73, 'snow'], [45, 'fog'], [63, 'rain']]) { D.wxSet({ current: { weather_code: code } }); await wait(250); kinds.push(K().scene.kind === kind && !!q('.wx-canvas')); }
+    // the hours: drag to the left, further than the end, and let go
+    const row = q('.wx-hours'), inn = row.firstElementChild.firstElementChild, r = row.getBoundingClientRect(), y = r.top + 20;
+    const ev = (type, x, on, buttons) => on.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons, pointerId: 5, pointerType: 'mouse' }));
+    row.scrollLeft = 1e5; await wait(100); const end = row.scrollLeft;
+    ev('pointerdown', r.left + 300, row.querySelector('b'), 1);
+    for (let x = 290; x >= 100; x -= 10) { ev('pointermove', r.left + x, window, 1); await wait(8); }
+    const past = /translate3d\(-\d/.test(inn.style.transform); D.wxSet({}); const kept = row.isConnected; // nothing draws it again under the hand
+    ev('pointerup', r.left + 100, window, 0); const back = await at332.until(() => !inn.style.transform || !row.isConnected);
+    const still = q('.wx-hours').scrollLeft; const bar = getComputedStyle(q('.wx-hours')).scrollbarWidth !== 'auto' || q('.wx-hours').offsetHeight - q('.wx-hours').clientHeight < 2;
+    const now = q('.wx-hours'), ar = async (k) => { now.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await wait(700); return now.scrollLeft; }; const home = await ar('Home'), right = await ar('ArrowRight');
+    q('#widgets-close').click(); await wait(400); const d1 = K().draws; await wait(400); const rests = K().draws === d1;
+    await at332.choose('Sky behind the weather', 'still'); q('#btn-widgets').click(); await wait(600); const d2 = K().draws; await wait(500); const calm = K().shown && !K().moving && K().draws === d2; q('#widgets-close').click(); await wait(300);
+    await at332.choose('Sky behind the weather', 'off'); q('#btn-widgets').click(); await wait(600); const none = !q('.wx-canvas') && !!q('.wx-temp'); q('#widgets-close').click(); await wait(300);
+    await at332.choose('Sky behind the weather', 'live'); q('#mode [data-mode=desktop]').click();
+    await check('Weather (3.5.0): the sky behind it follows the weather, a row is dragged past its end and springs back, stands still when asked, and can be turned off',
+      panes >= 8 && /Wind/.test(tiles) && /Pressure/.test(tiles) && moves && kinds.every(Boolean) && end > 100 && past && kept && back && Math.abs(still - end) < 3 && bar && home < 3 && right > 60 && rests && calm && none,
+      `${panes} panes, tiles ${tiles}; moves ${moves}, kinds ${kinds}; end ${end}, past it ${past}, kept ${kept}, back ${back} at ${still}, no bar ${bar}, keys ${home} ${right}; rests when shut ${rests}, still ${calm}, off ${none}`);
+  });
+
+  await safe('Widgets panel (3.5.0): its side makes it wider, and in Edit a widget is dragged, sized, removed and added, by hand and by key', async () => {
+    const D = window.heliumDiagnostics, G = () => D.widgets(), slot = (id) => q(`#widgets .wg-slot[data-wg=${id}]`);
+    const ev = (type, x, y, on, buttons) => on.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons, pointerId: 6, pointerType: 'mouse' }));
+    const drag = async (n, x, y, dx, dy) => { ev('pointerdown', x, y, n, 1); for (let i = 1; i <= 12; i++) { ev('pointermove', x + dx * i / 12, y + dy * i / 12, window, 1); await wait(30); } await wait(120); const held = G().held; ev('pointerup', x + dx, y + dy, window, 0); await wait(350); return held; };
+    q('#btn-widgets').click(); await at332.until(() => q('#widgets [data-wg=clock] .face')); await wait(400);
+    const w0 = G().width, edge = q('#widgets-edge'), e = edge.getBoundingClientRect();
+    const held = await drag(edge, e.left + 4, e.top + 300, -230, 0), w1 = G().width, cols = G().cols;
+    q('#widgets-edit').click(); await wait(300);
+    q('[data-we=reset]').click(); await wait(400); const usual = G().width === w0 && G().cols === 2;
+    edge.focus(); for (let i = 0; i < 11; i++) edge.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true })); await wait(300); const byKey = G().width - w0;
+    // the clock: larger by its corner, then dragged after the next one
+    q('#widgets-body').scrollTop = 0; const co = slot('clock').querySelector('.wg-corner').getBoundingClientRect(), c0 = slot('clock').getBoundingClientRect().width;
+    await drag(slot('clock').querySelector('.wg-corner'), co.left + 10, co.top + 10, 200, 200); const c1 = slot('clock').getBoundingClientRect().width, size = JSON.stringify(G().sizes.clock);
+    await at332.until(() => !document.getAnimations().some((n) => n.effect && n.effect.target && n.effect.target.classList.contains('wg-slot')), 3000);
+    const a = slot('clock').getBoundingClientRect(), b = slot('day').getBoundingClientRect(), was = G().ids.indexOf('clock');
+    await drag(slot('clock').querySelector('.wg-hold'), a.left + 60, a.top + 60, b.left + b.width / 2 - a.left - 60, b.top + b.height / 2 - a.top - 60); const moved = G().ids.indexOf('clock') !== was;
+    // no two on top of each other
+    const laid = () => { const boxes = [...document.querySelectorAll('#widgets .wg-slot, #widgets .wg-edit')].map((n) => [n, n.classList.contains('wg-slot') ? n.firstElementChild.getBoundingClientRect() : n.getBoundingClientRect()]);
+    let over = ''; boxes.forEach(([n, p], i) => boxes.slice(i + 1).forEach(([m, r]) => { if (p.left < r.right - 6 && r.left < p.right - 6 && p.top < r.bottom - 6 && r.top < p.bottom - 6) over += `${n.dataset.wg}/${m.dataset.wg} `; })); return over; };
+    await at332.until(() => !laid(), 3000); const over = laid();
+    q('[data-we=rm-calc]').click(); await wait(350); const gone = !slot('calc') && !!q('[data-we=add-calc]'); q('[data-we=add-calc]').click(); await wait(350); const back = G().ids[0] === 'calc' && !!slot('calc');
+    const h = slot('calc').querySelector('.wg-hold'), high = slot('calc').getBoundingClientRect().height; for (const k of ['ArrowUp']) h.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey: true, bubbles: true, cancelable: true })); await wait(300);
+    const lower = high - slot('calc').firstElementChild.getBoundingClientRect().height; slot('calc').querySelector('.wg-hold').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })); await wait(300); const byDel = !G().ids.includes('calc');
+    const saved = await at332.until(async () => { const p = (await inv('load_data')).settings.prefs; return p.widgetsW === w0 + byKey && p.widgetSizes.clock.w === 2 && !p.widgets.includes('calc'); });
+    q('#widgets-close').click(); await wait(400); q('#btn-widgets').click(); await wait(500); const done = !q('.wg-slot') && q('#widgets-edit').textContent === 'Edit' && Math.abs(q('#widgets [data-wg=clock]').getBoundingClientRect().width - c1) < 4;
+    q('#widgets [data-wg=day]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 900, clientY: 300 })); await wait(150); const menu = /Wider/.test(q('#ctx-menu').textContent) && /Remove this widget/.test(q('#ctx-menu').textContent); at332.key('Escape'); await wait(100);
+    if (!q('#widgets').classList.contains('open')) { q('#btn-widgets').click(); await wait(400); } q('#widgets-edit').click(); await wait(200); q('[data-we=reset]').click(); await wait(300); q('#widgets-edit').click(); await wait(200); q('#widgets-close').click(); await wait(300);
+    await check('Widgets panel (3.5.0): its side makes it wider, and in Edit a widget is dragged, sized, removed and added, by hand and by key',
+      held && w1 - w0 > 220 && cols === 3 && usual && byKey === 220 && c1 > c0 * 1.7 && size === '{"w":2,"h":2}' && moved && !over && gone && back && lower > 15 && byDel && saved && done && menu,
+      `held ${held}, ${w0} -> ${w1}, ${cols} columns, reset ${usual}, keys +${byKey}; clock ${c0} -> ${c1} ${size}, moved ${moved}, overlap "${over}"; removed ${gone}, added ${back}, lower ${lower}, Delete ${byDel}; saved ${saved}, done ${done}, menu ${menu}`);
   });
 
   await safe('The greeting (3.4): a name from Settings, nothing after it when empty, and a line from history that a click changes', async () => {
@@ -3531,11 +3668,11 @@
     q('#mode [data-mode=desktop]').click(); await wait(300);
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
     const seen = [];
-    for (const name of ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars']) {
+    for (const name of ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars', 'Under the sea']) {
       [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === name).click(); await wait(500);
       seen.push([D.deskBg().setting.live, W().gl && W().on, JSON.stringify(D.wallPixel(Math.round(innerWidth * 0.6), 120))]);
     }
-    const four = seen.map((s) => s[0]).join() === 'aurora,tide,drift,stars,twinkle' && seen.every((s) => s[1]) && new Set(seen.map((s) => s[2])).size >= 3;
+    const four = seen.map((s) => s[0]).join() === 'aurora,tide,drift,stars,twinkle,sea' && seen.every((s) => s[1]) && new Set(seen.map((s) => s[2])).size >= 3;
     const day = /Follow the time of day/.test(q('.dbg').textContent);
     [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await wait(200);
     const t0 = W().time; await wait(900); const t1 = W().time;
@@ -4831,7 +4968,7 @@
     const scroller = getComputedStyle(q('.dt-wrap')).overflowY === 'auto';
     // the background picker
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
-    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 12 && document.activeElement && !!document.activeElement.closest('.dbg');
+    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 13 && document.activeElement && !!document.activeElement.closest('.dbg');
     [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === 'Lagoon').click(); await wait(150);
     const d1 = window.heliumDiagnostics.deskBg();
     const grad = d1.view === 'gradient' && d1.css.includes('#2f9fb8') && getComputedStyle(q('#view')).backgroundImage.includes('linear-gradient') && q('.dbg-sw[title=Lagoon]').getAttribute('aria-pressed') === 'true';
@@ -5200,7 +5337,7 @@
     const ticked = li.dataset.check === '1';
     const s = document.getSelection(), rg = document.createRange(); const cell = q('.pg-body td'); rg.setStart(cell, 0); rg.collapse(true); s.removeAllRanges(); s.addRange(rg); await wait(50);
     const tb = [...document.querySelectorAll('.pg-tools .rt-btn')]; const press = (t) => tb.find((b) => b.textContent.startsWith(t)).click();
-    press('Table'); await prMenu('Add a row below'); press('Table'); await prMenu('Add a column');
+    press('Table'); await prMenu('Row below'); press('Table'); await prMenu('Column to the right');
     const grew = document.querySelectorAll('.pg-body tr').length === 2 && document.querySelectorAll('.pg-body tr')[0].children.length === 3;
     prCaretEnd(body); press('Link a page'); await prName('clash');
     const same = q('.pg-body') === body; // the text being written was not replaced
@@ -6247,7 +6384,7 @@
       `offered ${offered}; short “${short}”; unequal “${unequal}”; ligature “${ligature}”; saved ${ok === '' && added} as “${copy && copy.title}”; original opens with no question ${originalOpen}; copy asks ${asked}; Escape stops ${stopped} (“${infos.slice(0, 80)}”), button asks again ${retried}, opening again asks ${reopened}; wrong asks again ${again}; right opens ${opened}, text ${readable}; password in the saved data ${kept}`);
   });
 
-  await safe('Watch: empty at first, https only, a real tab inside the window, new windows kept in it, no downloads, Stage mode, makes way for dialogs, hidden elsewhere (2.8)', async () => {
+  await safe('Watch: empty at first, https only, a real tab inside the window, new windows kept in it, downloads, Stage mode, makes way for dialogs, hidden elsewhere (2.8)', async () => {
     const leftW = await leftovers();
     const W = () => window.heliumDiagnostics.watch();
     const read = async (name) => { const b = await inv('test_read_bytes', { path: '/tmp/e2e/' + name }).catch(() => null); try { return b ? JSON.parse(new TextDecoder().decode(new Uint8Array(b))) : null; } catch { return null; } };
@@ -6283,9 +6420,15 @@
     const popInTab = await until(async () => ((await read('watch-log.json')) || []).some((x) => x.page === '/watch/b')) && await until(async () => (await tabsOpen()).length === 2 && window.heliumDiagnostics.tabs().temps.length === 1, 4000);
     q('#watch-tabs .watch-site.temp .watch-unload').click(); await wait(400);
     document.querySelector(`[data-site="${label.slice(6)}"]`).click(); await wait(400);
-    // a download is refused, and said so
-    await ev("location.href = '/watch/file.zip'"); 
-    const noDownload = await until(async () => /Only PDF, EPUB and text files are saved here/.test(q('#toast').textContent) && !q('#toast').hidden, 5000);
+    // any file goes into Downloads (3.5.0); a second of the same name does not replace the first; a program is asked about first
+    const says = (re) => until(async () => re.test(q('#toast').textContent) && !q('#toast').hidden, 5000);
+    await ev("location.href = '/watch/file.zip'"); const zip1 = await says(/Saved to your Downloads folder: “file( \(\d+\))?\.zip”/);
+    await wait(300); await ev("location.href = '/watch/file.zip?2'"); const zip2 = await until(async () => window.heliumDiagnostics.saved().filter((n) => /^file.*\.zip$/.test(n)).length === 2, 5000);
+    await ev("location.href = '/watch/setup.exe'"); const askedFirst = await says(/wants to save a program: “setup\.exe”/) && !window.heliumDiagnostics.saved().some((n) => /exe$/.test(n));
+    q('#toast button').click(); const thenSaved = await until(async () => window.heliumDiagnostics.saved().some((n) => /^setup.*\.exe$/.test(n)), 6000);
+    const names = window.heliumDiagnostics.saved(), shows = await inv('download_show', { name: names[0] }).then(() => true, () => false), notOthers = await inv('download_show', { name: '../.bashrc' }).then(() => false, () => true);
+    const dlSay = JSON.stringify({ zip1, zip2, askedFirst, thenSaved, shows, notOthers, names, toast: q('#toast').textContent });
+    const noDownload = zip1 && zip2 && new Set(names).size === names.length && askedFirst && thenSaved && shows && notOthers;
     // Stage mode from the app's keyboard: T in, Esc out; the tab gets the whole window
     q('#view .watch-stage').focus();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true })); await wait(400);
@@ -6365,10 +6508,10 @@
     // leave everything closed for the checks after this one
     await inv('watch_clear_data').catch(() => {});
     q('[data-mode=calendar]').click(); await wait(300);
-    await check('Watch: empty at first, https only, a real tab inside the window, new windows kept in it, no downloads, Stage mode, makes way for dialogs, hidden elsewhere (2.8)',
+    await check('Watch: empty at first, https only, a real tab inside the window, new windows kept in it, downloads, Stage mode, makes way for dialogs, hidden elsewhere (2.8)',
       empty && refused && opened && loadedA && placed && popInTab && noDownload && staged && unstaged && stagedFromTab && leftFromTab && madeWay && back && keptOpen && shownAgain && gxFound
         && noneGot && untouched && twoOpen && pausedInBackground && closed && reopened && cleared && passedBy && stoppedOn && removed && undone && saved && cleanOk,
-      `scrolled past without opening ${passedBy}, stopped on it and opened ${stoppedOn}; empty ${empty}; http refused ${refused}; opened ${opened} (${label}), page loaded ${loadedA}, on its box ${placed}; new-window link in the tab ${popInTab}; download refused ${noDownload} (toast “${(q('#toast').textContent || '').slice(0, 60)}”, hidden ${q('#toast').hidden}); Stage by T ${staged}, Esc ${unstaged}, from the tab ${stagedFromTab}/${leftFromTab}; palette over it: hidden ${madeWay}, back ${back}; other section: kept open ${keptOpen}, shown again ${shownAgain}; Opera GX "${gx.slice(0, 50)}"; commands from the page: ${results.length} tried, all refused ${noneGot} (bridge ${report && report.bridge}), data untouched ${untouched}; two open ${twoOpen}, video playing ${playing} then paused in the background ${pausedInBackground}, Unload ${closed}, Wake ${reopened}; Clear data ${cleared} ("${clearedToast.slice(0, 40)}", ${files.length} files left); remove ${removed}, undo ${undone}, saved ${saved}; cleaner ${cleanOk}; left on screen at the start ${leftW}`);
+      `scrolled past without opening ${passedBy}, stopped on it and opened ${stoppedOn}; empty ${empty}; http refused ${refused}; opened ${opened} (${label}), page loaded ${loadedA}, on its box ${placed}; new-window link in the tab ${popInTab}; downloads ${noDownload} ${dlSay} (toast “${(q('#toast').textContent || '').slice(0, 60)}”, hidden ${q('#toast').hidden}); Stage by T ${staged}, Esc ${unstaged}, from the tab ${stagedFromTab}/${leftFromTab}; palette over it: hidden ${madeWay}, back ${back}; other section: kept open ${keptOpen}, shown again ${shownAgain}; Opera GX "${gx.slice(0, 50)}"; commands from the page: ${results.length} tried, all refused ${noneGot} (bridge ${report && report.bridge}), data untouched ${untouched}; two open ${twoOpen}, video playing ${playing} then paused in the background ${pausedInBackground}, Unload ${closed}, Wake ${reopened}; Clear data ${cleared} ("${clearedToast.slice(0, 40)}", ${files.length} files left); remove ${removed}, undo ${undone}, saved ${saved}; cleaner ${cleanOk}; left on screen at the start ${leftW}`);
   });
 
   await safe('Watch collections and sleep (2.9): a 2.8 file becomes one collection, two rows, move by menu and drag, remembered, Ctrl+Tab from inside a site, arrow keys, states, unload keeps the address (pushState), sign-ins kept, the cap sleeps, auto-sleep rules, open/unload ×100', async () => {

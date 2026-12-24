@@ -47,7 +47,7 @@
       const lang = codeLangOf(path);
       const model = monaco.editor.createModel(text, lang);
       t = { path, model, saved: model.getAlternativeVersionId(), lang };
-      model.onDidChangeContent(() => { codePaintTabs(); codeAutoSave(); });
+      model.onDidChangeContent(() => { codePaintTabs(); codeAutoSave(); bcChanged(); });
       cl.open.push(t);
       lspOpened(t);
     }
@@ -88,6 +88,7 @@
     }
     cl.editor.focus();
     codePaintStatus();
+    bcChanged(true);
   }
   function codeAutoSave() {
     if (state.settings.codeAutoSave === false) return;
@@ -379,6 +380,7 @@
     btn('Find', 'Find and replace in this file (Ctrl + F, Ctrl + H)', () => { if (cl.editor) { cl.editor.focus(); cl.editor.trigger('helium', 'actions.find', null); } });
     btn('Go to file', 'Open a file by name (Ctrl + P)', () => codeQuickOpen());
     btn('Commands', 'All of the editor’s commands (F1)', () => { if (cl.editor) { cl.editor.focus(); cl.editor.trigger('helium', 'editor.action.quickCommand', null); } });
+    const by = btn('Bytecode', 'What this file compiles to, beside it: Luau, Python and Rust. The code is not run', bcToggle); by.setAttribute('aria-pressed', bcUI.on ? 'true' : 'false'); by.classList.toggle('on', bcUI.on);
     btn('VS Code', 'Open this file in VS Code itself', () => codeVsCode(cl.active || ''));
     const top = el('div', 'code-top'); top.append(tabs, acts);
     if (!cl.host) { cl.host = el('div', 'code-editor'); }
@@ -391,6 +393,7 @@
     empty.append(er, el('p', 'set-hint code-keys', 'Ctrl + S save · Ctrl + P go to a file · Ctrl + F find · Ctrl + H replace · F1 commands · Ctrl + / comment · Alt + ↑↓ move a line · Ctrl + W close'));
     const main = el('div', 'code-main');
     main.append(cl.open.length ? cl.host : empty);
+    if (bcUI.on && cl.open.length) { main.append(bcPane()); main.classList.add('with-bc'); bcUI.path = ''; }
     const status = el('div', 'code-status');
     wrap.append(top, main, status);
     // after it is on the page: the editor goes into its host

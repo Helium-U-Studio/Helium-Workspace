@@ -7,8 +7,8 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
 const read = (f) => readFileSync(join(__dirname, '..', 'web', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-const LEFT = new Set(['tg-ev', 'wo-tile', 'wo-key', 'pc', 'xo-cell', 'die', 'pip', 'marquee', 'hd-ic', 'lab-mark', 'pj-todo-kind', 'ch-pr', 'lit-net', 'lit-badge', 'watch-dot', 'road-dot', 'sel-count', 'note-colors',
-  'switch', 'lp-current', 'lp-glass', 'look-opt', 'ym-grid', 'box', 'hd-hero', 'flash-thumb', 'split-zone', 'split-mini', 'dpin-row', 'ws-docs', 'gene-aln', 'mcp-switch', 'pv-btn', 'cc-dot', 'mcp-dot', 'hb-dot', 'seq-conf']);
+const LEFT = new Set(['wx-bar', 'tg-ev', 'wo-tile', 'wo-key', 'pc', 'xo-cell', 'die', 'pip', 'marquee', 'hd-ic', 'lab-mark', 'pj-todo-kind', 'ch-pr', 'lit-net', 'lit-badge', 'watch-dot', 'road-dot', 'sel-count', 'note-colors',
+  'switch', 'lp-current', 'lp-glass', 'look-opt', 'ym-grid', 'box', 'hd-hero', 'flash-thumb', 'split-zone', 'split-mini', 'dpin-row', 'ws-docs', 'gene-aln', 'mcp-switch', 'pv-btn', 'sh-well', 'sh-figview', 'rt-size-grid',  'cc-dot', 'mcp-dot', 'hb-dot', 'seq-conf']);
 
 test('no surface, menu or control is left in the Helium look', () => {
   const styles = read('styles.css'), looks = read('looks.css') + (styles.match(/[^{}]*look-(g|glass|water)[^{}]*\{/g) || []).join('\n');

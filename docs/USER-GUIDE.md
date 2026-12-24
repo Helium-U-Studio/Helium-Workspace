@@ -70,7 +70,7 @@ On macOS use Cmd in place of Ctrl.
 
 ## Your background (3.4.1)
 Desktop › **Background**.
-- **Living**: Aurora, Tide, Drift, Night sky, Twinkling stars. Helium draws them itself at your screen's full resolution, so they work offline. In the light theme they have light colours of their own, and Night sky becomes **Above the clouds**. **Follow the time of day**: light in the morning, dark at night.
+- **Living**: Aurora, Tide, Drift, Night sky (its gas drifts slowly), Twinkling stars and, since 3.5, **Under the sea**: fish and sunlight by day, glowing jellyfish at night. Helium draws them itself at your screen's full resolution, so they work offline. In the light theme they have light colours of their own, and Night sky becomes **Above the clouds**. **Follow the time of day**: light in the morning, dark at night.
 - **Your own**: a picture, a GIF, or a video (MP4 with H.264, or WebM; up to 1 GB). A video plays without sound and starts again at its end.
 - **Blur**: of the background itself. Off shows every detail.
 - **Behind glass** (Glass and Water): how blurred it is behind cards, bars and menus. Off: it shows through clearly. Choosing **How clear** in Settings brings that setting's own blur back.
@@ -88,12 +88,23 @@ Desktop › **Background**.
 - **Quick Look** (Space): point at a file on the Desktop, an item in the Library, a Life Note, a sticky note, a card or event, or a paper in Library › Online, and press Space. PDFs show page by page. Nothing is changed or marked as read. On the notes space, tap Space; holding it still moves you around.
 
 ## Widgets and the computer's switches (3.4)
-- **Widgets › Edit** chooses which widgets show and in what order. New ones: a clock (click it for another face), the date, the month, Next up, battery and computer, your day (tasks, focus and habits as rings; click it for Today), world clocks, and the controls.
+- **Make the panel wider (3.5)**: hold its left side and drag. Double-click the side for the usual width. A wider panel has more columns.
+- **Widgets › Edit (3.5)**: drag a widget to move it, pull its lower right corner to size it, press − to remove it. Removed ones wait at the top: press + to bring one back. **Put everything back** starts over. Right-click a widget has the same.
+- With the keyboard: Tab to a widget, then arrows move it, Shift + arrows size it, Delete removes it. On the panel's side, ← and → change the width.
+- A card made lower scrolls inside. A square one can be 1 or 2 columns wide and high.
+- Among them: a clock (click it for another face), the date, the month, Next up, battery and computer, your day (tasks, focus and habits as rings; click it for Today), world clocks, and the controls.
 - **Controls** and the **Control Centre** switch Wi-Fi, Bluetooth, airplane mode, sound, the microphone, brightness, keep awake and Windows dark mode, lock the computer and turn the screen off. What your computer does not let apps change is not shown.
 - **Airplane mode** turns Wi-Fi and Bluetooth off, and brings back the ones that were on. It is Helium's own: Windows' airplane button does not light up. A Bluetooth mouse or keyboard stops working while it is on.
 - **Sound mixer**: one slider for each program that plays sound. Windows only.
 - On a Mac there is no Bluetooth, brightness or mixer.
 - Clock, Controls and Mixer can also be cards on the Desktop: Customise › turn them on.
+
+## Weather (Widgets, needs internet; new card in 3.5)
+- Off until you turn it on. **+ Place** adds a town. Right-click a place, or press Delete on it, to remove it.
+- Behind the card is the sky as it is there now: it follows the weather and the time of day at that place.
+- Drag the hours sideways with the mouse, or use the wheel or the arrow keys. The next 24 hours show, with sunrise and sunset.
+- Each day has a bar from its coldest to its warmest; the dot is the temperature now.
+- **Settings › Online › Sky behind the weather**: moving, a still picture, or none. It moves only while you can see it, and stands still with “Less motion”.
 
 ## Notes beside a PDF (3.3.1)
 - Open a PDF in the Library and press **Notes beside**. Pick a Life Note or press **Start a note for this PDF**. The PDF remembers its note.
@@ -222,6 +233,13 @@ Tick Rain, Wind, Waves, Fire crackle, or a noise, set each one's volume, and pre
 - Link: select some words, press Link, type the address. Ctrl+click a link opens it in your browser.
 - **Export .md** and **Export .html** save a copy other programs can open.
 - Written documents are found by Ctrl+K and by the Library's own search, show a DOC badge, and can be tagged, moved between shelves, deleted and restored like files.
+
+## Tables in what you write (3.5)
+They work in sticky notes, Life Notes, documents, notes beside a PDF, text in the Vault, project pages and the description of cards, tasks and events.
+- Press **Table ▾** in the bar above the text and point at the size you want.
+- Tab goes to the next cell; in the last one it makes a new row. Shift + Tab goes back.
+- Right-click a cell: add or remove rows and columns, sort by this column, make the first row a heading, open it as a sheet for graphs and statistics.
+- Copy cells in Excel or Google Sheets and paste them: they come in as a table.
 
 ## Bookcases
 - A bookcase is a broad category that holds shelves: for example a bookcase "Medicine" with shelves "Anatomy" and "Pharmacology".
@@ -435,13 +453,34 @@ Five tools over one sequence. All of them work with no internet, and nothing you
 - Errors show in the cell: #DIV/0 (divided by zero), #CYCLE (a formula uses itself), #NAME (unknown function), #REF (a cell outside the sheet), #VALUE, #NUM, #ERR.
 - Keys: arrows move, Shift + arrows selects, Enter or F2 edits, Tab moves right, Delete clears, Ctrl + C copies, Ctrl + V pastes (from Excel or Sheets too).
 - **Import CSV** and **Export CSV** (comma, semicolon or tab). **From FASTA** turns a FASTA file into rows of name, length and GC%.
-- **Several charts**: the tabs above the chart switch between up to 6 charts per sheet; **+ Chart** adds one, ✕ removes the one shown.
-- **The chart draws itself** from the first block of numbers and grows as you add rows. Pick Bar, Line, Scatter or **Growth curve (log scale)**. Empty rows and columns are left out.
-- **To chart only some cells**, select them and press **Chart this**, or write them in the box beside it (`A1:D9`). With one cell selected it takes the whole block around it. An empty box means all the numbers again. The charted cells have a dashed frame, and each column's letter has the colour of its line.
-- **Bottom axis**: automatic uses the first column when it has a heading, holds words, or its numbers only go up (or only down). Otherwise that column is drawn too and the rows are counted. You can choose either yourself. **Each row is a series** turns the table round. A heading in the first row becomes the name.
-- **Point at the chart** to read the values. The line under it says which cells are drawn and what was left out.
-- **Picture ▾**: Copy picture, Save as PNG, Put on notes, or Put on a card… Pictures are dark on white.
-- **Pick whole columns or rows** by their letter or number (drag or Shift for more), everything with the corner or Ctrl + A. **Hide chart** gives the sheet the whole height.
+- **Pick whole columns or rows** by their letter or number (drag or Shift for more), everything with the corner or Ctrl + A. Hiding the panel gives the sheet the whole height.
+
+### Graphs (3.5)
+- **The graph draws itself** from the first block of numbers and grows as you add rows. Up to 12 graphs per sheet: **+ Chart** adds one.
+- **Choose a kind** from the list. *Over time or dose*: line, growth curve, scatter, dose–response, area. *Compare groups*: means with error bars, dots, box, violin, before and after. Also bars, pie, donut, radar, histogram, density, heatmap, correlation table, survival, volcano and principal components.
+- **Lay out your numbers with a column for each group.** The heading is the name. Columns called `WT 1`, `WT 2`, `WT 3` are one group measured three times: a line graph draws their mean and shades the spread.
+- **Error**: SD, SEM, 95% confidence, the range, or none; as bars or as shading. The graph's note says which one it is.
+- **Fitted line**: straight, curved, exponential, logistic, dose–response and more, with its equation and R² if you want them.
+- **Significance**: compares the groups and draws brackets with stars or p values. It is worked out again every time a cell changes.
+- **One panel for each group** puts them side by side on the same axes. You can also set log axes, the ends of each axis, a line to compare with, colours (one set is safe for colour blindness) and italic names.
+- **Point at the graph** to read the values. The line under it says which cells are drawn and what was left out.
+- **To draw only some cells**, select them and press **Chart this**, or write them in the box (`A1:D9`). An empty box means all the numbers.
+- **Picture ▾**: copy, PNG at three times the size, SVG, put it on notes or on a card, or **One figure of all graphs** with the letters A, B, C. Pictures are dark on white.
+
+### Statistics (3.5)
+1. Open the **Statistics** tab beside Graphs.
+2. Pick a test, or leave **Suggest a test**: it looks at how many groups there are and how the numbers are spread, and says why.
+3. Read the answer: one sentence, then the numbers, then what the test assumes and what was left out.
+4. **Copy**, or **Put it in ▾** a note, a document, a card or a new sheet. **Show on the graph** draws the same comparison.
+- Empty cells and words are left out and counted, never read as 0.
+- A small p value says that a difference this large would be rare if there were none. It does not say how important it is; that is why the size of the difference is always beside it.
+- Very large tables in Fisher's test are estimated from 200,000 random tables, and the answer says so.
+
+### Plate reader files (3.5)
+1. **Plate reader…** and choose the file your reader exported (.csv or .txt; save an Excel file as CSV first).
+2. Drag over wells, type a name and press **Name them**. Wells with the same name are replicates.
+3. Mark the wells without cells as **Blank**. **Take the blank off** is ticked by itself.
+4. **Make the sheet**: time in the first column, then a column for each replicate. Helium remembers your marks for the next plate.
 
 ## Gmail alerts (Widgets › Gmail; needs internet; Windows only)
 - **Set up**: type your Gmail address and an **app password**. Make one in your Google account: Security › 2-Step Verification (must be on) › App passwords. Your normal password will not work. **How to get an app password** opens that page.
@@ -557,6 +596,8 @@ Write and save code files in the VS Code editor. **New file** / **New folder** (
 **A project folder (2.8):** the **Folder** list at the top of the Explorer picks Helium's own folder or a project you added on the Desktop. In a project you edit its real files: saving writes straight into them, `.git`, `node_modules` and `target` are hidden, links that lead outside the project are refused, and a deleted file waits in Helium's trash (never inside your repository) until Helium restarts, so Undo works until then. The workspace lock does not encrypt a project's files.
 
 **Language servers (2.9):** for Luau, Rust and Python files the editor gets suggestions as you type, hover notes, problems underlined, **Go to Definition** (F12 or Ctrl+click, also into another file of the folder) and parameter hints. Luau works straight away and offline, with the Roblox types (Helium ships luau-lsp). Rust needs rust-analyzer (`rustup component add rust-analyzer`); Python needs pyright (`npm install -g pyright` or `pip install pyright`) or pylsp. JavaScript and TypeScript use the editor's own checker. The status bar shows the server's state; press it to restart the server or turn it off for that language. With the workspace lock on, the server only sees the open files of Helium's own code folder (the rest are sealed); a project folder is seen whole. Rust's server runs the project's build scripts, as VS Code does: open only projects you trust.
+
+**Bytecode (3.5):** press **Bytecode** beside an open Luau, Python or Rust file to see what it becomes, next to your code. Click an instruction to go to its line; point at it to read what it does. Luau also has its machine code and the compiler's remarks, and works offline with nothing to install. Python needs Python on your computer, Rust needs `rustc`. Your code is compiled, never run.
 
 ## Lab › API strips (2.7 test 2)
 Press **+ API 20 E** (or 20 NE, Staph, 20 Strep, 50 CH) for a new strip and name it. Click each well as you read it: first + (positive), then − (negative), then back to not read; or focus a well and press + or −. Hover a well for its positive and negative colours and any reagent. The numerical profile builds under the wells in its groups of three; wells not read count as negative. Look the profile up with **Look it up on apiweb** (needs internet and a bioMérieux apiweb account) or in the printed Analytical Profile Index: Helium does not name the organism. API 50 CH has no profile: enter its + and − in apiweb. **Add to notebook** writes the results into today's Lab notebook entry; **Tick in Sequence ID** makes a run with the Gram stain and oxidase.
@@ -731,7 +772,8 @@ Helium does not read these sites; it shows them.
 - **Unload** (the × on a tab, the Unload button, or right-click › Unload, Unload all except this, Unload collection) stops a tab's page and sound and frees its memory, but keeps the tab: pick it again and it wakes on the page it was on, still signed in. Helium keeps at most 6 tabs loaded and puts the one you used longest ago to sleep, saying so. Hidden tabs also go to sleep after 10 minutes (Settings › Privacy › Internet: put hidden tabs to sleep: never, 5, 10 or 30 minutes), but never the one showing, never in Stage mode and never one playing sound.
 - **The browser bar (3.3.1)**, also in Lab › Online and Library › Browser: type an address, or words to search for (with the first site of your web searches). ‹ › ⟳ go back, forward and reload. **+ New tab** opens a tab that is not kept when Helium closes; the star keeps its page as one of your sites.
 - **Links and pop-ups (3.3.1):** a link you click that asks for a new window opens in a new tab. Anything else that tries is a pop-up: it is blocked, the page you are on stays, and the bar says “1 pop-up blocked”. Press that to open it, or to let this site open pop-ups in new tabs from now on.
-- **Files (3.3.1):** PDF, EPUB and plain text files go into your Library. When a tab shows a PDF, the page-with-an-arrow button saves it there. Other kinds are not saved: Helium offers to open the link in your own browser.
+- **Files (3.5):** PDF, EPUB and plain text files go into your Library. Every other kind goes into your computer's Downloads folder. A program (such as .exe) asks first. Nothing is overwritten: a second copy gets a number. **Downloads** lists them; **Show it** opens the folder with the file selected. When a tab shows a PDF, the page-with-an-arrow button saves it to the Library.
+- **Sign-ins are kept** when you close Helium, until you press Clear browsing data or the site itself signs you out.
 - **Open in Opera GX** opens the page the tab is on in Opera GX (it needs Opera GX on your Desktop, which happens by itself when it is installed). Opera GX itself cannot be put inside Helium: no program can host another browser.
 - Sites that use DRM (Netflix, Disney+, Prime Video and similar) may refuse to play inside Helium. That is their choice; Helium does not work around it.
 - Right-click a tab, or select it and press Delete, to remove it (Undo is offered). **Settings › Privacy › Clear browsing data** signs you out of every site and deletes what they stored. That data is not encrypted by the workspace lock.

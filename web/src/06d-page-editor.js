@@ -6,7 +6,6 @@
   const PAGE_PIC_MAX = 2400; // pixels on the longer side; bigger pictures are made smaller first
   const PAGE_PASTE_MAX = 2 * 1024 * 1024; // characters of pasted HTML looked at
   const PAGE_OUT_MS = 350; // the outline and word count follow the typing after this long
-  const PAGE_TABLE_ROWS = 200; // a table larger than this belongs in a sheet
   const pgHtml = (body) => sanitize(body.innerHTML, { pages: true });
 
   // stops what the open editor started (one timer); its elements go with the redraw
@@ -237,18 +236,10 @@
     body.addEventListener('keydown', (e) => {
       const li = pgAt(body, 'li[data-check]');
       if (li && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); return pgTick(li, body); } // Ctrl + Enter ticks the line
-      const cell = pgAt(body, 'td, th');
-      if (cell && e.key === 'Tab') {
-        e.preventDefault();
-        const cells = [...cell.closest('table').querySelectorAll('td, th')], i = cells.indexOf(cell) + (e.shiftKey ? -1 : 1);
-        if (i >= cells.length) { pgTable(body, 'row'); return; }
-        if (i >= 0) { const r = document.createRange(); r.selectNodeContents(cells[i]); r.collapse(false); const s = document.getSelection(); s.removeAllRanges(); s.addRange(r); }
-      }
     });
     body.addEventListener('contextmenu', (e) => {
       const t = e.target;
       if (t.tagName === 'IMG') { e.preventDefault(); pgUI.img = t; return showMenu(e.clientX, e.clientY, pgPicRows(body, now)); }
-      if (t.closest && t.closest('td, th')) { trackRtSelection(); e.preventDefault(); showMenu(e.clientX, e.clientY, pgTableRows(body)); }
     });
   }
   // the element around the caret that matches, inside this text
@@ -279,7 +270,6 @@
     };
     tool('☑ Checklist', 'Checklist (Ctrl + Enter ticks a line)', () => pgChecklist(body));
     tool('Picture ▾', 'Add a picture, or change the one that is selected', (x, y) => showMenu(x, y, pgPicRows(body, now)));
-    tool('Table ▾', 'Add a table, or change the one the caret is in', (x, y) => showMenu(x, y, pgTableRows(body)));
     tool('Link', 'Turn the selected text into a web link', () => askName({ heading: 'Add a link', stay: true, name: '', maxLength: 500, placeholder: 'https://…', onSave: (text) => {
       const url = safeLink(text);
       if (!url) return toast('That doesn’t look like a web address.');
@@ -311,36 +301,6 @@
       { label: 'Describe it (for screen readers)…', fn: () => askName({ heading: 'What does the picture show?', stay: true, name: img.alt || '', maxLength: 300, allowEmpty: true, placeholder: 'A short description', onSave: (t) => { img.alt = t.trim(); pgChanged(body); } }) },
       { label: 'Use as the banner', fn: () => { const before = snapshot(); now().banner = img.dataset.file; save(); render(); undoable('Changed the banner', before); } },
       { label: 'Remove the picture', danger: true, fn: () => { img.remove(); pgUI.img = null; pgChanged(body); } }] : [{ label: 'Click a picture to change its size', disabled: true, fn() {} }])];
-  }
-  function pgTableRows(body) {
-    const cell = pgAt(body, 'td, th');
-    const act = (what) => () => pgTable(body, what);
-    return [{ label: 'New table (3 × 3)', fn: act('new') }, ...(cell ? [null, { label: 'Add a row below', key: 'Tab', fn: act('row') }, { label: 'Add a column to the right', fn: act('col') }, { label: 'First row as headings', fn: act('head') }, null,
-      { label: 'Delete this row', danger: true, fn: act('delrow') }, { label: 'Delete this column', danger: true, fn: act('delcol') }, { label: 'Delete the table', danger: true, fn: act('del') }] : [])];
-  }
-  function pgTable(body, what) {
-    if (what === 'new') {
-      const row = (t) => `<tr>${`<${t}><br></${t}>`.repeat(3)}</tr>`;
-      return rtApply(body, 'insertHTML', `<table><tbody>${row('th')}${row('td')}${row('td')}</tbody></table><p><br></p>`);
-    }
-    const cell = pgAt(body, 'td, th');
-    if (!cell) return;
-    const table = cell.closest('table'), tr = cell.parentElement, rows = [...table.querySelectorAll('tr')], at = [...tr.children].indexOf(cell);
-    const blank = (tag) => { const c = document.createElement(tag); c.append(document.createElement('br')); return c; };
-    let to = null;
-    if (what === 'row') {
-      if (rows.length >= PAGE_TABLE_ROWS) return toast(`A table here holds ${PAGE_TABLE_ROWS} rows. Library › Sheets is better for more.`);
-      const n = document.createElement('tr');
-      for (let i = 0; i < tr.children.length; i++) n.append(blank('td'));
-      tr.after(n);
-      to = n.children[0];
-    } else if (what === 'col') for (const r of rows) { const c = r.children[at]; if (c) c.after(blank(c.tagName)); else r.append(blank('td')); }
-    else if (what === 'head') for (const c of [...rows[0].children]) { const n = document.createElement(c.tagName === 'TH' ? 'td' : 'th'); n.append(...c.childNodes); c.replaceWith(n); }
-    else if (what === 'delrow') { if (rows.length > 1) tr.remove(); else table.remove(); }
-    else if (what === 'delcol') { if (tr.children.length > 1) for (const r of rows) { if (r.children[at]) r.children[at].remove(); } else table.remove(); }
-    else if (what === 'del') table.remove();
-    if (to) { const r = document.createRange(); r.setStart(to, 0); r.collapse(true); const s = document.getSelection(); s.removeAllRanges(); s.addRange(r); }
-    pgChanged(body);
   }
   function pgLinkPage(body, p, x, y) {
     askName({ heading: 'Link to a page', stay: true, name: '', maxLength: 80, placeholder: 'Part of its title', onSave: (text) => {

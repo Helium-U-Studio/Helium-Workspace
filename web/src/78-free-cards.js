@@ -43,7 +43,7 @@
       if (Math.abs(dx) + Math.abs(dy) < 2) continue;
       c.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 230, easing: 'cubic-bezier(.2, .8, .25, 1)' });
     }
-    if (wall.gl) for (let t = 40; t <= 240; t += 40) setTimeout(wallLater, t);
+    wallFollow(260);
   }
   // the places of the cards as they are on the screen, for the first time one is moved
   function freeFromScreen(grid) {
@@ -160,7 +160,7 @@
       if (ok) freeSave(g.map); else if (deskLook().free) freeGlide(grid, g.base, c); else renderDesktop();
       const b = c.getBoundingClientRect();
       if (!calmMotion() && ok) c.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(1.02)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2, .9, .3, 1.15)' });
-      if (wall.gl) for (let t = 0; t <= 280; t += 40) setTimeout(wallLater, t);
+      wallFollow(300);
       // the press that ended the drag must not also open the menu
       const swallow = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
       document.addEventListener('click', swallow, { capture: true, once: true });

@@ -4395,6 +4395,7 @@
   reduceMQ.addEventListener('change', () => applySettings());
   function setPref(key, value) {
     state.settings[key] = value;
+    if (key === 'lookClear') delete state.settings.glassBlur; // it brings a blur of its own
     save();
     if (key === 'quickCapture') return applyQuickHotkey().then(render);
     if (key === 'ytReroute') return applyReroute().then(render);
@@ -6425,6 +6426,7 @@
   function closeWidgets() {
     if (PANE) return paneAsk('closeWidgets');
     const p = $('#widgets');
+    if (p.contains(document.activeElement)) document.activeElement.blur(); // a box still in focus would keep the panel from being drawn again
     p.classList.remove('open');
     chessEndWorker(); // the computer stops thinking with the panel shut; it picks up when the Games card is shown again
     setTimeout(() => { if (!p.classList.contains('open')) p.hidden = true; }, 220);
@@ -13345,22 +13347,39 @@
     ['Helium', '#5b7cfa', '#bb6bd9', 135], ['Dusk', '#f2994a', '#bb6bd9', 160], ['Lagoon', '#2f9fb8', '#4cc38a', 135],
     ['Midnight', '#0f1729', '#3a2a5c', 180], ['Ember', '#e5484d', '#f2c14a', 120], ['Forest', '#1f5135', '#6aa84f', 150],
   ];
+  const DESK_BLUR_MAX = 60; // px
   const DESK_BG_MAX_BYTES = 25 * 1024 * 1024;
   const DESK_BG_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+  // a GIF, or a WebP or PNG with more than one frame: it says so near its start
+  async function deskMoves(blob) {
+    const head = String.fromCharCode(...new Uint8Array(await blob.slice(0, 4096).arrayBuffer()));
+    return head.startsWith('GIF8') || (head.startsWith('RIFF') && head.slice(0, 64).includes('ANIM')) || head.includes('acTL');
+  }
+  // can this computer play it? Asked before it becomes the background
+  const VIDEO_TRY_MS = 8000;
+  function deskPlays(url) {
+    return new Promise((done) => {
+      const v = document.createElement('video');
+      const end = (ok) => { clearTimeout(timer); v.onloadeddata = v.onerror = null; v.removeAttribute('src'); v.load(); done(ok); };
+      const timer = setTimeout(() => end(false), VIDEO_TRY_MS);
+      v.muted = true; v.preload = 'auto'; v.onloadeddata = () => end(v.videoWidth > 0); v.onerror = () => end(false);
+      v.src = url;
+    });
+  }
   const bgHex = (v, d) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d);
   const bgNum = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
   // what settings.deskBg may hold; anything else falls back to the default look
   function cleanDeskBg(b) {
     const o = b && typeof b === 'object' ? b : {};
-    const kind = ['default', 'gradient', 'image', 'live'].includes(o.kind) ? o.kind : 'default';
+    const kind = ['default', 'gradient', 'image', 'video', 'live'].includes(o.kind) ? o.kind : 'default';
     const file = typeof o.file === 'string' && /^[\w .()-]{1,240}$/.test(o.file) && !o.file.includes('..') ? o.file : '';
-    return { kind: kind === 'image' && !file ? 'default' : kind, a: bgHex(o.a, '#5b7cfa'), b: bgHex(o.b, '#bb6bd9'), angle: bgNum(o.angle, 0, 360, 135), file, dim: bgNum(o.dim, 0, 80, 25), live: Wall.known(o.live), day: o.day !== false };
+    return { kind: (kind === 'image' || kind === 'video') && !file ? 'default' : kind, a: bgHex(o.a, '#5b7cfa'), b: bgHex(o.b, '#bb6bd9'), angle: bgNum(o.angle, 0, 360, 135), file, dim: bgNum(o.dim, 0, 80, 25), blur: bgNum(o.blur, 0, DESK_BLUR_MAX, 0), anim: kind === 'image' && (o.anim === true || /\.gif$/i.test(file)), live: Wall.known(o.live), day: o.day !== false };
   }
   // the CSS background for it, or '' for the default look. A living wallpaper is drawn behind the
   // page (76-looks.js), so the view itself has none
   function deskBgCss(bg) {
-    const veil = (p) => `linear-gradient(color-mix(in srgb, var(--bg) ${p}%, transparent), color-mix(in srgb, var(--bg) ${p}%, transparent))`;
-    if (bg.kind === 'live') return 'none';
+    const veil = (p) => `linear-gradient(color-mix(in srgb, var(--bg) calc(${p}% * var(--veil, 1)), transparent), color-mix(in srgb, var(--bg) calc(${p}% * var(--veil, 1)), transparent))`;
+    if (bg.kind === 'live' || bg.kind === 'video') return 'none';
     if (bg.kind === 'gradient') return `${veil(bg.dim)}, linear-gradient(${bg.angle}deg, ${bg.a}, ${bg.b})`;
     if (bg.kind === 'image' && api && api.mediaUrl) {
       const url = api.mediaUrl(bg.file);
@@ -13419,7 +13438,7 @@
       // living wallpapers: drawn by Helium, so they need no internet (76-looks.js)
       const living = el('div', 'dbg-swatches');
       const still = swatches.children.length;
-      for (const [id, name] of Wall.LIVE) sw(name, Wall.css(id, Wall.hourOf(new Date(), bg.day)), bg.kind === 'live' && bg.live === id, () => setDeskBg({ kind: 'live', live: id }));
+      for (const [id] of Wall.LIVE) sw(Wall.nameOf(id, wallLight()), wallThumb(id) ? `url("${wallThumb(id)}") center / cover` : Wall.css(id, 22), bg.kind === 'live' && bg.live === id, () => setDeskBg({ kind: 'live', live: id }));
       living.append(...[...swatches.children].slice(still));
       const liveHead = el('h3', 'dcu-h', 'Living');
       const dayRow = el('div', 'dbg-own');
@@ -13435,7 +13454,7 @@
       const file = el('input'); file.type = 'file'; file.accept = DESK_BG_TYPES.join(','); file.hidden = true;
       const choose = el('button', 'btn', bg.kind === 'image' ? 'Change picture…' : 'Choose a picture…'); choose.type = 'button';
       choose.onclick = () => file.click();
-      const note = el('span', 'set-hint', bg.kind === 'image' ? 'Your picture is the background.' : 'PNG, JPEG, WebP or GIF, up to 25 MB. It is copied into Helium’s own folder.');
+      const note = el('span', 'set-hint', bg.kind === 'image' ? 'Your picture is the background.' : bg.kind === 'video' ? 'Your video is the background. It plays without sound, and stands still when Helium is not in front.' : 'PNG, JPEG, WebP or GIF up to 25 MB, or an MP4 or WebM video up to 1 GB. It is copied into Helium’s own folder.');
       note.setAttribute('aria-live', 'polite');
       file.onchange = async () => {
         const f = file.files && file.files[0];
@@ -13448,18 +13467,44 @@
         try {
           const r = await api.mediaSave(f);
           if (!r || r.kind !== 'image') { note.textContent = 'Helium could not use that picture.'; return; }
-          setDeskBg({ kind: 'image', file: r.file });
+          setDeskBg({ kind: 'image', file: r.file, anim: await deskMoves(f) });
           paint();
         } catch (err) { console.warn('desktop background', err); note.textContent = 'Could not copy the picture.'; }
       };
-      pic.append(el('span', 'set-label', 'Picture'), choose, file, note);
+      const film = el('button', 'btn', bg.kind === 'video' ? 'Change video…' : 'Choose a video…'); film.type = 'button'; film.dataset.dbg = 'video';
+      film.onclick = async () => {
+        if (!api || !api.mediaAdd) { note.textContent = 'This needs the desktop app.'; return; }
+        film.disabled = true;
+        try {
+          const got = (await api.mediaAdd()).items[0];
+          if (!got) return;
+          if (got.kind === 'image') setDeskBg({ kind: 'image', file: got.file, anim: await fetch(api.mediaUrl(got.file)).then((r) => r.blob()).then(deskMoves) });
+          else if (got.kind !== 'video') { note.textContent = 'That is not a video.'; return; } else {
+            note.textContent = 'Trying it…';
+            if (!await deskPlays(api.mediaUrl(got.file))) { note.textContent = 'This computer cannot play that video here. MP4 (H.264) and WebM work.'; return; }
+            setDeskBg({ kind: 'video', file: got.file });
+          }
+          paint();
+        } catch (err) { console.warn('desktop background', err); note.textContent = 'Could not copy the video.'; } finally { film.disabled = false; }
+      };
+      pic.append(el('span', 'set-label', 'Your own'), choose, film, file, note);
       // how much the background is softened so text stays readable
       const dimRow = el('div', 'dbg-own');
       const dim = el('input'); dim.type = 'range'; dim.min = '0'; dim.max = '80'; dim.step = '5'; dim.value = String(bg.dim); dim.setAttribute('aria-label', 'Soften the background');
       dim.oninput = () => setDeskBg({ dim: Number(dim.value) });
       dim.disabled = bg.kind === 'default';
       dimRow.append(el('span', 'set-label', 'Soften'), dim);
-      body.append(el('h3', 'dcu-h', 'Still'), swatches, liveHead, living, ...(bg.kind === 'live' ? [dayRow] : []), own, pic, dimRow);
+      const slide = (label, key, max, value, set, hint, off) => {
+        const row = el('div', 'dbg-own'), r = el('input'), says = el('span', 'dbg-num', value ? String(value) : 'Off');
+        r.type = 'range'; r.min = '0'; r.max = String(max); r.step = '1'; r.value = String(value); r.disabled = !!off; r.dataset.dbg = key; r.setAttribute('aria-label', label);
+        r.oninput = () => { const v = Number(r.value); says.textContent = v ? String(v) : 'Off'; set(v); };
+        row.append(el('span', 'set-label', label), r, says, el('span', 'set-hint', hint));
+        return row;
+      };
+      const plain = bg.kind === 'default' || bg.kind === 'gradient';
+      const blurRow = slide('Blur', 'blur', DESK_BLUR_MAX, bg.blur, (v) => setDeskBg({ blur: v }), plain ? 'For pictures, videos and the living backgrounds.' : 'Of the background itself. Off shows every detail.', plain);
+      const glassRow = lookNow() === 'current' ? null : slide('Behind glass', 'glass', 100, Number.isFinite(state.settings.glassBlur) ? state.settings.glassBlur : { clear: 23, balanced: 50, frosted: 75 }[lookClear()], (v) => { state.settings.glassBlur = v; save(); lookApply(); }, 'How blurred the background is behind cards, bars and menus. Off: it shows through clearly.');
+      body.append(el('h3', 'dcu-h', 'Still'), swatches, liveHead, living, ...(bg.kind === 'live' ? [dayRow] : []), own, pic, blurRow, ...(glassRow ? [glassRow] : []), dimRow);
     };
     paint();
     const foot = el('div', 'modal-foot');
@@ -27418,31 +27463,48 @@
   // controls as on an iPhone. Since 3.4 both reach every section, and the controls differ too
   // (web/looks.css); the words of a document, code and PDFs lie on a nearly solid sheet.
   //
-  // The background is one element behind the whole page (#wall). For Glass over a still background
-  // it is plain CSS. For Water, and for the living wallpapers, it holds a canvas drawn with WebGL:
-  // the wallpaper into a texture, a blurred copy of it, then both onto the screen with the panes'
-  // shapes (docs/ARCHITECTURE.md, "Looks and the wall"). Without WebGL, Water looks like Glass.
+  // The background is one element behind the whole page (#wall), and the panes on it are drawn with
+  // WebGL: the wallpaper into a small texture, a blurred copy of it, then each pane from the two.
+  // Two canvases (3.4.1), so that a pane never comes apart from the words on it:
+  //   back   in #wall: the wallpaper, and the panes that stay where they are (bars, the sheet)
+  //   cards  inside the scrolled Desktop, a little taller than the window: the Desktop's panes. The
+  //          browser scrolls it with the words, without waiting for a script; what is seen through
+  //          a pane follows a frame later, which cannot be noticed.
+  // Glass takes only the soft picture from here (its colour and rim are CSS), which costs far less
+  // than a blur of its own under every card, done again for every frame. Without WebGL both looks
+  // are plain CSS (docs/ARCHITECTURE.md, "Looks and the wall").
   //
-  // Ownership: `wall` holds the one canvas, its context, one animation frame and one timer at most.
-  // wallStop() lets all of them go; nothing runs while the page is hidden or another app is in front.
+  // Ownership: `wall` holds the two layers, one animation frame and one timer at most. wallClose()
+  // lets all of them go; nothing runs while the page is hidden or another app is in front.
   const LOOKS = [['current', 'Helium'], ['glass', 'Glass'], ['water', 'Water']];
   const LOOK_CLEAR = [['clear', 'Clear'], ['balanced', 'Balanced'], ['frosted', 'Frosted']];
-  const WALL_LIVE_MS = 80; // a living wallpaper is redrawn about 12 times a second: it moves slowly
-  const WALL_LIVE_W = 720; // …and drawn small, since it has no sharp edges
-  const WALL_STARS_W = 1600; // stars do have
+  // how a moving background is drawn: [ms between drawings, share of the screen's pixels]. It starts
+  // at the first and goes down a step when the computer cannot keep up. Never far down: it should
+  // stay sharp (3.4.0 went to 0.4 on every computer, by mistake)
+  const WALL_STEPS = [[33, 1], [50, 1], [80, 1], [80, 0.75]];
+  const WALL_NO_CARD = [120, 0.5]; // the "graphics card" is the processor
+  const WALL_AGAIN_MS = 60 * 1000; // a step up is tried again after this, then after twice as long…
+  const WALL_PANEL_MS = 80; // with a panel open over it
+  const WALL_BUSY_MS = 160; // it waits this long after a scroll, so that all the time there is goes to that
+  const WALL_PRESS_MS = 450; // …and this long after a press: something is opening
+  const WALL_FULL_W = 2560; // living wallpapers are drawn at the screen's own size, up to this
+  const WALL_BEHIND_W = 480; // what is only seen softly, through a card
   const WALL_PIC_W = 2048; // your own picture, at most this wide on the graphics card
   const WALL_SOFT = 6; // the blurred copy is this many times smaller
+  const GLASS_BLUR_PX = 48; // the blur behind glass at 100
   const WALL_DAY_MS = 5 * 60 * 1000; // a still picture of a living wallpaper follows the clock this often
-  const WALL_PANES = 32; // panes bent at once; more than a full Desktop has
-  const WALL_SLOW_MS = 42; // frames slower than this for a while: draw with fewer pixels
-  const WALL_SURFACES = '.sidebar, .hd-card, .hd-find, .hd-act, .hd .web-bar, .hd .pj-strip, .dt-panel, body.sheet > #view';
+  const WALL_PANES = 80; // panes drawn at once; more than a full Desktop has
+  const WALL_SPARE = 260; // px of cards drawn above and below what is seen, for a fast scroll
+  const WALL_SLOW_MS = 28; // frames this much later than asked for, for a while: draw less
+  const WALL_FIXED = '.sidebar, body.look-glass:not(.fs-hide) > .titlebar, body.sheet > #view';
+  const WALL_CARDS = '.hd-card, .hd-find, .hd-act, .web-bar, .pj-strip, .dt-panel';
   const seeThroughMQ = window.matchMedia('(prefers-reduced-transparency: reduce)');
   seeThroughMQ.addEventListener('change', () => lookApply());
   // the look in force: high contrast, and a computer that asks for less transparency, keep Current
   const lookSet = () => (LOOKS.some(([k]) => k === state.settings.look) ? state.settings.look : 'current');
   const lookNow = () => (state.settings.contrast === 'high' || seeThroughMQ.matches ? 'current' : lookSet());
   const lookClear = () => (LOOK_CLEAR.some(([k]) => k === state.settings.lookClear) ? state.settings.lookClear : 'balanced');
-  const wall = { box: null, canvas: null, gl: null, raf: 0, timer: 0, day: 0, time: 40, last: 0, fresh: true, scale: 1, slow: 0, prev: 0, pic: null, draws: 0, broken: false, watch: null, settle: 0, blurred: false };
+  const wall = { box: null, hold: null, back: null, cards: null, gl: null, raf: 0, timer: 0, day: 0, time: 40, last: 0, scale: 1, slow: 0, prev: 0, every: 33, due: 33, level: 0, since: 0, again: WALL_AGAIN_MS, noCard: false, media: null, parked: 0, draws: 0, broken: false, watch: null, settle: 0, blurred: false, busy: 0, follow: 0, lay: true, fixed: [], move: null };
 
   function lookApply() {
     const look = lookNow(), b = document.body.classList;
@@ -27450,156 +27512,344 @@
     b.toggle('look-glass', look === 'glass');
     b.toggle('look-water', look === 'water');
     for (const [k] of LOOK_CLEAR) b.toggle(`look-${k}`, look !== 'current' && lookClear() === k);
+    const glass = wallGlass();
+    if (glass.px === null) document.body.style.removeProperty('--g-blur'); else document.body.style.setProperty('--g-blur', `${glass.px.toFixed(1)}px`);
     wallApply();
+  }
+  // How soft what lies behind glass is: as How clear has it, or your own amount (0: not at all).
+  // `clear`: how much of the sharp picture is in it; `k`: how wide the blur of the rest is
+  function wallGlass() {
+    const own = state.settings.glassBlur, c = lookClear();
+    if (Number.isFinite(own)) { const px = Math.max(0, Math.min(100, own)) / 100 * GLASS_BLUR_PX; return { px, clear: Math.max(0, 1 - px / 10), k: Math.max(0.25, px / 24) }; }
+    return lookNow() === 'water' ? { px: null, clear: { clear: 0.55, balanced: 0.12, frosted: 0 }[c], k: 1 } : { px: null, clear: 0, k: { clear: 0.55, balanced: 1, frosted: 1.5 }[c] };
   }
   const wallBg = () => cleanDeskBg(state.settings.deskBg);
   // a part of a split view has a background only while it shows the Desktop
-  const wallWanted = () => { const desk = state.mode === 'desktop', live = wallBg().kind === 'live'; return lookNow() !== 'current' ? desk || !PANE : desk && live; };
+  const wallWanted = () => { const desk = state.mode === 'desktop', bg = wallBg(); return lookNow() !== 'current' ? desk || !PANE : desk && (bg.kind === 'live' || bg.kind === 'video' || (bg.kind === 'image' && bg.blur > 0)); };
+  const wallLight = () => document.body.classList.contains('light');
+  const wallHour = (bg) => Wall.hourOf(new Date(), bg.day, wallLight());
   function wallApply() {
-    const on = wallWanted(), bg = wallBg(), water = lookNow() === 'water';
+    const on = wallWanted(), bg = wallBg(), look = lookNow();
     document.body.classList.toggle('wall-on', on);
     // every section but the Desktop lies on one sheet; a part of a split view lies on its window's
-    document.body.classList.toggle('sheet', lookNow() !== 'current' && state.mode !== 'desktop' && !PANE);
-    if (!on) return wallStop();
+    document.body.classList.toggle('sheet', look !== 'current' && state.mode !== 'desktop' && !PANE);
+    if (!on) return wallPark();
+    clearTimeout(wall.parked); wall.parked = 0;
+    if (wall.box && !wall.box.isConnected) { document.body.prepend(wall.box); wall.lay = true; }
     if (!wall.box) { wall.box = el('div'); wall.box.id = 'wall'; wall.box.setAttribute('aria-hidden', 'true'); document.body.prepend(wall.box); }
-    // where drawing is not possible, or not needed, plain CSS does it
-    wall.box.style.background = bg.kind === 'live' ? Wall.css(bg.live, Wall.hourOf(new Date(), bg.day)) : deskBgCss(bg);
-    if ((water || bg.kind === 'live') && wallOpen()) {
-      wall.fresh = true;
-      wallLater();
+    // the living ones are drawn, a picture or a video is an element of its own, the rest is CSS
+    wall.box.style.background = bg.kind === 'live' ? Wall.css(bg.live, wallHour(bg), wallLight()) : bg.kind === 'gradient' ? deskBgCss(bg) : '';
+    wallMedia(bg);
+    // a wallpaper without fine detail looks the same blurred: small controls on it need no blur
+    document.body.classList.toggle('wall-soft', bg.kind === 'default' || bg.kind === 'gradient');
+    // a GIF moves by itself and cannot be read frame by frame: glass over it is plain CSS
+    if ((bg.kind === 'live' || (look !== 'current' && !bg.anim)) && wallOpen()) {
+      wallHang();
+      wallLater(true);
       // sections slide in and cards settle: the panes are measured again when they have
       clearTimeout(wall.settle);
       wall.settle = setTimeout(wallLater, 320);
-      wallRun();
     } else wallClose();
-    document.body.classList.toggle('wall-gl', !!wall.gl && water);
+    wallRun();
+    document.body.classList.toggle('wall-gl', !!wall.gl && look !== 'current');
+  }
+  // Your own picture or video, as an element behind everything: the browser shows it at its own
+  // quality and plays a video without a script. The veil on it is Soften.
+  function wallMedia(bg) {
+    const want = (bg.kind === 'image' || bg.kind === 'video') && api && api.mediaUrl && api.mediaUrl(bg.file) ? `${bg.kind}|${bg.file}` : '';
+    if (wall.media && wall.media.key !== want) wallUnmedia();
+    if (!want) return;
+    if (!wall.media) {
+      const node = el(bg.kind === 'video' ? 'video' : 'div', 'wall-media'), veil = el('div', 'wall-veil'), url = api.mediaUrl(bg.file);
+      if (bg.kind === 'video') {
+        node.crossOrigin = 'anonymous'; node.muted = true; node.loop = true; node.playsInline = true; node.preload = 'auto'; node.disablePictureInPicture = true;
+        node.onloadeddata = () => { wallLater(true); wallRun(); };
+        node.src = url;
+      } else node.style.backgroundImage = `url("${url.replace(/["\\\n]/g, '')}")`;
+      wall.media = { key: want, node, veil };
+      wall.box.prepend(node, veil);
+    }
+    const { node, veil } = wall.media;
+    node.style.filter = bg.blur ? `blur(${bg.blur}px)` : '';
+    // larger than the window, so that its soft edge is outside
+    node.style.left = node.style.top = `${-2 * bg.blur}px`; node.style.width = node.style.height = `calc(100% + ${4 * bg.blur}px)`;
+    veil.style.opacity = String(wallDim(bg));
+  }
+  function wallUnmedia() {
+    const m = wall.media;
+    if (!m) return;
+    wall.media = null;
+    if (m.key.startsWith('video')) { m.node.onloadeddata = null; m.node.pause(); m.node.removeAttribute('src'); m.node.load(); } // lets go of the file and the decoder
+    m.node.remove(); m.veil.remove();
+  }
+  // a veil of the page's own colour. Over the light theme half of it does as much
+  const wallDim = (bg) => bg.dim / 100 * (wallLight() ? 0.5 : 1);
+  // In the Helium look only the Desktop has a wallpaper. Another section takes it off the page but
+  // keeps it for a while: making it ready again each time would be felt.
+  const WALL_KEEP_MS = 60 * 1000;
+  function wallPark() {
+    if (!wall.gl || lookNow() !== 'current' || wallBg().kind !== 'live') return wallStop();
+    clearTimeout(wall.timer); wall.timer = 0; clearInterval(wall.day); clearTimeout(wall.settle); cancelAnimationFrame(wall.raf); wall.raf = 0;
+    wall.box.remove();
+    clearTimeout(wall.parked);
+    wall.parked = setTimeout(wallStop, WALL_KEEP_MS);
+    document.body.classList.remove('wall-gl', 'wall-soft');
   }
   function wallStop() {
-    wallClose();
+    clearTimeout(wall.parked); wall.parked = 0;
+    wallClose(); wallUnmedia();
     if (wall.box) { wall.box.remove(); wall.box = null; }
-    document.body.classList.remove('wall-gl');
+    document.body.classList.remove('wall-gl', 'wall-soft');
   }
 
-  // ----- the canvas -----
-  const WALL_VERT = 'attribute vec2 a; varying vec2 v; void main(){ v = vec2(a.x * .5 + .5, .5 - a.y * .5); gl_Position = vec4(a, 0., 1.); }';
-  // the wallpaper itself. v runs from the top left (0, 0) to the bottom right (1, 1)
-  const WALL_PAPER = `precision highp float; varying vec2 v;
-uniform float kind, t, asp, angle, dim, night; uniform vec3 c0, c1, c2, c3, bg; uniform sampler2D pic;
+  // ----- the canvases -----
+  const WALL_VERT = 'attribute vec2 a; varying vec2 v; void main(){ v = vec2(a.x, 1. - a.y); gl_Position = vec4(a * 2. - 1., 0., 1.); }';
+  // The wallpapers, at the screen's own resolution. v runs from the top left (0, 0) to the bottom
+  // right (1, 1); `px` is the height of one pixel, so edges and stars are sharp at any size.
+  // Only what moves is worked out for every drawing (WALL_PAPER). What stands still (the Milky Way,
+  // clouds, hills, the stars behind the aurora) is drawn once into `base` (WALL_BASE), and what
+  // depends only on how far to the right a point is (the aurora's folds) once for each column into
+  // `rows` (WALL_ROWS). That is what lets it be this fine and still cost little.
+  // tn is noise read from a small texture (one look-up instead of four sums).
+  const WALL_HEAD = `precision highp float; varying vec2 v;
+uniform float kind, t, asp, night, px, day; uniform vec3 c0, c1, c2, c3; uniform sampler2D noise;
 float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }
-float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 4; i++) { s += a * n(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
+float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return texture2D(noise, (i + f + .5) / 256.).r; }
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * tn(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
+float big(vec2 p){ return .62 * n(p) + .26 * n(p * 2.1 + 9.) + .12 * tn(p * 4.3 + 3.); }
 float glow(vec2 at, vec2 r, float end){ return clamp(1. - length((v - at) / r) / end, 0., 1.); }
-vec3 aurora(){ vec3 c = mix(c0, c1, smoothstep(0., 1., v.y)); float x = v.x * asp;
-  for (int i = 0; i < 3; i++) { float k = float(i);
-    float y = .42 + .13 * k + .07 * sin(x * 1.5 + t * .10 + k * 1.9) + .30 * (fbm(vec2(x * .9 + k * 5.3, t * .035 + k)) - .5);
-    float d = y - v.y; float band = smoothstep(-.05, .03, d) * exp(-max(d, 0.) * (3.6 + k));
-    float rays = .45 + .75 * n(vec2(x * 11. + k * 7. + fbm(vec2(x * 2., t * .06)) * 3., t * .09));
-    c += mix(c2, c3, clamp(fbm(vec2(x * .8 - t * .03, k * 3.)) * 1.5 - .15, 0., 1.)) * band * rays * (.62 - .12 * k); }
+// one sheet of stars: a star is a point of light a pixel or two across, the brightest with a halo
+vec3 sheet(vec2 p, float g, float many, float k){ vec2 s = p * g, id = floor(s); float z = h(id + k * 31.7);
+  if (z > many) return vec3(0.); float big_ = pow(h(id + k * 5.3 + 2.), 7.); vec2 at = vec2(h(id + 3.1 + k), h(id + 7.7 + k)) * .7 + .15; float d = length(fract(s) - at) / g / px;
+  if (d > 24.) return vec3(0.); float size = .62 + 1.15 * big_, light = (.22 + .95 * big_) * (.86 + .14 * sin(t * (.7 + 2.3 * h(id + 9.)) + z * 400.));
+  return mix(vec3(.72, .83, 1.), vec3(1., .90, .76), h(id + 11.3)) * light * (exp(-d * d / (size * size)) + big_ * .16 * exp(-d / 3.6)); }
+vec3 sky(vec2 p, float extra){ return sheet(p, 9., .55, 1.) + sheet(p, 19., .34 + extra * .3, 2.) + sheet(p, 37., .24 + extra * .5, 3.) + sheet(p, 71., .10 + extra * .55, 4.) * .8; }
+`;
+  const WALL_BASE = `${WALL_HEAD}
+// hills against the sky: the further, the paler. a: how much sky there is
+float ridge(float x, float k){ return .55 * n(vec2(x * 1.7 + k * 13., k)) + .28 * n(vec2(x * 4.1 + k * 7., k + 3.)) + .12 * tn(vec2(x * 11. + k, k + 5.)) + .05 * tn(vec2(x * 37., k + 9.)); }
+vec4 hills(vec4 c, float x, vec3 near_, vec3 far_, float at, float tall){ for (int i = 0; i < 3; i++) { float k = float(i), y = at + .055 * k - tall * (1. - .25 * k) * ridge(x * (1. - .18 * k), k + 1.);
+    c = mix(c, vec4(mix(far_, near_, (k + 1.) / 3.), 0.), smoothstep(-px, px, v.y - y)); } return c; }
+vec4 aurora(){ float x = v.x * asp; vec3 c = mix(c0, c1, smoothstep(.05, .95, v.y)) + sky(vec2(x, v.y), 0.) * night * smoothstep(.95, .35, v.y);
+  return hills(vec4(c, 1.), x, day > .5 ? mix(c0, vec3(.10, .30, .42), .45) : c0 * .42, day > .5 ? mix(c1, c0, .55) : mix(c0, c1, .55) * .85, .985, .22); }
+vec4 tide(){ float x = v.x * asp; vec3 c = mix(c0, c1, smoothstep(0., .60, v.y)); float far = length(vec2(x, v.y) - vec2(.72 * asp, .34));
+  c += sky(vec2(x, v.y), 0.) * night * smoothstep(.5, .1, v.y); c = mix(c, mix(c3, vec3(1.), .35), .92 * smoothstep(px, -px, far - .052)); c += c3 * (.30 * exp(-far * 5.2) + .22 * exp(-far * 22.)) * (day > .5 ? .5 : 1.);
+  return vec4(mix(c, mix(c1, c3, .5), smoothstep(.52, .78, fbm(vec2(x * 1.6, v.y * 7. + 3.))) * .42 * smoothstep(.56, .20, v.y)), 1.); }
+// the light theme's: morning above the clouds. The sun, thin high clouds, and peaks far off
+vec4 morning(){ float x = v.x * asp; vec3 rose = mix(mix(c0, c1, .5), vec3(1., .86, .93), .78), c = mix(mix(c0, rose, smoothstep(.0, .40, v.y)), c1, smoothstep(.30, .56, v.y)); float far = length(vec2(x, v.y) - vec2(.66 * asp, .43));
+  c = mix(c, vec3(1., .86, .62), .75 * exp(-far * 3.4)); c = mix(c, vec3(1., .97, .88), .80 * exp(-far * 13.)); c = mix(c, vec3(1., .99, .94), smoothstep(px, -px, far - .040));
+  float high = fbm(vec2(x * 1.3 + v.y * 1.1, v.y * 8.5 + 2.)) * .62 + fbm(vec2(x * 5.5, v.y * 27.)) * .38; c = mix(c, mix(c3, vec3(1.), .5), smoothstep(.47, .72, high) * .58 * smoothstep(.44, .12, v.y));
+  for (int i = 0; i < 2; i++) { float k = float(i), a = 1. - abs(2. * n(vec2(x * (1.9 + .8 * k) + k * 9.3 + .4, 7. + k)) - 1.), b = 1. - abs(2. * n(vec2(x * (5.3 + k) + k * 3., 3. + k)) - 1.);
+    float up = v.y - (.655 + .02 * k - (.155 - .055 * k) * a * a - .036 * b * a - .012 * tn(vec2(x * 29., k + 4.)) - .005 * tn(vec2(x * 83., k + 6.))); float snow = smoothstep(.030, .012, up + .030 * (tn(vec2(x * 24., v.y * 70. + k * 8.)) - .5));
+    vec3 rock = mix(mix(c0, c2, .62), c1, .50 - .20 * k); rock = mix(rock, vec3(1., .96, .95), snow * .72); c = mix(c, mix(rock, c1, smoothstep(.02, .13, up) * .6), smoothstep(-px, px, up)); }
+  return vec4(c, 1.); }
+// a: how many stars there are to see
+vec4 stars(){ if (day > .5) return morning(); vec2 p = vec2(v.x * asp, v.y); vec3 c = mix(c0, c1, pow(v.y, 1.7)); vec2 q = mat2(.80, -.60, .60, .80) * (p - vec2(.56 * asp, .42)); float wide = .11 + .07 * n(vec2(q.x * 1.6, 3.));
+  float veil = exp(-q.y * q.y / (2. * wide * wide)), cloud = fbm(q * 4.2 + 1.7 * fbm(q * 2.3 + 5.)), fine = fbm(q * 17. + 3.); float dust = smoothstep(.46, .66, fbm(q * vec2(3.1, 7.4) + 1.3 * cloud + 40.)) * exp(-pow(q.y / (wide * .62), 2.));
+  float milk = veil * (.30 + 1.25 * smoothstep(.28, .72, cloud)) * (.72 + .56 * fine) * (1. - .80 * dust); vec3 haze = mix(c2, c3, smoothstep(.35, .65, fbm(q * 1.9 + 9.)));
+  if (day > .5) c = mix(c, mix(haze, vec3(1.), .22 * clamp(milk, 0., 1.)), clamp(milk * .58, 0., .80)); else c += (haze * .72 + vec3(.10, .09, .08) * smoothstep(.55, 1.1, milk)) * milk * (.30 + .70 * night);
+  c += (sheet(p, 71., .10 + clamp(milk, 0., 1.) * .55, 4.) * .8 + sheet(p, 113., clamp(milk, 0., 1.) * .5, 5.) * .55) * mix(.30, 1., night) * (1. - .75 * dust);
+  return hills(vec4(c, clamp(.35 + .65 * milk, 0., 1.) * (1. - .7 * dust)), p.x, day > .5 ? mix(c0, vec3(.12, .14, .35), .4) : c0 * .32, day > .5 ? mix(c1, c0, .5) : mix(c0, c1, .5) * .62, 1.0, .19); }
+// a clear sky without a galaxy: only the smallest stars are drawn here, the others twinkle
+vec4 twinkle(){ vec2 p = vec2(v.x * asp, v.y); vec3 c = mix(mix(c0, c2, smoothstep(.10, .70, v.y)), c1, smoothstep(.50, 1., v.y)); float air = fbm(p * vec2(.9, 1.6) + 11.);
+  c = mix(c, c3, .34 * smoothstep(.40, .75, air) * smoothstep(.95, .35, v.y)); float up = smoothstep(day > .5 ? .74 : .98, .30, v.y);
+  c += (sheet(p, 61., .30, 4.) * .55 + sheet(p, 97., .34, 5.) * .36) * up; return hills(vec4(c, up), p.x + 3.7, day > .5 ? mix(c0, vec3(.16, .14, .38), .4) : c0 * .30, day > .5 ? mix(c1, c0, .48) : mix(c0, c1, .5) * .60, 1.0, .19); }
+void main(){ vec4 c = kind < 3.5 ? aurora() : kind < 4.5 ? tide() : kind < 6.5 ? stars() : twinkle(); gl_FragColor = clamp(c, 0., 1.); }`;
+  // two rows for each of the aurora's three curtains: its lower edge in two parts (one byte is too
+  // coarse for a sharp edge), its rays and how strong it is; then how far up it reaches
+  const WALL_ROWS = `${WALL_HEAD}
+void main(){ float row = floor((1. - v.y) * 6.), k = floor(row / 2.), x = v.x * asp, dir = 1. - 2. * mod(k, 2.);
+  float w = x * (1.05 + .22 * k) + k * 4.7 + t * .012 * dir, u = w + big(vec2(w * 1.3, t * .028 + k * 3.)) * 1.05;
+  float ray = .50 * tn(vec2(u * 26. + k * 9., t * .16 + k)) + .32 * tn(vec2(u * 71., t * .23 + k * 5.)) + .18 * tn(vec2(u * 173., t * .3));
+  if (mod(row, 2.) > .5) { gl_FragColor = vec4((2.1 + 6.6 * (1. - big(vec2(u * 2.6 + 31., t * .05 + k))) + 2.2 * (1. - ray)) / 12., 0., 0., 1.); return; }
+  float y = clamp(.50 + .10 * k - .30 * (big(vec2(u * .85, t * .020 + k * 7.)) - .22) + .045 * sin(u * 2.3 + t * .11), 0., .999) * 255.;
+  gl_FragColor = vec4(floor(y) / 255., fract(y), ray, smoothstep(.12, .52, big(vec2(u * .6 - t * .01, k * 5. + 2.)))); }`;
+  const WALL_PAPER = `${WALL_HEAD}
+uniform float angle, dim; uniform vec3 bg; uniform sampler2D pic, base, rows; uniform vec4 fit;
+vec4 still(){ return texture2D(base, vec2(v.x, 1. - v.y)); }
+vec3 aurora(){ vec4 b = still(); vec3 c = b.rgb; if (b.a < .01) return c;
+  for (int i = 0; i < 3; i++) { float k = float(i); vec4 a_ = texture2D(rows, vec2(v.x, (k * 2. + .5) / 6.)); float up = a_.r + a_.g / 255. - v.y; if (up < -.05) continue;
+    float ray = a_.b, reach = texture2D(rows, vec2(v.x, (k * 2. + 1.5) / 6.)).r * 12.;
+    float body = smoothstep(-.006, .016, up) * exp(-max(up, 0.) * reach) * (.34 + 1.05 * ray * ray + .22 * ray), hem = exp(-abs(up - .006) * 95.) * (.35 + .65 * ray), a = (body * .95 + hem * .34) * (.95 - .22 * k) * a_.a * b.a;
+    vec3 col = mix(mix(c2, vec3(1.), .16 * hem), c3, smoothstep(.02, .42, up + .10 * (ray - .5))); c = day > .5 ? mix(c, col, clamp(a * 1.7, 0., .94)) : c + col * a; }
   return c; }
-vec3 tide(){ vec3 c = mix(c0, c1, smoothstep(0., .62, v.y)); float x = v.x * asp;
-  c += c3 * .35 * glow(vec2(.72, .30), vec2(.34 / asp * 1.6, .34), 1.);
-  for (int i = 0; i < 6; i++) { float k = float(i);
-    float y = .50 + .085 * k + (.012 + .006 * k) * sin(x * (5.2 - .5 * k) + t * (.22 + .05 * k) + k * 2.1) + .014 * sin(x * 2.1 - t * .13 + k);
-    float in_ = smoothstep(-.002, .004, v.y - y);
-    vec3 w = mix(mix(c2, c1, .45 - .07 * k), c2 * (.95 - .09 * k), clamp((v.y - y) * 6., 0., 1.));
-    w += c3 * .32 * exp(-(v.y - y) * 70.) * step(0., v.y - y);
-    c = mix(c, w, in_ * .86); }
+// the waves from the nearest back: what lies behind one is not worked out
+vec3 tide(){ float x = v.x * asp, left = 1.; vec3 c = vec3(0.); if (v.y > .48) for (int i = 6; i >= 0; i--) { float k = float(i);
+    float y = .52 + .068 * k + (.007 + .0052 * k) * sin(x * (6.4 - .55 * k) + t * (.24 + .05 * k) + k * 2.1) + .012 * sin(x * 2.1 - t * .15 + k * 1.3) + .006 * (tn(vec2(x * 9. + k * 11. + t * .12, k)) - .5) * (1. + k * .5);
+    float into = v.y - y; if (into < -px) continue; float depth = k / 6.;
+    vec3 w = mix(mix(c2, c1, .52 - .5 * depth), c2 * mix(day > .5 ? .92 : .8, day > .5 ? .60 : .42, depth), clamp(into * (9. - 5. * depth), 0., 1.));
+    float grain = tn(vec2(x * (60. - 34. * depth) + t * .5, into * (420. - 260. * depth) - t * .7)); w += c3 * .10 * smoothstep(.60, .95, grain) * exp(-into * 9.);
+    w += c3 * (exp(-into / (px * 1.6)) * .55 + exp(-into * 95.) * .20) * (.45 + .55 * tn(vec2(x * 23. + k * 5. + t * .2, k * 3.)));
+    w += c3 * exp(-pow((x - .72 * asp) * (3.4 - 1.6 * depth), 2.)) * smoothstep(.66, .92, grain) * .75 * (1. - .5 * depth);
+    float cover = smoothstep(-px, px, into); c += w * cover * left; left *= 1. - cover; if (left < .01) return c; }
+  return c + still().rgb * left; }
+// broad folds of silk lying over one another, each with a lit edge and a shadow on the one behind
+vec3 drift(){ float x = v.x * asp, left = 1.; vec3 c = vec3(0.);
+  for (int i = 5; i >= 0; i--) { float k = float(i), dir = 1. - 2. * mod(k, 2.), turn = x * (1.25 + .16 * k) + k * 2.4;
+    float y = -.02 + .185 * k + (.34 - .05 * k) * (x - .5 * asp) * dir * .62 + (.15 + .02 * k) * sin(turn + t * (.045 + .008 * k) * dir) + .16 * (n(vec2(x * .9 + k * 7.3, t * .03 + k)) - .5);
+    float into = v.y - y; if (into < -.16) continue;
+    if (into > -px) { float lean = clamp(.5 + .45 * cos(turn + t * .045 * dir), 0., 1.);
+      vec3 a = mix(c2, c3, clamp(.5 + .5 * sin(k * 1.9 + x * .9 + t * .02), 0., 1.)), b = mix(c0, c1, clamp(.22 * k + .25 * lean, 0., 1.)), f = mix(b, a, exp(-max(into, 0.) * (2.6 + 1.6 * lean)) * (day > .5 ? .92 : .80)) * (1. + .10 * (lean - .5));
+      float weave = sin(into * (58. + 22. * lean) + 5. * tn(vec2(x * 1.6 + k * 3., into * 3.))); f += mix(a, vec3(1.), .3) * (.022 * weave + .035 * smoothstep(.90, 1., weave)) * exp(-into * 4.5);
+      f += mix(a, vec3(1.), .55) * (exp(-max(into, 0.) / (px * 1.4)) * .34 + exp(-max(into, 0.) * 46.) * .14) * (.35 + .65 * lean);
+      float cover = smoothstep(-px, px, into); c += f * cover * left; left *= 1. - cover; if (left < .01) return c; }
+    left *= 1. - (day > .5 ? .16 : .42) * exp(min(into, 0.) * 24.) * smoothstep(px, -px, into); }
+  vec3 b = mix(c0, c1, smoothstep(0., 1., v.y * .7 + .3 * v.x)); return c + mix(b, c2, .55 * glow(vec2(.20, .10), vec2(.7, .8), 1.)) * left; }
+// a sea of clouds, from the nearest back. Each is lit from the sun's side
+float puff(vec2 p){ return .52 * tn(p) + .27 * tn(p * 2.07 + 5.) + .13 * tn(p * 4.3 + 9.) + .08 * tn(p * 9.1 + 2.); }
+vec3 clouds(){ float x = v.x * asp, left = 1.; vec3 c = vec3(0.); if (v.y > .50) for (int i = 5; i >= 0; i--) { float k = float(i), f = 7.6 - 1.05 * k, near_ = k / 5.;
+    float y = .585 + .074 * k + .020 * k * (n(vec2(x * (1.7 - .15 * k) + k * 5.7 + t * .004 * (1. + k), k)) - .5); if (v.y < y - .10) continue;
+    vec2 p = vec2(x * f + k * 13.7 + t * (.010 + .013 * k), v.y * f * 1.75 - t * .004 + k * 3.); float d = puff(p), into = v.y - y + (.105 + .055 * near_) * (d - .44); if (into < -.004) continue;
+    float to = clamp((.66 * asp - x) * 1.6, -1., 1.), lit = clamp(.42 + 3.6 * (d - puff(p + vec2(.16 * to, -.30))), 0., 1.); float deep = clamp(into / (.085 + .05 * near_), 0., 1.);
+    vec3 shade = mix(mix(c2, c1, .45 * (1. - near_)), c0, .10 * near_), w = mix(c3, shade, clamp(.10 + deep * .86 + .40 * (1. - lit) - .24 * lit, 0., 1.));
+    w += vec3(1., .90, .74) * .07 * lit * (1. - deep) + (vec3(1., .82, .60) - w) * .42 * exp(-abs(x - .66 * asp) * 2.2) * (1. - near_) * (.5 + .5 * lit) ;
+    float cover = smoothstep(-.004, .007 + .006 * near_, into); c += w * cover * left; left *= 1. - cover; if (left < .01) return c; }
+  return c + still().rgb * left; }
+vec3 stars(){ if (day > .5) return clouds(); vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; if (b.a < .01) return c;
+  c += (sheet(p, 9., .55, 1.) + sheet(p, 19., .28 + b.a * .3, 2.) + sheet(p, 37., .10 + b.a * .55, 3.)) * mix(.30, 1., night) * min(1., b.a * 2.8);
+  float k = floor(t / 13.), go = (t - k * 13.) / .85; // now and then one falls
+  if (go < 1.) { vec2 a = vec2((.15 + .7 * h(vec2(k, 2.))) * asp, .08 + .30 * h(vec2(k, 5.))), dir = normalize(vec2(h(vec2(k, 7.)) > .5 ? 1. : -1., .42)), e = p - a - dir * go * .55; float along = dot(e, dir), off = abs(dot(e, vec2(-dir.y, dir.x))) / px;
+    c += vec3(.85, .93, 1.) * night * exp(-off * off / 1.8) * smoothstep(-.17, 0., along) * step(along, 0.) * sin(go * 3.14); }
   return c; }
-vec3 drift(){ vec2 p = vec2(v.x * asp, v.y) * 1.25; vec2 q = vec2(fbm(p + t * .020), fbm(p + vec2(5.2, 1.3) - t * .017));
-  vec2 r = vec2(fbm(p + 2.2 * q + vec2(1.7, 9.2) + t * .013), fbm(p + 2.2 * q + vec2(8.3, 2.8) - t * .011)); float f = fbm(p + 2.4 * r);
-  vec3 c = mix(c0, c1, smoothstep(.15, .85, v.y * .55 + f * .7)); c = mix(c, c2, smoothstep(.38, .78, q.x) * .72); return mix(c, c3, smoothstep(.40, .80, r.y) * .62); }
-vec3 stars(){ vec3 c = mix(c0, c1, pow(v.y, 1.6)); vec2 p = vec2(v.x * asp, v.y); float turn = t * .0016;
-  vec2 m = mat2(.82, -.57, .57, .82) * (p - vec2(.5 * asp, .4)); float milk = exp(-m.y * m.y * 9.) * fbm(m * 3.2 + vec2(turn * 6., 2.));
-  c += mix(c2, c3, fbm(m * 2. + 4.)) * milk * (.35 + .55 * night);
-  for (int i = 0; i < 3; i++) { float k = float(i), g = 26. + 22. * k; vec2 s = (p + vec2(turn * (1. + k), 0.)) * g; vec2 id = floor(s); float z = h(id + k * 31.);
-    vec2 at = vec2(h(id + 3.1), h(id + 7.7)) * .7 + .15; float d = length(fract(s) - at);
-    c += vec3(.92, .95, 1.) * step(.80, z) * smoothstep(.09 - .015 * k, 0., d) * (.55 + .45 * sin(t * (.5 + z * 1.3) + z * 40.)) * night * (1.1 - .22 * k); }
+// a star that flares up and dies down in its own time, the bright ones with a fine cross of light
+vec3 gem(vec2 p, float g, float many, float k){ vec2 s = p * g, id = floor(s); float z = h(id + k * 17.3); if (z > many) return vec3(0.);
+  float big_ = pow(h(id + k * 3.7 + 1.), 3.2), beat = .5 + .5 * sin(t * (.8 + 2.6 * h(id + 4.4)) + z * 600.); beat = .16 + .84 * beat * beat * beat; vec2 at = vec2(h(id + 6.1 + k), h(id + 8.9 + k)) * .56 + .22, e = (fract(s) - at) / g / px; float d = length(e); if (d > 46.) return vec3(0.);
+  float size = .70 + .95 * big_, core = exp(-d * d / (size * size)) * (.45 + .9 * big_), halo = big_ * .20 * exp(-d / 4.2), reach = 2.2 + 11. * big_ * beat; vec2 a = abs(e);
+  float cross_ = smoothstep(.34, .60, big_) * (exp(-a.y * a.y / .55 - a.x / reach) + exp(-a.x * a.x / .55 - a.y / reach)) * .62;
+  return mix(vec3(.70, .82, 1.), vec3(1., .88, .70), h(id + 12.7)) * (core + halo + cross_) * beat; }
+vec3 twinkle(){ vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; if (b.a < .01) return c;
+  c += (gem(p, 6., .62, 1.) * 1.15 + gem(p, 11., .50, 2.) + gem(p + 1.3, 19., .42, 3.) * .85 + gem(p + 2.1, 33., .30, 4.) * .7) * b.a * mix(.65, 1., night) * 1.15;
+  for (int i = 0; i < 2; i++) { float j = float(i), k = floor((t + j * 4.7) / 9.) + j * 50., go = fract((t + j * 4.7) / 9.) * 11.; if (go > 1.) continue;
+    vec2 a = vec2((.12 + .76 * h(vec2(k, 2.))) * asp, .06 + .28 * h(vec2(k, 5.))), dir = normalize(vec2(h(vec2(k, 7.)) > .5 ? 1. : -1., .30 + .35 * h(vec2(k, 9.)))), e = p - a - dir * go * .5; float along = dot(e, dir), off = abs(dot(e, vec2(-dir.y, dir.x))) / px;
+    c += vec3(.90, .95, 1.) * exp(-off * off / 1.7) * smoothstep(-.15, 0., along) * step(along, 0.) * sin(go * 3.14) * b.a; }
   return c; }
 void main(){ vec3 c;
-  if (kind < .5) { c = bg; c = mix(c, vec3(1., .478, .612), .34 * glow(vec2(.18, .96), vec2(.45), .70)); c = mix(c, vec3(.184, .624, .722), .48 * glow(vec2(.78, 1.), vec2(.60), .72));
-    c = mix(c, vec3(.733, .420, .851), .50 * glow(vec2(.92, .08), vec2(.50), .70)); c = mix(c, c0, .56 * glow(vec2(.12, 0.), vec2(.60, .55), .70)); }
+  if (kind < .5) { c = day > .5 ? mix(vec3(.72, .81, 1.), vec3(1., .88, .86), smoothstep(.1, 1., v.y)) : bg; c = mix(c, vec3(1., .478, .612), (day > .5 ? .50 : .34) * glow(vec2(.18, .96), vec2(.45), .70)); c = mix(c, vec3(.184, .624, .722), (day > .5 ? .62 : .48) * glow(vec2(.78, 1.), vec2(.60), .72));
+    c = mix(c, vec3(.733, .420, .851), (day > .5 ? .56 : .50) * glow(vec2(.92, .08), vec2(.50), .70)); c = mix(c, c0, (day > .5 ? .66 : .56) * glow(vec2(.12, 0.), vec2(.60, .55), .70)); }
   else if (kind < 1.5) { vec2 d = vec2(sin(angle), -cos(angle)); float l = abs(asp * d.x) + abs(d.y); c = mix(c0, c1, clamp(dot((v - .5) * vec2(asp, 1.), d) / l + .5, 0., 1.)); }
-  else if (kind < 2.5) c = texture2D(pic, v).rgb;
-  else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else c = stars();
+  else if (kind < 2.5) c = texture2D(pic, v * fit.zw + fit.xy).rgb;
+  else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else if (kind < 6.5) c = stars(); else c = twinkle();
   c += (h(v * 911. + .5) - .5) / 160.; // no stripes in the long gradients
-  gl_FragColor = vec4(mix(c, bg, dim), 1.); }`;
+  gl_FragColor = vec4(mix(clamp(c, 0., 1.), bg, dim), 1.); }`;
   const WALL_BLUR = `precision highp float; varying vec2 v; uniform sampler2D src; uniform vec2 step_;
 void main(){ vec2 p = vec2(v.x, 1. - v.y); vec4 c = texture2D(src, p) * .204; c += (texture2D(src, p + step_ * 1.41) + texture2D(src, p - step_ * 1.41)) * .304; c += (texture2D(src, p + step_ * 3.29) + texture2D(src, p - step_ * 3.29)) * .094; gl_FragColor = c; }`;
-  // onto the screen: the wallpaper, and on it the panes. p is in the page's own pixels
-  const WALL_SCREEN = `precision highp float; varying vec2 v; uniform sampler2D sharp, soft; uniform vec2 res; uniform vec4 box[${WALL_PANES}]; uniform float rad[${WALL_PANES}]; uniform float count;
-uniform vec4 page; uniform float loose; uniform vec3 tint; uniform float fill, clear_, lift;
-vec3 far(vec2 p){ vec2 q = p / res; return texture2D(sharp, vec2(q.x, 1. - q.y)).rgb; }
-vec3 near(vec2 p){ vec2 q = p / res; q.y = 1. - q.y; vec3 c = mix(texture2D(soft, q).rgb, texture2D(sharp, q).rgb, clear_); return clamp(mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.42), 0., 1.); }
-void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y < page.y || p.x > page.z || p.y > page.w; // what lies on the page ends where the page does
-  for (int i = 0; i < ${WALL_PANES}; i++) { if (float(i) >= count) break; if (cut && float(i) >= loose) break; vec4 b = box[i]; vec2 m = p - (b.xy + b.zw * .5); vec2 hs = b.zw * .5; float r = rad[i];
-    vec2 far_ = abs(m) - hs; if (far_.x > 26. || far_.y > 30.) continue;
-    vec2 q = abs(m) - hs + r; float d = min(max(q.x, q.y), 0.) + length(max(q, 0.)) - r;
-    if (r > 0.) { vec2 qs = abs(m - vec2(0., 7.)) - hs + r; float ds = min(max(qs.x, qs.y), 0.) + length(max(qs, 0.)) - r; c *= 1. - .20 * exp(-max(ds, 0.) * .11) * step(0., d); }
-    if (d > .6) continue;
+  const WALL_COPY = 'precision mediump float; varying vec2 v; uniform sampler2D src; void main(){ gl_FragColor = vec4(texture2D(src, vec2(v.x, 1. - v.y)).rgb, 1.); }';
+  // One pane: a rectangle a little larger than it (`grow`: its shadow), so nothing is worked out
+  // where there is no pane. p is in the canvas's own CSS pixels; `org` is where the canvas is in
+  // the window, `win` the window's size: the wallpaper is found through them.
+  const WALL_PANE_VERT = 'attribute vec2 a; uniform vec4 box; uniform vec2 size, grow; varying vec2 p; void main(){ p = mix(box.xy - grow, box.xy + box.zw + grow, a); gl_Position = vec4(p.x / size.x * 2. - 1., 1. - p.y / size.y * 2., 0., 1.); }';
+  const WALL_PANE = `precision highp float; varying vec2 p; uniform sampler2D sharp, soft; uniform vec4 box; uniform float rad, water, fill, clear_, lift, vivid; uniform vec2 org, win; uniform vec3 tint;
+vec3 near(vec2 at){ vec2 q = (at + org) / win; q.y = 1. - q.y; vec3 c = mix(texture2D(soft, q).rgb, texture2D(sharp, q).rgb, clear_); return clamp(mix(vec3(dot(c, vec3(.3, .59, .11))), c, vivid), 0., 1.); }
+float edge(vec2 m, vec2 hs){ vec2 q = abs(m) - hs + rad; return min(max(q.x, q.y), 0.) + length(max(q, 0.)) - rad; }
+void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), cover = clamp(.5 - d, 0., 1.);
+  if (water < .5) { gl_FragColor = vec4(near(p) * cover, cover); return; }
+  float dark = .20 * exp(-max(edge(m - vec2(0., 7.), hs), 0.) * .11) * step(0., d); vec3 g = vec3(0.);
+  if (d <= .6) { vec2 q = abs(m) - hs + rad;
     vec2 n_ = (q.x > 0. && q.y > 0.) ? normalize(q) : (q.x > q.y ? vec2(1., 0.) : vec2(0., 1.)); n_ *= vec2(m.x < 0. ? -1. : 1., m.y < 0. ? -1. : 1.);
     float in_ = -d, band = min(30., min(hs.x, hs.y) * .72), k = 1. - clamp(in_ / band, 0., 1.); float bend = k * k * k;
     vec2 at = p - n_ * bend * band * 1.5;
-    vec3 g = vec3(near(at - n_ * bend * 5.).r, near(at).g, near(at + n_ * bend * 5.).b);
+    if (bend < .001) g = near(p); else g = vec3(near(at - n_ * bend * 5.).r, near(at).g, near(at + n_ * bend * 5.).b);
     g = mix(g, tint, fill * (1. - .45 * bend)); float up = dot(n_, vec2(-.42, -.91));
     float rim = smoothstep(1.9, .3, in_); g += rim * (.09 + .50 * pow(abs(up), 2.4)) * lift; g += bend * (.10 * max(up, 0.) + .055 * max(-up, 0.)) * lift;
-    c *= 1. - .22 * smoothstep(1.6, .2, abs(d - .6)); c = mix(c, g, clamp(.5 - d, 0., 1.)); }
-  gl_FragColor = vec4(c, 1.); }`;
+    dark = 1. - (1. - dark) * (1. - .22 * smoothstep(1.6, .2, abs(d - .6))); }
+  gl_FragColor = vec4(clamp(g, 0., 1.) * cover, cover + dark * (1. - cover)); }`;
 
-  function wallOpen() {
-    if (wall.gl) return true;
-    if (wall.broken) return false;
+  // one canvas with its programs and textures. Contexts cannot share, so each has the wallpaper
+  function wallLayer() {
     const canvas = el('canvas');
-    const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
-    if (!gl) { wall.broken = true; return false; }
-    const program = (frag) => {
+    const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
+    if (!gl) return null;
+    const program = (vert, frag) => {
       const p = gl.createProgram();
-      for (const [type, src] of [[gl.VERTEX_SHADER, WALL_VERT], [gl.FRAGMENT_SHADER, frag]]) {
+      for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) {
         const s = gl.createShader(type);
         gl.shaderSource(s, src); gl.compileShader(s);
-        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
         gl.attachShader(p, s); gl.deleteShader(s); // goes with the program
       }
       gl.bindAttribLocation(p, 0, 'a');
       gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'program');
       const at = {};
       return { p, u: (name) => (name in at ? at[name] : (at[name] = gl.getUniformLocation(p, name))) };
     };
-    try {
-      Object.assign(wall, { paper: program(WALL_PAPER), blur: program(WALL_BLUR), screen: program(WALL_SCREEN) });
-    } catch (e) {
-      console.warn('wall', e); // the graphics driver will not have it: Water is drawn as Glass
-      wall.broken = true;
-      const lose = gl.getExtension('WEBGL_lose_context');
+    const layer = { canvas, gl, tex: {}, pic: null, stale: true, seen: null, made: '' };
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    layer.noCard = !!info && /swiftshader|llvmpipe|softpipe|basic render|software/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
+    // all are started before the first is asked about: the driver works on them side by side
+    Object.assign(layer, { paper: program(WALL_VERT, WALL_PAPER), blur: program(WALL_VERT, WALL_BLUR), base: program(WALL_VERT, WALL_BASE), rows: program(WALL_VERT, WALL_ROWS), pane: program(WALL_PANE_VERT, WALL_PANE), copy: program(WALL_VERT, WALL_COPY) });
+    for (const { p } of [layer.paper, layer.base, layer.rows, layer.blur, layer.pane, layer.copy]) {
+      if (gl.getProgramParameter(p, gl.LINK_STATUS)) continue;
+      const why = gl.getProgramInfoLog(p) || 'program', lose = gl.getExtension('WEBGL_lose_context');
       if (lose) lose.loseContext();
-      return false;
+      throw new Error(why);
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    wall.gl = gl; wall.canvas = canvas; wall.tex = {}; wall.scale = 1; wall.slow = 0;
-    // the graphics card was reset or taken away: plain Glass until it is back
-    canvas.addEventListener('webglcontextlost', (e) => { if (wall.gl !== gl) return; e.preventDefault(); wall.gl = null; document.body.classList.remove('wall-gl'); });
-    canvas.addEventListener('webglcontextrestored', () => { if (wall.canvas !== canvas) return; wallClose(); lookApply(); });
-    wall.box.replaceChildren(canvas);
-    wall.watch = new ResizeObserver((all) => wallLater(all.some((x) => x.target === wall.box)));
-    wall.watch.observe(wall.box);
-    wall.watch.observe($('#view')); // the sheet a section lies on
+    // 256 x 256 random numbers, repeated: the fine detail of the living wallpapers
+    const grain = new Uint8Array(256 * 256 * 4); let seed = 20261223;
+    for (let i = 0; i < grain.length; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; grain[i] = seed >>> 24; }
+    layer.grain = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, layer.grain);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, grain);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    // the graphics card was reset or taken away: plain CSS until it is back
+    const mine = () => wall.back === layer || wall.cards === layer;
+    canvas.addEventListener('webglcontextlost', (e) => { if (!mine()) return; e.preventDefault(); wall.gl = null; document.body.classList.remove('wall-gl'); if (wall.hold) wall.hold.remove(); });
+    canvas.addEventListener('webglcontextrestored', () => { if (!mine()) return; wallClose(); lookApply(); });
+    return layer;
+  }
+  const wallLose = (layer) => { if (!layer) return; layer.canvas.remove(); const lose = layer.gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); }; // frees its memory now, not at some later clean-up
+  // The cards' layer is only there for Glass and Water
+  function wallOpen() {
+    if (wall.broken || (wall.back && !wall.gl)) return false; // it will not work here; or lost, and not back yet
+    const glass = lookNow() !== 'current';
+    try {
+      if (!wall.back) {
+        const back = wallLayer();
+        if (!back) throw new Error('no WebGL');
+        Object.assign(wall, { back, gl: back.gl, slow: 0, lay: true, noCard: back.noCard });
+        wallStep(wall.level);
+        wall.box.append(back.canvas);
+        wall.watch = new ResizeObserver((all) => wallLater(all.some((x) => x.target === wall.box)));
+        wall.watch.observe(wall.box);
+        wall.watch.observe($('#view')); // the sheet a section lies on
+      }
+      if (glass && !wall.cards) {
+        wall.cards = wallLayer();
+        if (!wall.cards) throw new Error('no second WebGL');
+        wall.hold = el('div', 'wall-cards'); wall.hold.setAttribute('aria-hidden', 'true'); wall.hold.append(wall.cards.canvas);
+      } else if (!glass && wall.cards) { wall.hold.remove(); wallLose(wall.cards); wall.cards = wall.hold = wall.move = null; }
+    } catch (e) { // the graphics driver will not have it: plain CSS
+      console.warn('wall', e);
+      wall.broken = true;
+      wallClose();
+      return false;
+    }
     return true;
   }
   function wallClose() {
     cancelAnimationFrame(wall.raf); clearTimeout(wall.timer); clearTimeout(wall.settle); clearInterval(wall.day);
     if (wall.watch) wall.watch.disconnect();
-    const gl = wall.gl;
-    Object.assign(wall, { gl: null, raf: 0, timer: 0, settle: 0, day: 0, watch: null, pic: null, tex: null, paper: null, blur: null, screen: null });
-    if (gl) { const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); } // frees its memory now, not at some later clean-up
-    if (wall.canvas) { wall.canvas.remove(); wall.canvas = null; }
+    if (wall.hold) wall.hold.remove();
+    const { back, cards } = wall;
+    Object.assign(wall, { gl: null, back: null, cards: null, hold: null, raf: 0, timer: 0, settle: 0, day: 0, watch: null, fixed: [], move: null, follow: 0 });
+    wallLose(back); wallLose(cards);
+  }
+  // The Desktop is made anew when something on it changes: the canvas goes back in at once, with
+  // the picture it had, so there is no frame without cards.
+  function wallHang() {
+    const wrap = lookNow() !== 'current' && state.mode === 'desktop' ? document.querySelector('#view > .dt-wrap') : null;
+    if (!wall.hold) return null;
+    if (!wrap) wall.hold.remove(); else if (wall.hold.parentNode !== wrap) wrap.append(wall.hold);
+    return wrap;
   }
   // a texture that can be drawn into, made again when its size changes
-  function wallTarget(name, w, h) {
-    const gl = wall.gl, was = wall.tex[name];
+  function wallTarget(layer, name, w, h) {
+    const gl = layer.gl, was = layer.tex[name];
     if (was && was.w === w && was.h === h) return was;
     if (was) { gl.deleteTexture(was.tex); gl.deleteFramebuffer(was.fb); }
     const tex = gl.createTexture(), fb = gl.createFramebuffer();
@@ -27608,7 +27858,7 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    return (wall.tex[name] = { tex, fb, w, h });
+    return (layer.tex[name] = { tex, fb, w, h });
   }
   // "#rrggbb" or "rgb(…)" as three numbers from 0 to 1
   function wallRgb(text) {
@@ -27621,23 +27871,23 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
 
   // Your own picture as a texture, cut to the window's shape. Read through the media scheme, which
   // allows it; if it cannot be read, the CSS picture behind the canvas is used instead.
-  async function wallPicture(file, asp) {
+  async function wallPicture(layer, file, asp) {
     const key = `${file}|${asp.toFixed(3)}`;
-    if (wall.pic && wall.pic.key === key) return;
-    wall.pic = { key, ready: false };
-    const gl = wall.gl, mine = wall.pic;
+    if (layer.pic && layer.pic.key === key) return;
+    layer.pic = { key, ready: false };
+    const gl = layer.gl, mine = layer.pic, open = () => wall.back === layer || wall.cards === layer;
     try {
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.src = api.mediaUrl(file);
       await img.decode();
-      if (wall.gl !== gl || wall.pic !== mine) return; // closed, or another picture chosen, meanwhile
+      if (!open() || layer.pic !== mine) return; // closed, or another picture chosen, meanwhile
       const c = document.createElement('canvas');
       c.width = Math.min(WALL_PIC_W, Math.round(img.naturalHeight * asp), img.naturalWidth) || 1;
       c.height = Math.max(1, Math.round(c.width / asp));
       const k = Math.max(c.width / img.naturalWidth, c.height / img.naturalHeight);
       c.getContext('2d').drawImage(img, (c.width - img.naturalWidth * k) / 2, (c.height - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
-      const t = wallTarget('pic', c.width, c.height);
+      const t = wallTarget(layer, 'pic', c.width, c.height);
       gl.bindTexture(gl.TEXTURE_2D, t.tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
       c.width = c.height = 0;
@@ -27645,127 +27895,243 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
       wallLater(true);
     } catch (e) {
       console.warn('wall picture', e);
-      if (wall.gl === gl) { wallClose(); document.body.classList.remove('wall-gl'); }
+      if (open()) { wallClose(); document.body.classList.remove('wall-gl'); }
     }
   }
 
   // ----- drawing -----
-  function wallLater(fresh) {
-    if (fresh === true) wall.fresh = true;
-    if (wall.gl && !wall.raf) wall.raf = requestAnimationFrame(wallDraw);
+  const wallStale = () => { for (const layer of [wall.back, wall.cards]) if (layer) layer.stale = true; };
+  // `true`: the wallpaper itself has changed. 'scroll': the panes are where they were on the page
+  function wallLater(what) {
+    if (!wall.gl) return;
+    if (what === true) wallStale();
+    if (what !== 'scroll') wall.lay = true;
+    if (!wall.raf) wall.raf = requestAnimationFrame(wallDraw);
   }
-  function wallPaper(w, h) {
-    const gl = wall.gl, bg = wallBg(), asp = w / h, live = bg.kind === 'live';
-    if (bg.kind === 'image') { wallPicture(bg.file, asp); if (!wall.pic || !wall.pic.ready) return false; }
-    const wide = Math.max(64, Math.min(w * (window.devicePixelRatio || 1) * wall.scale, live ? (bg.live === 'stars' ? WALL_STARS_W : WALL_LIVE_W) : bg.kind === 'image' ? WALL_PIC_W : WALL_LIVE_W));
-    const to = wallTarget('sharp', Math.round(wide), Math.max(1, Math.round(wide / asp)));
-    const { p, u } = wall.paper;
+  // cards are gliding to new places for this long: measured again on every frame until then
+  function wallFollow(ms) { if (!wall.gl) return; wall.follow = Math.max(wall.follow, performance.now() + ms); wallLater(); }
+  // the frame of the video that is showing now, as a texture
+  function wallFilm(layer) {
+    const node = wall.media && wall.media.key.startsWith('video') ? wall.media.node : null, { gl } = layer;
+    if (!node || node.readyState < 2 || !node.videoWidth) return null;
+    if (!layer.film) {
+      layer.film = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, layer.film);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, layer.film);
+    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, node); } catch (e) { console.warn('wall video', e); setTimeout(() => { wallClose(); document.body.classList.remove('wall-gl'); }, 0); return null; } // plain CSS glass over it
+    return { tex: layer.film, asp: node.videoWidth / node.videoHeight };
+  }
+  function wallCommon(layer, u, { kind, cols, asp, night, light, t, h }) {
+    const { gl } = layer;
+    cols.forEach((c, i) => gl.uniform3f(u(`c${i}`), ...c));
+    for (const [name, v] of [['kind', kind], ['t', t], ['asp', asp], ['night', night], ['px', 1 / h], ['day', light ? 1 : 0]]) gl.uniform1f(u(name), v);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, layer.grain); gl.uniform1i(u('noise'), 1);
+  }
+  // what a living wallpaper is put together from: the part that stands still, when its size or
+  // colours are others than last time, and the aurora's columns for this moment
+  function wallParts(layer, to, at) {
+    const { gl } = layer, draw = (prog, target) => { gl.useProgram(prog.p); gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb); gl.viewport(0, 0, target.w, target.h); wallCommon(layer, prog.u, { ...at, h: to.h }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
+    const key = JSON.stringify([to.w, to.h, at.kind, at.cols, at.night, at.light]);
+    if (at.kind !== 5 && layer.made !== key) { draw(layer.base, wallTarget(layer, 'base', to.w, to.h)); layer.made = key; }
+    if (at.kind === 3) draw(layer.rows, wallTarget(layer, 'rows', to.w, 6));
+  }
+  function wallPartsUsed(layer, u) {
+    const { gl, tex } = layer;
+    [['base', 2], ['rows', 3]].forEach(([name, i]) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex[name] ? tex[name].tex : null); gl.uniform1i(u(name), i); });
+  }
+  function wallPaper(layer, w, h) {
+    const gl = layer.gl, bg = wallBg(), asp = w / h, live = bg.kind === 'live';
+    if (bg.kind === 'image') { wallPicture(layer, bg.file, asp); if (!layer.pic || !layer.pic.ready) return false; }
+    const film = bg.kind === 'video' ? wallFilm(layer) : null;
+    if (bg.kind === 'video' && !film) return false;
+    // seen by itself, or through clear glass: every pixel. Seen softly: fewer do as well
+    const sharp = (live && layer === wall.back) || wallGlass().clear > 0.25, light = wallLight();
+    const wide = Math.max(64, Math.min(w * Math.min(2, window.devicePixelRatio || 1) * wall.scale, bg.kind === 'default' || bg.kind === 'gradient' ? 480 : !sharp ? WALL_BEHIND_W : bg.kind === 'image' ? WALL_PIC_W : WALL_FULL_W));
+    const to = wallTarget(layer, 'sharp', Math.round(wide), Math.max(1, Math.round(wide / asp)));
+    const hour = wallHour(bg), kind = live ? 3 + Wall.LIVE.findIndex(([k]) => k === bg.live) : bg.kind === 'image' || film ? 2 : bg.kind === 'gradient' ? 1 : 0;
+    const cols = live ? Wall.colours(bg.live, hour, light).map((c) => c.map((x) => x / 255)) : [bg.kind === 'gradient' ? wallRgb(bg.a) : wallVar('--accent'), wallRgb(bg.b), [0, 0, 0], [0, 0, 0]];
+    const night = live ? (light ? (bg.live === 'twinkle' ? 1 : 0) : Wall.night(hour)) : 0;
+    if (live) wallParts(layer, to, { kind, cols, asp, night, light, t: wall.time });
+    const { p, u } = layer.paper;
     gl.useProgram(p);
     gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb);
     gl.viewport(0, 0, to.w, to.h);
-    const hour = Wall.hourOf(new Date(), bg.day);
-    const cols = live ? Wall.colours(bg.live, hour).map((c) => c.map((x) => x / 255)) : [bg.kind === 'gradient' ? wallRgb(bg.a) : wallVar('--accent'), wallRgb(bg.b), [0, 0, 0], [0, 0, 0]];
-    cols.forEach((c, i) => gl.uniform3f(u(`c${i}`), ...c));
+    wallCommon(layer, u, { kind, cols, asp, night, light, t: wall.time, h: to.h });
     gl.uniform3f(u('bg'), ...wallVar('--bg'));
-    gl.uniform1f(u('kind'), live ? 3 + Wall.LIVE.findIndex(([k]) => k === bg.live) : bg.kind === 'image' ? 2 : bg.kind === 'gradient' ? 1 : 0);
-    gl.uniform1f(u('t'), wall.time);
-    gl.uniform1f(u('asp'), asp);
     gl.uniform1f(u('angle'), bg.angle * Math.PI / 180);
-    // a living wallpaper is made of deep colours: the light theme needs more of its own light over them
-    gl.uniform1f(u('dim'), bg.kind === 'default' ? 0 : Math.min(0.85, bg.dim / 100 + (live && document.body.classList.contains('light') ? 0.32 : 0)));
-    gl.uniform1f(u('night'), live ? Wall.night(hour) : 0);
+    gl.uniform1f(u('dim'), bg.kind === 'default' ? 0 : wallDim(bg));
+    const part = film ? film.asp / asp : 1; // a video covers the window: what sticks out is cut off
+    gl.uniform4f(u('fit'), ...(part > 1 ? [(1 - 1 / part) / 2, 0, 1 / part, 1] : [0, (1 - part) / 2, 1, part]));
+    wallPartsUsed(layer, u);
     gl.activeTexture(gl.TEXTURE0);
-    if (bg.kind === 'image') gl.bindTexture(gl.TEXTURE_2D, wall.tex.pic.tex); else gl.bindTexture(gl.TEXTURE_2D, null);
+    if (bg.kind === 'image') gl.bindTexture(gl.TEXTURE_2D, layer.tex.pic.tex); else if (film) gl.bindTexture(gl.TEXTURE_2D, film.tex); else gl.bindTexture(gl.TEXTURE_2D, null);
     gl.uniform1i(u('pic'), 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return true;
   }
-  function wallSoften(w, h) {
-    const gl = wall.gl, sw = Math.max(16, Math.round(w / WALL_SOFT)), sh = Math.max(16, Math.round(h / WALL_SOFT));
-    const a = wallTarget('soft', sw, sh), b = wallTarget('soft2', sw, sh);
-    const { p, u } = wall.blur;
+  // a blur `x`, `y` wide in the pixels of what is drawn on, from one texture into another
+  function wallPass(layer, from, to, x, y) {
+    const { gl } = layer, { p, u } = layer.blur;
     gl.useProgram(p);
     gl.uniform1i(u('src'), 0);
-    gl.viewport(0, 0, sw, sh);
-    const pass = (from, to, x, y) => { gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb); gl.bindTexture(gl.TEXTURE_2D, from.tex); gl.uniform2f(u('step_'), x / sw, y / sh); gl.drawArrays(gl.TRIANGLES, 0, 3); };
-    pass(wall.tex.sharp, b, 1, 0); pass(b, a, 0, 1); pass(a, b, 1.6, 0); pass(b, a, 0, 1.6);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, from.tex);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb);
+    gl.viewport(0, 0, to.w, to.h);
+    gl.uniform2f(u('step_'), x / to.w, y / to.h);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
-  // the panes on the screen now, in the page's pixels: [x, y, w, h, corner]
-  // The bars come first: only what lies on the page is cut off at its edges (`loose` in the shader).
-  function wallPanes() {
-    if (lookNow() !== 'water') return { all: [], loose: 0 };
-    const H = window.innerHeight, bars = [], out = [];
-    for (const n of document.querySelectorAll(WALL_SURFACES)) {
+  // `radius` in the page's pixels. In between it is made smaller in two steps, so that a star does
+  // not blink as it falls between the pixels that are looked at
+  function wallBlur(layer, name, from, w, h, less, k) {
+    const sw = Math.max(16, Math.round(w / less)), sh = Math.max(16, Math.round(h / less));
+    let src = from;
+    if (from.w > sw * 2.4) { const mw = Math.round(Math.sqrt(from.w * sw)), mh = Math.round(Math.sqrt(from.h * sh)), a = wallTarget(layer, `${name}-a`, mw, mh), b = wallTarget(layer, `${name}-b`, mw, mh); wallPass(layer, from, a, 0.4, 0); wallPass(layer, a, b, 0, 0.4); src = b; }
+    const a = wallTarget(layer, name, sw, sh), b = wallTarget(layer, `${name}-2`, sw, sh);
+    wallPass(layer, src, b, k, 0); wallPass(layer, b, a, 0, k); wallPass(layer, a, b, 1.6 * k, 0); wallPass(layer, b, a, 0, 1.6 * k);
+    return a;
+  }
+  function wallSoften(layer, w, h) {
+    const bg = wallBg(), own = bg.kind === 'default' || bg.kind === 'gradient' ? 0 : bg.blur;
+    // the blur you set for the background itself; about four pixels wide for each `k`
+    if (own) { const less = Math.max(1, Math.min(8, own / 6)); layer.seen = wallBlur(layer, 'seen', layer.tex.sharp, w, h, less, own / less / 3.8); } else layer.seen = layer.tex.sharp;
+    wallBlur(layer, 'soft', layer.seen, w, h, WALL_SOFT, wallGlass().k);
+  }
+  // where the panes are: the fixed ones in the window, the cards on the page they scroll with
+  function wallMeasure() {
+    const corner = (n, r) => Math.min(parseFloat(getComputedStyle(n).borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
+    const look = lookNow();
+    wall.fixed = []; wall.move = null; wall.lay = false;
+    if (look === 'current') return;
+    for (const n of document.querySelectorAll(WALL_FIXED)) {
       const r = n.getBoundingClientRect();
-      if (r.width < 8 || r.height < 8 || r.bottom < -20 || r.top > H + 20) continue;
-      const corner = Math.min(parseFloat(getComputedStyle(n).borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
-      (n.id === 'view' || n.classList.contains('sidebar') ? bars : out).push([r.left, r.top, r.width, r.height, corner]);
+      if (r.width >= 8 && r.height >= 8) wall.fixed.push([r.left, r.top, r.width, r.height, corner(n, r)]);
     }
-    return { all: [...bars, ...out].slice(0, WALL_PANES), loose: bars.length };
+    const wrap = wallHang();
+    if (!wrap) return;
+    const at = wrap.getBoundingClientRect(), top = at.top - wrap.scrollTop, end = wall.hold.previousElementSibling, panes = [];
+    for (const n of wrap.querySelectorAll(WALL_CARDS)) {
+      const r = n.getBoundingClientRect();
+      if (r.width >= 8 && r.height >= 8 && panes.length < WALL_PANES) panes.push([r.left - at.left, r.top - top, r.width, r.height, corner(n, r)]);
+    }
+    // as tall as the page without it, so that it adds nothing to scroll to
+    const tall = Math.max(wrap.clientHeight, end ? Math.floor(end.getBoundingClientRect().bottom - top) : 0);
+    wall.hold.style.height = `${tall}px`;
+    wall.move = { wrap, panes, left: at.left, top: at.top, w: wrap.clientWidth, h: wrap.clientHeight, tall };
+  }
+  function wallPanesOn(layer, panes, size, org, win) {
+    const { gl } = layer, { p, u } = layer.pane, light = document.body.classList.contains('light'), c = lookClear(), water = lookNow() === 'water';
+    gl.useProgram(p);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, layer.tex.soft.tex); gl.uniform1i(u('soft'), 1);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, layer.seen.tex); gl.uniform1i(u('sharp'), 0);
+    gl.uniform2f(u('size'), ...size); gl.uniform2f(u('org'), ...org); gl.uniform2f(u('win'), ...win);
+    gl.uniform2f(u('grow'), water ? 27 : 1, water ? 38 : 1);
+    gl.uniform1f(u('water'), water ? 1 : 0);
+    gl.uniform3f(u('tint'), ...wallVar('--panel'));
+    gl.uniform1f(u('fill'), { clear: 0.30, balanced: 0.46, frosted: 0.64 }[c] + (light ? 0.08 : 0));
+    gl.uniform1f(u('clear_'), wallGlass().clear);
+    gl.uniform1f(u('lift'), light ? 1.5 : 1);
+    gl.uniform1f(u('vivid'), water ? 1.42 : 1.6);
+    gl.enable(gl.BLEND);
+    for (const b of panes) { gl.uniform4f(u('box'), b[0], b[1], b[2], b[3]); gl.uniform1f(u('rad'), b[4]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    gl.disable(gl.BLEND);
+  }
+  // the canvas in its own pixels, ready to be drawn on
+  function wallSheet(layer, w, h) {
+    const k = Math.min(2, window.devicePixelRatio || 1) * wall.scale, cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k)), { canvas, gl } = layer;
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, cw, ch);
+  }
+  function wallDrawBack(w, h) {
+    const layer = wall.back, { gl } = layer;
+    wallSheet(layer, w, h);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    if (wallBg().kind === 'live') { // the others are elements and CSS behind this canvas
+      gl.useProgram(layer.copy.p);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, layer.seen.tex); gl.uniform1i(layer.copy.u('src'), 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    if (wall.fixed.length) wallPanesOn(layer, wall.fixed, [w, h], [0, 0], [w, h]);
+  }
+  function wallDrawCards(w, h) {
+    const layer = wall.cards, { gl, canvas } = layer, m = wall.move;
+    const tall = Math.min(m.tall, m.h + 2 * WALL_SPARE), at = m.wrap.scrollTop, y = Math.round(Math.max(0, Math.min(m.tall - tall, at - WALL_SPARE)));
+    wallSheet(layer, m.w, tall);
+    if (m.drawnW !== m.w || m.drawnH !== tall) { canvas.style.width = `${m.w}px`; canvas.style.height = `${tall}px`; m.drawnW = m.w; m.drawnH = tall; }
+    canvas.style.transform = `translateY(${y}px)`;
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    const seen = m.panes.filter((b) => b[1] + b[3] > y - 40 && b[1] < y + tall + 40).map((b) => [b[0], b[1] - y, b[2], b[3], b[4]]);
+    wallPanesOn(layer, seen, [m.w, tall], [m.left, m.top - at + y], [w, h]);
   }
   function wallDraw(now) {
     wall.raf = 0;
-    const gl = wall.gl;
-    if (!gl || !wall.box || !wall.box.isConnected) return;
+    if (!wall.gl || !wall.box || !wall.box.isConnected) return;
     const w = window.innerWidth, h = window.innerHeight;
     if (!w || !h) return;
+    const lay = wall.lay || (wall.move && !wall.move.wrap.isConnected);
+    if (lay) wallMeasure();
+    const { back, cards } = wall, desk = !!wall.move && !!cards, again = back.stale || lay;
     wallPace(now);
-    if (wall.fresh) { if (!wallPaper(w, h)) return; wallSoften(w, h); wall.fresh = false; }
-    const dpr = Math.min(2, window.devicePixelRatio || 1) * wall.scale;
-    const cw = Math.max(1, Math.round(w * dpr)), ch = Math.max(1, Math.round(h * dpr));
-    if (wall.canvas.width !== cw || wall.canvas.height !== ch) { wall.canvas.width = cw; wall.canvas.height = ch; }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, cw, ch);
-    const { p, u } = wall.screen;
-    gl.useProgram(p);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, wall.tex.soft.tex); gl.uniform1i(u('soft'), 1);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, wall.tex.sharp.tex); gl.uniform1i(u('sharp'), 0);
-    gl.uniform2f(u('res'), w, h);
-    const { all: panes, loose } = wallPanes(), page = $('#view').getBoundingClientRect(), box = new Float32Array(WALL_PANES * 4), rad = new Float32Array(WALL_PANES);
-    panes.forEach((b, i) => { box.set(b.slice(0, 4), i * 4); rad[i] = b[4]; });
-    gl.uniform4fv(u('box[0]'), box); gl.uniform1fv(u('rad[0]'), rad); gl.uniform1f(u('count'), panes.length); gl.uniform1f(u('loose'), loose);
-    gl.uniform4f(u('page'), page.left, page.top, page.right, page.bottom);
-    const light = document.body.classList.contains('light'), c = lookClear();
-    gl.uniform3f(u('tint'), ...wallVar('--panel'));
-    gl.uniform1f(u('fill'), { clear: 0.30, balanced: 0.46, frosted: 0.64 }[c] + (light ? 0.08 : 0));
-    gl.uniform1f(u('clear_'), { clear: 0.55, balanced: 0.12, frosted: 0 }[c]);
-    gl.uniform1f(u('lift'), light ? 1.5 : 1);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    for (const layer of [back, desk ? cards : null]) {
+      if (!layer || !layer.stale) continue;
+      if (!wallPaper(layer, w, h)) return;
+      wallSoften(layer, w, h);
+      layer.stale = false;
+    }
+    if (again) wallDrawBack(w, h);
+    if (desk) wallDrawCards(w, h);
     wall.draws++;
-    wall.panes = panes.length;
+    wall.panes = wall.fixed.length + (desk ? wall.move.panes.length : 0);
+    if (now < wall.follow) wallLater();
   }
-  // On a computer without a real graphics card every pixel costs: fewer of them, before it is felt
+  function wallStep(level) {
+    wall.level = level; wall.since = performance.now(); wall.slow = 0;
+    const [every, scale] = wall.noCard ? WALL_NO_CARD : WALL_STEPS[level];
+    if (scale !== wall.scale && wall.gl) wallStale();
+    wall.every = every; wall.scale = scale;
+  }
+  // Drawings that come much later than they were asked for, many times over: a step down. After a
+  // while a step up is tried again, since it may only have been busy with something else.
   function wallPace(now) {
     const gap = now - wall.prev;
     wall.prev = now;
-    if (!wall.timer || gap > 500 || wall.scale <= 0.4) { wall.slow = 0; return; }
-    wall.slow = gap > WALL_SLOW_MS ? wall.slow + 1 : Math.max(0, wall.slow - 1);
-    if (wall.slow > 12) { wall.slow = 0; wall.scale = wall.scale > 0.7 ? 0.7 : 0.4; wall.fresh = true; }
+    if (!wall.timer || wall.noCard || gap > 500 || now < wall.busy) { wall.slow = 0; return; }
+    wall.slow = gap > wall.due + WALL_SLOW_MS ? wall.slow + 1 : Math.max(0, wall.slow - 1);
+    if (wall.slow > 15) { if (wall.level < WALL_STEPS.length - 1) { if (wall.up) wall.again *= 2; wall.up = false; wallStep(wall.level + 1); } else wall.slow = 0; } else if (wall.level && now - wall.since > wall.again) { wall.up = true; wallStep(wall.level - 1); }
   }
   // the living wallpaper's clock: only on the Desktop, in front, and with motion allowed
-  const wallMoves = () => !!wall.gl && wallBg().kind === 'live' && state.mode === 'desktop' && !document.hidden && !wall.blurred && !calmMotion() && !document.querySelector('.mc, .agenda-full, .lock-screen');
+  const wallFront = () => state.mode === 'desktop' && !document.hidden && !wall.blurred && !calmMotion() && !document.querySelector('.mc, .agenda-full, .lock-screen');
+  const wallMoves = () => !!wall.gl && ['live', 'video'].includes(wallBg().kind) && wallFront();
   function wallRun() {
     clearInterval(wall.day);
     wall.day = wallBg().kind === 'live' ? setInterval(() => wallLater(true), WALL_DAY_MS) : 0; // the light of the day moves on even when nothing else does
+    const film = wall.media && wall.media.key.startsWith('video') ? wall.media.node : null;
+    if (film) { if (wallFront()) { if (film.paused) film.play().catch(() => {}); } else if (!film.paused) film.pause(); }
     if (wall.timer || !wallMoves()) return;
     wall.last = performance.now();
     const step = () => {
       wall.timer = 0;
       if (!wallMoves()) return;
-      const now = performance.now();
-      wall.time += Math.min(0.25, (now - wall.last) / 1000);
+      const now = performance.now(), idle = now >= wall.busy, open = !$('#cc-pop').hidden || !$('#widgets').hidden || !!document.querySelector('.overlay:not([hidden])');
+      if (idle) wall.time += Math.min(0.25, (now - wall.last) / 1000);
       wall.last = now;
-      wallLater(true);
-      wall.timer = setTimeout(step, WALL_LIVE_MS);
+      if (idle) wallLater(true);
+      wall.due = open ? Math.max(WALL_PANEL_MS, wall.every) : wall.every;
+      wall.timer = setTimeout(step, wall.due);
     };
-    wall.timer = setTimeout(step, WALL_LIVE_MS);
+    wall.timer = setTimeout(step, wall.every);
   }
 
   function wireLooks() {
-    // what the panes lie on moves with them
-    document.addEventListener('scroll', (e) => { if (wall.gl && state.mode === 'desktop' && e.target instanceof Element && e.target.classList.contains('dt-wrap')) wallLater(); }, { passive: true, capture: true });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { wallLater(true); wallRun(); } });
-    window.addEventListener('blur', () => { wall.blurred = true; });
+    document.addEventListener('scroll', (e) => {
+      wall.busy = performance.now() + WALL_BUSY_MS;
+      if (wall.gl && wall.move && e.target === wall.move.wrap) wallLater('scroll'); // what is seen through the cards
+    }, { passive: true, capture: true });
+    document.addEventListener('pointerdown', () => { wall.busy = Math.max(wall.busy, performance.now() + WALL_PRESS_MS); }, { passive: true, capture: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) wallLater(true); wallRun(); });
+    window.addEventListener('blur', () => { wall.blurred = true; wallRun(); });
     window.addEventListener('focus', () => { wall.blurred = false; wallRun(); });
   }
 
@@ -27794,10 +28160,44 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
     }
     return box;
   }
-  window.heliumDiagnostics.wall = () => ({ look: lookNow(), on: !!wall.box, gl: !!wall.gl, broken: wall.broken, draws: wall.draws, panes: wall.panes || 0, moving: !!wall.timer, time: wall.time, scale: wall.scale, waiting: !!wall.raf, kind: wallBg().kind });
+  window.heliumDiagnostics.wall = () => ({ look: lookNow(), on: !!wall.box && wall.box.isConnected, gl: !!wall.gl, broken: wall.broken, draws: wall.draws, panes: wall.panes || 0, moving: !!wall.timer, every: wall.every, level: wall.level, noCard: wall.noCard, size: wall.back ? [wall.back.canvas.width, wall.back.canvas.height, wall.back.tex.sharp ? wall.back.tex.sharp.w : 0] : null, film: !!(wall.media && wall.media.key.startsWith('video') && !wall.media.node.paused), time: wall.time, scale: wall.scale, waiting: !!wall.raf, kind: wallBg().kind });
   // the colour on the screen at a point, for the in-app test: drawn and read in one go
-  window.heliumDiagnostics.wallPixel = (x, y) => { if (!wall.gl) return null; cancelAnimationFrame(wall.raf); wallDraw(performance.now()); const gl = wall.gl, k = wall.canvas.width / window.innerWidth, out = new Uint8Array(4); gl.readPixels(Math.round(x * k), wall.canvas.height - 1 - Math.round(y * k), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out); return [...out]; };
-  window.heliumDiagnostics.wallFocus = (on) => { wall.blurred = !on; if (on) wallRun(); };
+  window.heliumDiagnostics.wallPixel = (x, y) => {
+    if (!wall.gl) return null;
+    cancelAnimationFrame(wall.raf); wall.lay = true; wallDraw(performance.now());
+    const read = ({ gl, canvas }, px, py, w, h) => { const out = new Uint8Array(4); gl.readPixels(Math.round(px * canvas.width / w), canvas.height - 1 - Math.round(py * canvas.height / h), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out); return [...out]; };
+    const under = read(wall.back, x, y, window.innerWidth, window.innerHeight), m = wall.move;
+    if (!m || !wall.cards || x < m.left || x >= m.left + m.w || y < m.top || y >= m.top + m.h) return under;
+    const c = wall.cards.canvas, r = c.getBoundingClientRect(), over = read(wall.cards, x - r.left, y - r.top, r.width, r.height);
+    return under.map((v, i) => (i === 3 ? 255 : Math.round(over[i] + v * (1 - over[3] / 255))));
+  };
+  // how far the drawn cards are from the page's own, in px: 0 while scrolling and bouncing
+  window.heliumDiagnostics.wallOff = () => { const m = wall.move, n = m && m.wrap.querySelector('.hd-card'); if (!n) return null; const p = m.panes[[...m.wrap.querySelectorAll(WALL_CARDS)].filter((x) => { const r = x.getBoundingClientRect(); return r.width >= 8 && r.height >= 8; }).indexOf(n)], hold = wall.hold.getBoundingClientRect(), r = n.getBoundingClientRect(); return Math.hypot(hold.left + p[0] - r.left, hold.top + p[1] - r.top); };
+  window.heliumDiagnostics.wallFocus = (on) => { wall.blurred = !on; wallRun(); };
+  // as on a computer with a graphics card, for looking at it on one without
+  window.heliumDiagnostics.wallFull = () => { wall.noCard = false; wallStep(0); wall.lay = true; wallLater(true); };
+  // small pictures of the living wallpapers for the choice of background, drawn once for each theme
+  const wallThumbs = new Map();
+  function wallThumb(id) {
+    const light = wallLight();
+    if (wallThumbs.has(`${id}${light}`)) return wallThumbs.get(`${id}${light}`);
+    let layer = null;
+    try { layer = wall.broken ? null : wallLayer(); } catch { /* the plain colours are shown instead */ }
+    if (!layer) return '';
+    const { gl, canvas } = layer, to = { w: 320, h: 180 };
+    canvas.width = to.w; canvas.height = to.h;
+    Wall.LIVE.forEach(([k], i) => {
+      const at = { kind: 3 + i, cols: Wall.colours(k, light ? 12 : 22, light).map((c) => c.map((x) => x / 255)), asp: 16 / 9, night: light ? (k === 'twinkle' ? 1 : 0) : 1, light, t: 40 }, { p, u } = layer.paper;
+      wallParts(layer, to, at);
+      gl.useProgram(p); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, to.w, to.h);
+      wallCommon(layer, u, { ...at, h: to.h }); wallPartsUsed(layer, u);
+      gl.uniform1f(u('dim'), 0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null); gl.uniform1i(u('pic'), 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      wallThumbs.set(`${k}${light}`, canvas.toDataURL('image/jpeg', 0.86));
+    });
+    wallLose(layer);
+    return wallThumbs.get(`${id}${light}`);
+  }
   // ---------- how things move (3.3.2) ----------
   // Three things a Mac does: scroll bars that are only there while they are needed, a soft bounce
   // at the end of a scroll, and windows that grow out of what was pressed. All three are quiet
@@ -27807,12 +28207,17 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
   const BAR_STAY_MS = 900; // how long a scroll bar stays after the last movement
   const BAR_EDGE_PX = 16; // the pointer this near the edge brings it back, so it can be held
   const BOUNCE_MAX_PX = 46;
-  const BOUNCE_END_MS = 70; // no wheel for this long: let go
-  const BOUNCE_BACK_MS = 420;
+  const BOUNCE_MOST_PX = 90; // never further than this, however hard it is thrown
+  const BOUNCE_PULL_MAX = 260; // more turns of the wheel than this change nothing
+  const BOUNCE_W = 15; // the spring, in 1/s: higher is stiffer. It is damped just enough not to swing
+  const BOUNCE_HOLD_MS = 90; // no wheel for this long: the pull starts to give…
+  const BOUNCE_LET_MS = 90; // …and is down to a third after this
+  const BOUNCE_HIT_MIN = 500; // px per second: arriving slower than this does not bounce
+  const BOUNCE_HIT_MAX = 1100;
   // what never bounces: text being written, canvases with their own panning, dialogs, calendars (the
   // wheel turns the page there), and web pages
   const BOUNCE_NOT = '.monaco-editor, .modal, textarea, input, select, [contenteditable="true"], .wall, .month, .year, .tg-scroll, .split, .ctx-menu, .sheet-scroll, .board, canvas';
-  const feel = { bars: new WeakMap(), near: null, bounce: null, from: null };
+  const feel = { bars: new WeakMap(), near: null, bounce: null, wheel: 0 };
 
   // ----- scroll bars that fade -----
   function barShow(n) {
@@ -27850,15 +28255,61 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
     }
     return null;
   }
-  function bounceBack() {
+  // One spring does all of it (3.4.1): `pull` is how far the wheel asks the box to go, `x` where it
+  // is and `v` how fast. A new pull, a flick that arrives at the end and letting go only change what
+  // the spring is drawn towards, so nothing ever starts again from nought or jumps. It is worked out
+  // on every frame the screen shows, whatever its rate.
+  const rubber = (pull, most, soft) => Math.sign(pull) * most * (1 - Math.exp(-Math.abs(pull) / soft)); // stiffer the further it is pulled
+  function bounceOn(n) {
+    if (feel.bounce && feel.bounce.n === n) return feel.bounce;
+    bounceEnd();
+    const b = (feel.bounce = { n, x: 0, v: 0, pull: 0, held: false, wheel: 0, last: 0, raf: 0 });
+    n.style.willChange = 'transform'; // a layer of its own meanwhile: moving it paints nothing
+    return b;
+  }
+  function bounceEnd() {
     const b = feel.bounce;
     if (!b) return;
-    clearTimeout(b.timer);
+    cancelAnimationFrame(b.raf);
     feel.bounce = null;
-    if (!b.n.isConnected) return;
-    b.n.style.transform = '';
-    if (Math.abs(b.at) > 0.5) b.n.animate([{ transform: `translateY(${b.at}px)` }, { transform: 'none' }], { duration: BOUNCE_BACK_MS, easing: 'cubic-bezier(.18, .9, .28, 1.06)' });
-    if (wall.gl) for (let t = 0; t <= BOUNCE_BACK_MS; t += 60) setTimeout(wallLater, t); // the panes on the wall come back with it
+    b.n.style.transform = ''; b.n.style.willChange = ''; b.n.style.clipPath = '';
+  }
+  function bounceRun(b) {
+    if (b.raf) return;
+    b.last = performance.now();
+    const step = (now) => {
+      b.raf = 0;
+      if (feel.bounce !== b) return;
+      if (!b.n.isConnected || calmMotion()) return bounceEnd();
+      const ms = Math.min(48, Math.max(0, now - b.last)); b.last = now;
+      wall.busy = Math.max(wall.busy, now + WALL_BUSY_MS); // the living wallpaper waits: all the time goes to this
+      if (!b.held) {
+        if (now - b.wheel > BOUNCE_HOLD_MS) b.pull *= Math.exp(-ms / BOUNCE_LET_MS);
+        const to = rubber(b.pull, BOUNCE_MAX_PX, 90);
+        // in steps of at most 4 ms, so that a late frame lands where the frames it missed would have
+        for (let left = ms / 1000; left > 0; left -= 0.004) {
+          const dt = Math.min(0.004, left);
+          b.v += (BOUNCE_W * BOUNCE_W * (to - b.x) - 2 * BOUNCE_W * b.v) * dt;
+          b.x += b.v * dt;
+        }
+        b.x = Math.max(-BOUNCE_MOST_PX, Math.min(BOUNCE_MOST_PX, b.x));
+        if (Math.abs(b.x) < 0.15 && Math.abs(b.v) < 3 && Math.abs(to) < 0.15) return bounceEnd();
+      }
+      b.n.style.transform = `translate3d(0, ${b.x.toFixed(2)}px, 0)`;
+      // cut off where the box really ends, or it would slide over the bar above it or the one below
+      b.n.style.clipPath = b.x < 0 ? `inset(${(-b.x).toFixed(2)}px 0 0 0)` : `inset(0 0 ${b.x.toFixed(2)}px 0)`;
+      if (!b.held) b.raf = requestAnimationFrame(step);
+    };
+    b.raf = requestAnimationFrame(step);
+  }
+  // let go: the spring takes it back from where it is
+  function bounceBack() { const b = feel.bounce; if (!b) return; b.held = false; b.pull = 0; bounceRun(b); }
+  // arrived at the end at `speed` px per second (positive: downwards on the screen)
+  function bounceHit(n, speed) {
+    if (calmMotion() || Math.abs(speed) < BOUNCE_HIT_MIN) return;
+    const b = bounceOn(n);
+    b.v += Math.max(-BOUNCE_HIT_MAX, Math.min(BOUNCE_HIT_MAX, speed * 0.4));
+    bounceRun(b);
   }
   function wireBounce() {
     if (api && api.platform === 'darwin') return;
@@ -27866,17 +28317,27 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
       if (e.defaultPrevented || e.ctrlKey || e.shiftKey || calmMotion() || !(e.target instanceof Element) || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       const n = bouncer(e.target);
       const d = px(e, e.deltaY);
-      if (feel.bounce && feel.bounce.n !== n) bounceBack();
+      feel.wheel = performance.now();
       if (!n || !d) return;
-      if (canScroll(n, d)) { if (feel.bounce) bounceBack(); return; }
-      const b = feel.bounce || (feel.bounce = { n, pull: 0, at: 0, timer: 0 });
-      b.pull -= d * 0.32;
-      b.at = Math.sign(b.pull) * BOUNCE_MAX_PX * (1 - Math.exp(-Math.abs(b.pull) / 90)); // stiffer the further it is pulled
-      n.style.transform = `translateY(${b.at.toFixed(1)}px)`;
-      if (wall.gl) wallLater();
-      clearTimeout(b.timer);
-      b.timer = setTimeout(bounceBack, BOUNCE_END_MS);
+      const b = feel.bounce && feel.bounce.n === n ? feel.bounce : null;
+      if (canScroll(n, d)) { if (b) b.pull = 0; return; }
+      const to = b || bounceOn(n);
+      if (Math.sign(to.pull) === Math.sign(d)) to.pull = 0; // turned round
+      to.pull = Math.max(-BOUNCE_PULL_MAX, Math.min(BOUNCE_PULL_MAX, to.pull - d * 0.42));
+      to.wheel = feel.wheel;
+      bounceRun(to);
     }, { passive: true });
+    // the speed of a wheel's or touchpad's scroll goes into the bounce when it reaches the end
+    const run = { n: null, top: 0, at: 0, v: 0 };
+    document.addEventListener('scroll', (e) => {
+      const n = e.target, now = performance.now();
+      if (!(n instanceof Element)) return;
+      const dt = now - run.at, top = n.scrollTop;
+      if (run.n !== n || dt > 120) { run.n = n; run.v = 0; } else if (dt > 0) run.v += ((top - run.top) / dt - run.v) * Math.min(1, dt / 24);
+      const was = run.top; run.top = top; run.at = now;
+      if (now - feel.wheel > 500 || top === was || (feel.bounce && feel.bounce.held)) return;
+      if ((run.v > 0 && !canScroll(n, 1)) || (run.v < 0 && !canScroll(n, -1))) { if (bouncer(n) === n) bounceHit(n, -run.v * 1000); run.v = 0; }
+    }, { passive: true, capture: true });
   }
 
   // ----- windows that grow out of what was pressed -----
@@ -27899,8 +28360,8 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
     const a = list.indexOf(from), b = list.indexOf(to);
     document.body.style.setProperty('--in-x', a < 0 || b < 0 || a === b ? '0px' : a < b ? '26px' : '-26px');
   }
-  function wireFeel() { wireBars(); wireBounce(); wireGrow(); wireGrab(); wireSlide(); wireFsBar(); }
-  window.heliumDiagnostics.feel = () => ({ bouncing: !!feel.bounce, at: feel.bounce ? feel.bounce.at : 0, bars: document.querySelectorAll('.sb-on').length });
+  function wireFeel() { wireBars(); wireBounce(); wireGrow(); wireGrab(); wireSlide(); wireSwitches(); wireFsBar(); }
+  window.heliumDiagnostics.feel = () => ({ bouncing: !!feel.bounce, at: feel.bounce ? feel.bounce.x : 0, v: feel.bounce ? feel.bounce.v : 0, bars: document.querySelectorAll('.sb-on').length });
   // ---------- dragging the page to scroll it (3.4) ----------
   // Hold the left button on empty background and drag: the page follows, glides on when let go and
   // bounces softly at its end. Only background counts: not words, controls, cards or anything else
@@ -27963,11 +28424,10 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
   // pulls the box past its end: the further, the stiffer (the same feel as the wheel's bounce)
   function grabPull(n, by) {
     if (!n || calmMotion() || n.matches(BOUNCE_NOT)) return;
-    const b = feel.bounce && feel.bounce.n === n ? feel.bounce : (feel.bounce = { n, pull: 0, at: 0, timer: 0 });
-    b.pull = by;
-    b.at = Math.sign(by) * BOUNCE_MAX_PX * 1.6 * (1 - Math.exp(-Math.abs(by) / 150));
-    n.style.transform = b.at ? `translateY(${b.at.toFixed(1)}px)` : '';
-    if (wall.gl) wallLater();
+    const b = bounceOn(n);
+    b.held = true; b.v = 0;
+    b.x = rubber(by, BOUNCE_MAX_PX * 1.6, 150);
+    bounceRun(b); // drawn once, with the next frame
   }
   function grabGlide(g) {
     let last = performance.now();
@@ -27981,7 +28441,7 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
       if (g.y) {
         g.py -= g.vy * dt; g.y.scrollTop = g.py;
         if (Math.abs(g.y.scrollTop - g.py) > 2) { // the end: what speed is left goes into a small bounce
-          if (Math.abs(g.vy) > 0.4) { grabPull(g.y, g.vy * 60); grab.now = null; bounceBack(); return; }
+          if (!g.y.matches(BOUNCE_NOT)) bounceHit(g.y, g.vy * 1000);
           g.vy = 0;
         }
       }
@@ -28016,12 +28476,12 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
       if (g.y) {
         g.y.scrollTop = fromY - dy; g.py = g.y.scrollTop;
         const over = g.py - (fromY - dy);
-        if (Math.abs(over) > 2) grabPull(g.y, over); else if (feel.bounce) grabPull(g.y, 0);
+        if (Math.abs(over) > 2) grabPull(g.y, over); else if (feel.bounce && feel.bounce.held) grabPull(g.y, 0);
       }
     };
     g.up = (ev) => {
       const moved = g.moving, held = ev.timeStamp - lt > GRAB_STALE_MS || ev.type !== 'pointerup';
-      const over = !!feel.bounce && Math.abs(feel.bounce.at) > 1;
+      const over = !!feel.bounce && Math.abs(feel.bounce.x) > 1;
       grabStop();
       if (!moved) return;
       // the click that ends a drag opens nothing
@@ -28073,6 +28533,38 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
       });
     }, true);
   }
+  // A switch glides from one side to the other. Pressing it mostly draws its page again, and the new
+  // switch would stand at the far side at once: it is given the rest of the movement of the old one.
+  const SWITCH_MS = 300; // as in styles.css
+  const SWITCH_LOOK_MS = 700; // a page that asks the computer first is drawn again up to this much later
+  function switchGlide(input, since) {
+    const done = performance.now() - since, sw = input.closest('.switch');
+    if (done >= SWITCH_MS) return;
+    sw.style.setProperty('--sw-late', `${-Math.round(done)}ms`); // starts part of the way
+    sw.classList.add('glide');
+    setTimeout(() => { sw.classList.remove('glide'); sw.style.removeProperty('--sw-late'); }, SWITCH_MS - done);
+  }
+  function wireSwitches() {
+    document.addEventListener('change', (e) => {
+      const input = e.target;
+      if (calmMotion() || !(input instanceof HTMLInputElement) || !input.closest('.switch')) return;
+      const r = input.closest('.switch').getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, on = input.checked, key = placeKey(input, document.body);
+      let now = input, since = 0;
+      const look = () => {
+        if (!since) since = performance.now(); // from the first frame: nothing moved while the page was being drawn
+        if (!now.isConnected) {
+          // the one in the same place on the screen; if something lies over it, the one in the same place on the page
+          const at = document.elementFromPoint(x, y), sw = at && at.closest('.switch');
+          const next = sw ? sw.querySelector('input') : [...document.querySelectorAll('.switch input')].find((n) => placeKey(n, document.body) === key);
+          if (!next || next.checked !== on) return;
+          now = next;
+          switchGlide(now, since);
+        }
+        if (performance.now() - since < SWITCH_LOOK_MS) requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    }, true);
+  }
   window.heliumDiagnostics.grab = () => ({ on: !!grab.now, moving: !!(grab.now && grab.now.moving), gliding: !!(grab.now && grab.now.raf), vy: grab.now ? grab.now.vy : 0 });
   // ---------- the Desktop's cards where you put them (3.3.2) ----------
   // Drag a card by its top line, or pull its corner. The first time, the cards keep exactly the
@@ -28119,7 +28611,7 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
       if (Math.abs(dx) + Math.abs(dy) < 2) continue;
       c.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 230, easing: 'cubic-bezier(.2, .8, .25, 1)' });
     }
-    if (wall.gl) for (let t = 40; t <= 240; t += 40) setTimeout(wallLater, t);
+    wallFollow(260);
   }
   // the places of the cards as they are on the screen, for the first time one is moved
   function freeFromScreen(grid) {
@@ -28236,7 +28728,7 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
       if (ok) freeSave(g.map); else if (deskLook().free) freeGlide(grid, g.base, c); else renderDesktop();
       const b = c.getBoundingClientRect();
       if (!calmMotion() && ok) c.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(1.02)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2, .9, .3, 1.15)' });
-      if (wall.gl) for (let t = 0; t <= 280; t += 40) setTimeout(wallLater, t);
+      wallFollow(300);
       // the press that ended the drag must not also open the menu
       const swallow = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
       document.addEventListener('click', swallow, { capture: true, once: true });
@@ -28299,7 +28791,7 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
       sw('private', 'private', 'Private', PV.on ? 'On' : 'Off', PV.on, () => { ccOpen(false); pvToggle(); }),
       sw('notify', 'bell', 'Notifications', s.notify ? 'On' : 'Silent', !!s.notify, () => set('notify', !s.notify)),
       sw('full', 'full', 'Full screen', appIsFullscreen() ? 'On' : 'Off', appIsFullscreen(), () => { appFullscreen(!appIsFullscreen()); setTimeout(ccPaint, 300); }),
-      sw('wall', 'wall', 'Living wallpaper', live ? (Wall.LIVE.find(([k]) => k === wallBg().live) || ['', 'On'])[1] : 'Off', live, () => { const bg = wallBg(); if (live) setDeskBg({ kind: s.deskBgWas || 'default' }); else { s.deskBgWas = bg.kind; setDeskBg({ kind: 'live' }); } if (state.mode === 'desktop') renderDesktop(); ccPaint(); }));
+      sw('wall', 'wall', 'Living wallpaper', live ? Wall.nameOf(wallBg().live, wallLight()) : 'Off', live, () => { const bg = wallBg(); if (live) setDeskBg({ kind: s.deskBgWas || 'default' }); else { s.deskBgWas = bg.kind; setDeskBg({ kind: 'live' }); } if (state.mode === 'desktop') renderDesktop(); ccPaint(); }));
     // the focus timer
     const f = FOCUS(), idle = f.phase === 'idle';
     const go = el('button', 'cc-round'); go.type = 'button'; go.dataset.cc = 'focus'; go.append(icon(f.running ? 'pause' : 'play', 18));
@@ -28757,7 +29249,7 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
   // Ownership: `sys` holds the last answer and one timer, which runs only while something shows it.
   const SYS_EVERY_MS = 4000;
   const SYS_SEND_MS = 70; // a slider being dragged sends at most this often
-  const sys = { st: null, apps: null, timer: 0, busy: false, held: false, wait: new Map(), hold: 0 };
+  const sys = { st: null, apps: null, timer: 0, busy: false, held: false, wait: new Map(), hold: 0, shown: new WeakMap() };
   Object.assign(CC_ICONS, {
     wifi: 'M2.500 9a14 14 0 0 1 19 0M5.700 12.500a9 9 0 0 1 12.600 0M8.900 16a4.500 4.500 0 0 1 6.200 0M12 19.500h.01',
     bluetooth: 'M7 7.500l10 9L12 21V3l5 4.500-10 9', airplane: 'M12 3c1 0 1.500 1 1.500 2.500V10l7 4v2l-7-2v4l2 1.500V21l-3.500-1-3.500 1v-1.500l2-1.500v-4l-7 2v-2l7-4V5.500C10.500 4 11 3 12 3z',
@@ -28785,9 +29277,13 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
   // every place that shows it is drawn again where it stands
   function sysPaint() {
     if (sys.held) return;
-    if (!$('#cc-pop').hidden) ccPaint();
+    // drawn again only when something in it is different: the processor's load changes every time
+    const rest = { ...sys.st, usage: null }, same = (n, sig) => { if (sys.shown.get(n) === sig) return true; sys.shown.set(n, sig); return false; };
+    const main = JSON.stringify([!!sys.st, rest]), apps = JSON.stringify(sys.apps);
+    if (!$('#cc-pop').hidden && !same($('#cc-pop'), main + (ccUI.mixer ? apps : ''))) ccPaint();
     for (const n of document.querySelectorAll('[data-sys]')) {
       if (n.contains(document.activeElement) && document.activeElement.type === 'range') continue;
+      if (n.dataset.sys === 'rings' ? sysRingsMove(n) : same(n, main + (n.dataset.sys === 'mixer' ? apps : ''))) continue;
       const key = document.activeElement && n.contains(document.activeElement) ? document.activeElement.dataset.sk : '';
       const fresh = SYS_PARTS[n.dataset.sys]();
       if (!fresh) { n.replaceChildren(el('p', 'set-hint', sysNone())); continue; }
@@ -28798,7 +29294,7 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
   }
   const sysNone = () => (!api || !api.systemStatus ? 'This needs the desktop app.' : !sys.st ? 'Asking the computer…' : 'This computer does not let apps change these.');
   async function sysSet(what, value) {
-    try { await api.systemSet(what, value); return true; } catch (e) { toast(String(e && e.message || e)); return false; } finally { if (!sys.held) setTimeout(sysRefresh, 250); }
+    try { await api.systemSet(what, value); return true; } catch (e) { toast(String(e && e.message || e)); return false; } finally { sys.shown = new WeakMap(); if (!sys.held) setTimeout(sysRefresh, 250); }
   }
   // while a slider moves, the newest value goes out and the ones in between are dropped
   function sysSlide(key, what, value) {
@@ -28806,7 +29302,7 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
     if (w) { w.value = value; return; }
     const job = { value: undefined };
     sys.wait.set(key, job);
-    api.systemSet(what, value).catch((e) => toast(String(e && e.message || e))).finally(() => setTimeout(() => { sys.wait.delete(key); if (job.value !== undefined) sysSlide(key, what, job.value); }, SYS_SEND_MS));
+    api.systemSet(what, value).catch((e) => { sys.shown = new WeakMap(); toast(String(e && e.message || e)); }).finally(() => setTimeout(() => { sys.wait.delete(key); if (job.value !== undefined) sysSlide(key, what, job.value); }, SYS_SEND_MS));
   }
   function sysHold(on) {
     clearTimeout(sys.hold);
@@ -28891,17 +29387,27 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
     return box;
   }
   // rings, as on a Mac: the battery, and how busy the computer is
+  function sysRingList() {
+    const s = sys.st, list = [];
+    if (!s) return list;
+    if (s.battery) list.push([s.battery.charging ? 'Charging' : 'Battery', s.battery.percent, s.battery.percent <= 15 && !s.battery.charging ? 'var(--danger)' : '#34c759']);
+    if (s.usage) for (const [k, l, c] of [['cpu', 'Processor', '#0a84ff'], ['memory', 'Memory', '#ff9f0a'], ['disk', 'Disk', '#bf5af2']]) if (Number.isFinite(s.usage[k])) list.push([l, s.usage[k], c]);
+    return list.slice(0, 4);
+  }
+  // the rings that are there turn to their new values; false when there are others now
+  function sysRingsMove(n) {
+    const list = sysRingList(), at = [...n.querySelectorAll('.sys-ring')];
+    if (!list.length || at.length !== list.length || at.some((r, i) => r.lastChild.textContent !== list[i][0])) return false;
+    at.forEach((r, i) => { const [label, pct, col] = list[i], dial = r.firstChild; r.style.setProperty('--p', String(pct)); r.style.setProperty('--col', col); dial.setAttribute('aria-label', `${label}: ${pct} percent`); dial.firstChild.textContent = String(pct); });
+    return true;
+  }
   function sysRings() {
-    const s = sys.st;
-    if (!s) return null;
-    const list = [];
-    if (s.battery) list.push(['Battery', s.battery.percent, s.battery.percent <= 15 && !s.battery.charging ? 'var(--danger)' : '#34c759', s.battery.charging ? '⚡' : '']);
-    if (s.usage) for (const [k, l, c] of [['cpu', 'Processor', '#0a84ff'], ['memory', 'Memory', '#ff9f0a'], ['disk', 'Disk', '#bf5af2']]) if (Number.isFinite(s.usage[k])) list.push([l, s.usage[k], c, '']);
+    const list = sysRingList();
     if (!list.length) return null;
     const box = el('div', `sys-rings${list.length === 1 ? ' one' : ''}`);
-    for (const [label, pct, col, mark] of list.slice(0, 4)) {
+    for (const [label, pct, col] of list) {
       const it = el('div', 'sys-ring'); it.style.setProperty('--p', String(pct)); it.style.setProperty('--col', col);
-      const dial = el('span', 'sys-dial'); dial.setAttribute('role', 'img'); dial.setAttribute('aria-label', `${label}: ${pct} percent`); dial.append(el('b', null, `${mark}${pct}`));
+      const dial = el('span', 'sys-dial'); dial.setAttribute('role', 'img'); dial.setAttribute('aria-label', `${label}: ${pct} percent`); dial.append(el('b', null, String(pct)));
       it.append(dial, el('span', 'set-hint', label));
       box.append(it);
     }
@@ -29014,6 +29520,30 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
     b.onclick = () => { closeWidgets(); openEditor(o); };
     return b;
   }
+  // the day as three rings: tasks due today that are done, minutes of focus, habits
+  const DAY_FOCUS_MIN = 60; // the focus ring is full at an hour
+  function dayRings() {
+    const from = R.startOfDay(new Date()), due = R.allOccurrences(vEvents().filter((e) => e.type === 'task' && e.start), from, R.addDays(from, 1));
+    const habits = state.habits.filter((h) => Habits.due(h, habitToday())), kept = habits.filter((h) => h.log.includes(habitToday())).length, min = focusToday().minutes;
+    return [['Tasks', '#ff375f', due.filter(isDone).length, due.length, ''], ['Focus', '#30d158', min, DAY_FOCUS_MIN, 'm'], ['Habits', '#0a84ff', kept, habits.length, '']];
+  }
+  function progressWidget() {
+    const b = el('button', 'wg wg-sq wg-prog'), all = dayRings(), svg = SVG('svg', { viewBox: '0 0 100 100', class: 'prog', 'aria-hidden': 'true' }), foot = el('span', 'prog-foot');
+    b.type = 'button'; b.dataset.wg = 'progress';
+    all.forEach(([label, col, n, of, unit], i) => {
+      const r = 43 - i * 13, round = 2 * Math.PI * r, part = of ? Math.min(1, n / of) : 0, at = { cx: 50, cy: 50, r, fill: 'none', stroke: col, 'stroke-width': 10.5 };
+      svg.append(SVG('circle', { ...at, 'stroke-opacity': 0.2 }));
+      if (part) svg.append(SVG('circle', { ...at, 'stroke-linecap': 'round', 'stroke-dasharray': `${(round * part).toFixed(1)} ${round.toFixed(1)}`, transform: 'rotate(-90 50 50)' }));
+      const t = el('span', 'prog-one'); t.style.setProperty('--col', col);
+      t.append(el('b', null, unit ? `${n}${unit}` : of ? `${n}/${of}` : '–'), el('span', null, label));
+      foot.append(t);
+    });
+    b.append(svg, foot);
+    const [t, f, h] = all;
+    b.title = 'Open Today'; b.setAttribute('aria-label', `Your day: ${t[3] ? `${t[2]} of ${t[3]} tasks done` : 'no tasks due'}, ${f[2]} minutes of focus, ${h[3] ? `${h[2]} of ${h[3]} habits kept` : 'no habits today'}`);
+    b.onclick = () => { closeWidgets(); agendaOpen(); };
+    return b;
+  }
   // up to four places at once, light where it is day and dark where it is night
   function worldFaces() {
     const cities = savedCities().slice(0, 4);
@@ -29032,13 +29562,27 @@ void main(){ vec2 p = v * res; vec3 c = far(p); bool cut = p.x < page.x || p.y <
 
   // ----- which widgets show, and in what order (settings.widgets: [id, …]; those left out are off) -----
   const WIDGETS = [
-    ['clock', 'Clock', clockWidget], ['day', 'Today’s date', dayWidget], ['controls', 'Controls: Wi-Fi, sound, brightness', () => sysCard('controls', 'Controls')], ['mixer', 'Sound mixer', () => sysCard('mixer', 'Sound mixer')],
-    ['month', 'Month', monthWidget], ['next', 'Next up', nextWidget], ['rings', 'Battery and computer', () => sysCard('rings', '')], ['world', 'World clock', () => worldFaces() || worldCardSmall()],
-    ['search', 'Web search', () => webSearchCard()], ['self', 'Note to self', () => noteToSelfCard()], ['habits', 'Habits', () => habitsCard()], ['weather', 'Weather', () => weatherCard()], ['reminders', 'Reminders', () => remindersCard()], ['calc', 'Calculator', () => calcCard()],
+    ['clock', 'Clock', clockWidget], ['day', 'Today’s date', dayWidget], ['controls', 'Controls: Wi-Fi, sound, brightness', () => sysCard('controls', 'Controls')], ['weather', 'Weather', () => weatherCard()], ['mixer', 'Sound mixer', () => sysCard('mixer', 'Sound mixer')],
+    ['month', 'Month', monthWidget], ['next', 'Next up', nextWidget], ['rings', 'Battery and computer', () => sysCard('rings', '')], ['progress', 'Your day: tasks, focus, habits', progressWidget], ['world', 'World clock', () => worldFaces() || worldCardSmall()],
+    ['search', 'Web search', () => webSearchCard()], ['self', 'Note to self', () => noteToSelfCard()], ['habits', 'Habits', () => habitsCard()], ['reminders', 'Reminders', () => remindersCard()], ['calc', 'Calculator', () => calcCard()],
     ['news', 'News', () => newsCard()], ['gmail', 'Gmail', () => gmailCard()], ['stt', 'Dictation', () => sttCard()], ['fidget', 'Fidget', () => fidgetCard()], ['pet', 'Pet', () => petCard()], ['games', 'Games', () => gamesCard()], ['ambient', 'Ambient sounds', () => ambientCard()],
     ['tools', 'Tools', () => toolsCard()], ['clocktools', 'Alarms and stopwatch', () => clockToolsCard()], ['today', 'Today & tomorrow', () => todayCard()], ['music', 'Music', () => musicCard()],
   ];
-  const widgetIds = () => { const s = state.settings.widgets, all = WIDGETS.map(([id]) => id); return Array.isArray(s) ? s.filter((id, i) => all.includes(id) && s.indexOf(id) === i) : all; };
+  // 3.4.1: a list you chose yourself gets the new widget beside the computer's, and the weather
+  // above the mixer, once. After that it is as you leave it.
+  const WIDGETS_V = 2;
+  function widgetsUpgrade(list, v) {
+    if (!Array.isArray(list) || v >= WIDGETS_V) return list;
+    const out = [...list], rings = out.indexOf('rings');
+    if (rings >= 0 && !out.includes('progress')) out.splice(rings + 1, 0, 'progress');
+    const w = out.indexOf('weather'), m = out.indexOf('mixer');
+    if (m >= 0 && w > m) { out.splice(w, 1); out.splice(m, 0, 'weather'); }
+    return out;
+  }
+  window.heliumDiagnostics.widgetsUpgrade = widgetsUpgrade;
+  const widgetIds = () => {
+    if (!(state.settings.widgetsV >= WIDGETS_V)) { state.settings.widgets = widgetsUpgrade(state.settings.widgets, state.settings.widgetsV || 0); state.settings.widgetsV = WIDGETS_V; }
+    const s = state.settings.widgets, all = WIDGETS.map(([id]) => id); return Array.isArray(s) ? s.filter((id, i) => all.includes(id) && s.indexOf(id) === i) : all; };
   let widgetEdit = false;
   function widgetList() {
     const ids = widgetIds(), out = [];

@@ -1698,56 +1698,73 @@ stateDiagram-v2
 and the Dock. `dockGrow` keeps one animation frame at most and works from where the icons rest. Nothing runs when the
 Dock is off or motion is reduced.
 
-## Looks and the wall (3.3.2 and 3.4, decisions 051 and 054)
+## Looks and the wall (3.3.2 to 3.4.1, decisions 051, 054 and 056)
 `76-looks.js` and `web/looks.css`, with the colours of the day in `web/wall.js` (pure, tested).
 
 ```mermaid
 flowchart LR
-  subgraph wall["#wall: one element behind the page (z-index -1)"]
-    css["plain CSS background"]
-    gl["one WebGL canvas"]
-  end
-  bg[(settings.prefs.deskBg)] --> css
-  bg --> paper["paper: the wallpaper into a texture"]
-  paper --> blur["blur: a copy at 1/6 of the size"]
-  paper --> screen
-  blur --> screen["screen: wallpaper, then each pane bent, tinted, lit"]
-  panes["boxes of .hd-card, .sidebar, .titlebar…"] --> screen
-  screen --> gl
+  bg[(settings.prefs.deskBg)] --> media["#wall: a picture, GIF or video as an element, or CSS"]
+  bg --> base["base: what stands still (once)"]
+  bg --> rows["rows: the aurora, one column each"]
+  media -- "video frame" --> paper
+  base --> paper["paper: the wallpaper at the screen's size"]
+  rows --> paper
+  paper --> seen["seen: with your own blur"] --> soft["soft: 1/6 of the size, for behind glass"]
+  seen --> back["back canvas in #wall: wallpaper, bars, sheet"]
+  soft --> back
+  seen --> cards["cards canvas inside .dt-wrap: the Desktop's panes"]
+  soft --> cards
 ```
 
-| Look | Background | Behind the wall's canvas | Panes |
-|---|---|---|---|
-| Helium (stored as `current`) | on the Desktop only | only for a living wallpaper | `styles.css`, as in 3.3.1 |
-| Glass | whole window | only for a living wallpaper | `backdrop-filter` |
-| Water | whole window | always | drawn by the canvas; the elements hold only the words |
+**Two canvases.** `back` is behind the page and does not move. `cards` lies in the scrolled Desktop, is a little taller than what
+is seen, and is scrolled by the browser together with the words, so a pane cannot come apart from them. What is seen through a
+pane follows one frame later. Contexts cannot share textures, so each makes the wallpaper it needs: `cards` a small one, unless
+the glass is clear.
 
-- **Body classes**: `look-g` (Glass or Water), `look-glass`, `look-water`, `look-clear|balanced|frosted`, `wall-on`,
-  `sheet` (every section but the Desktop lies on one pane, `#view`), and `wall-gl` while the canvas draws the panes. Without `wall-gl`, Water falls back to Glass's CSS.
-- **When it draws**: on a change (`wallLater`) and 12 times a second for a living wallpaper.
-  `wallMoves()` decides the last: on the Desktop, in front, not covered, motion allowed. Otherwise nothing runs.
-- **Under the bar**: a pane inside `#view` is cut off at its edge by the shader, so a card scrolled up does not show through.
+**One quad for each pane.** The shader runs only where there is a pane (and its shadow). Before 3.4.1 every pixel of the window
+was tested against every pane.
+
+| Look | Background | Panes |
+|---|---|---|
+| Helium (stored as `current`) | on the Desktop only | `styles.css`; the canvas only for a living wallpaper |
+| Glass | whole window | the canvas gives the soft picture, CSS the tint and rim |
+| Water | whole window | drawn by the canvas; the elements hold only the words |
+
+- **Body classes**: `look-g` (Glass or Water), `look-glass`, `look-water`, `look-clear|balanced|frosted`, `wall-on`, `sheet` (every
+  section but the Desktop lies on one pane, `#view`), `wall-soft` (the wallpaper has no fine detail, so controls on it need no
+  blur) and `wall-gl` while the canvases draw the panes. Without `wall-gl`, both looks are plain CSS (`backdrop-filter`): no WebGL,
+  or a GIF, which cannot be read frame by frame.
+- **When it draws**: on a change (`wallLater`), on a scroll (`'scroll'`: nothing is measured again), and for a moving background 30
+  times a second. `wallMoves()` decides the last: on the Desktop, in front, not covered, motion allowed. It waits during a
+  scroll or bounce and for 0.45 s after a press. Otherwise nothing runs.
+- **Slow computers** (`wallPace`): drawings that come 28 ms late, many times over, take it down a step of `WALL_STEPS`: first fewer a
+  second, last 0.75 of the pixels, never less. A step up is tried again after a minute.
 - **looks.css** groups every surface of `styles.css` and shapes each group once per look, from variables (`--c-fill`, `--c-edge`,
   `--c-r`…). A new surface has to join a group: `test/looks.test.js` fails otherwise.
-- **Lifetimes**: `wall` owns the canvas, its context, one frame, one timer. `wallClose()` loses the context on purpose, so its
-  memory goes at once. A lost context (driver reset) falls back to Glass and starts again when it is restored.
-- **Your own picture** is read through `heliumfile:` with CORS, drawn once into a texture at most 2048 wide.
+- **Lifetimes**: `wall` owns both layers, the media element, one frame, one timer. `wallClose()` loses the contexts on purpose, so
+  their memory goes at once; `wallUnmedia()` empties the video, which lets go of the file and the decoder. A lost context (driver
+  reset) falls back to CSS and starts again when it is restored.
 
 ```mermaid
 stateDiagram-v2
   [*] --> Off
-  Off --> Plain: Glass, still background
-  Off --> Drawing: Water, or a living wallpaper
+  Off --> Plain: a GIF, or no WebGL
+  Off --> Drawing: Glass, Water, or a living wallpaper
   Drawing --> Still: nothing moves
   Still --> Drawing: a scroll, a resize, something redrawn
-  Drawing --> Plain: no WebGL, or the context is lost
+  Drawing --> Waiting: a scroll, a press, another window in front
+  Waiting --> Drawing: 0.16 to 0.45 s later, or in front again
+  Drawing --> Plain: the context is lost
   Plain --> Off: Helium
   Still --> Off: Helium
 ```
 
 ## How things move (3.3.2)
 `77-feel.js`. Scroll bars: `.sb-on` on what is scrolled, for 0.9 s, or while the pointer is within 16 px of its edge. The
-bounce is a transform on the scrolled box itself, from the wheel's leftover movement, and is off on macOS, which has its own.
+bounce is a transform on the scrolled box itself, cut off at the box's own edge, and is off on macOS, which has its own. One spring
+(`feel.bounce`) does all of it: the wheel's leftover movement sets where it is pulled to, a fast scroll that reaches the end gives it
+speed, a drag holds it. Nothing restarts it, so it cannot jump. A switch whose page is drawn again while it moves goes on in the new
+one (`wireSwitches`).
 Dialogs grow from `--from-x/-y`, set by the last press and cleared 0.7 s later.
 
 **Dragging the background (3.4, `77b-grab.js`)**: `grab.now` is the one drag or glide there can be. A press counts only on

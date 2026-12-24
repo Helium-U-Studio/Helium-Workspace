@@ -68,10 +68,14 @@ On macOS use Cmd in place of Ctrl.
 - Where dragging used to draw a selection box, hold **Shift** and drag.
 - Settings › Drag the background to scroll turns it off.
 
-## Living wallpapers (3.3.2)
-- Desktop › **Background** › Living: Aurora, Tide, Drift, Night sky. They are drawn by Helium, so they work offline.
-- **Follow the time of day**: light in the morning, dark at night. Off, they keep their evening colours.
-- They move only while the Desktop is on screen and Helium is the window in front. "Less motion" keeps them still.
+## Your background (3.4.1)
+Desktop › **Background**.
+- **Living**: Aurora, Tide, Drift, Night sky, Twinkling stars. Helium draws them itself at your screen's full resolution, so they work offline. In the light theme they have light colours of their own, and Night sky becomes **Above the clouds**. **Follow the time of day**: light in the morning, dark at night.
+- **Your own**: a picture, a GIF, or a video (MP4 with H.264, or WebM; up to 1 GB). A video plays without sound and starts again at its end.
+- **Blur**: of the background itself. Off shows every detail.
+- **Behind glass** (Glass and Water): how blurred it is behind cards, bars and menus. Off: it shows through clearly. Choosing **How clear** in Settings brings that setting's own blur back.
+- **Soften** lays the page's own colour over it, for easier reading.
+- What moves does so only while the Desktop is on screen and Helium is the window in front. "Less motion" keeps the living ones and videos still.
 
 ## Cards where you want them (3.3.2)
 - **Drag a card by its top line** to put it anywhere; the others make room. **Pull its lower right corner** to resize it. Esc while dragging puts it back. Ctrl + Z undoes it.
@@ -84,7 +88,7 @@ On macOS use Cmd in place of Ctrl.
 - **Quick Look** (Space): point at a file on the Desktop, an item in the Library, a Life Note, a sticky note, a card or event, or a paper in Library › Online, and press Space. PDFs show page by page. Nothing is changed or marked as read. On the notes space, tap Space; holding it still moves you around.
 
 ## Widgets and the computer's switches (3.4)
-- **Widgets › Edit** chooses which widgets show and in what order. New ones: a clock (click it for another face), the date, the month, Next up, battery and computer, world clocks, and the controls.
+- **Widgets › Edit** chooses which widgets show and in what order. New ones: a clock (click it for another face), the date, the month, Next up, battery and computer, your day (tasks, focus and habits as rings; click it for Today), world clocks, and the controls.
 - **Controls** and the **Control Centre** switch Wi-Fi, Bluetooth, airplane mode, sound, the microphone, brightness, keep awake and Windows dark mode, lock the computer and turn the screen off. What your computer does not let apps change is not shown.
 - **Airplane mode** turns Wi-Fi and Bluetooth off, and brings back the ones that were on. It is Helium's own: Windows' airplane button does not light up. A Bluetooth mouse or keyboard stops working while it is on.
 - **Sound mixer**: one slider for each program that plays sound. Windows only.

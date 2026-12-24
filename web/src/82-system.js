@@ -5,7 +5,7 @@
   // Ownership: `sys` holds the last answer and one timer, which runs only while something shows it.
   const SYS_EVERY_MS = 4000;
   const SYS_SEND_MS = 70; // a slider being dragged sends at most this often
-  const sys = { st: null, apps: null, timer: 0, busy: false, held: false, wait: new Map(), hold: 0 };
+  const sys = { st: null, apps: null, timer: 0, busy: false, held: false, wait: new Map(), hold: 0, shown: new WeakMap() };
   Object.assign(CC_ICONS, {
     wifi: 'M2.500 9a14 14 0 0 1 19 0M5.700 12.500a9 9 0 0 1 12.600 0M8.900 16a4.500 4.500 0 0 1 6.200 0M12 19.500h.01',
     bluetooth: 'M7 7.500l10 9L12 21V3l5 4.500-10 9', airplane: 'M12 3c1 0 1.500 1 1.500 2.500V10l7 4v2l-7-2v4l2 1.500V21l-3.500-1-3.500 1v-1.500l2-1.500v-4l-7 2v-2l7-4V5.500C10.500 4 11 3 12 3z',
@@ -33,9 +33,13 @@
   // every place that shows it is drawn again where it stands
   function sysPaint() {
     if (sys.held) return;
-    if (!$('#cc-pop').hidden) ccPaint();
+    // drawn again only when something in it is different: the processor's load changes every time
+    const rest = { ...sys.st, usage: null }, same = (n, sig) => { if (sys.shown.get(n) === sig) return true; sys.shown.set(n, sig); return false; };
+    const main = JSON.stringify([!!sys.st, rest]), apps = JSON.stringify(sys.apps);
+    if (!$('#cc-pop').hidden && !same($('#cc-pop'), main + (ccUI.mixer ? apps : ''))) ccPaint();
     for (const n of document.querySelectorAll('[data-sys]')) {
       if (n.contains(document.activeElement) && document.activeElement.type === 'range') continue;
+      if (n.dataset.sys === 'rings' ? sysRingsMove(n) : same(n, main + (n.dataset.sys === 'mixer' ? apps : ''))) continue;
       const key = document.activeElement && n.contains(document.activeElement) ? document.activeElement.dataset.sk : '';
       const fresh = SYS_PARTS[n.dataset.sys]();
       if (!fresh) { n.replaceChildren(el('p', 'set-hint', sysNone())); continue; }
@@ -46,7 +50,7 @@
   }
   const sysNone = () => (!api || !api.systemStatus ? 'This needs the desktop app.' : !sys.st ? 'Asking the computer…' : 'This computer does not let apps change these.');
   async function sysSet(what, value) {
-    try { await api.systemSet(what, value); return true; } catch (e) { toast(String(e && e.message || e)); return false; } finally { if (!sys.held) setTimeout(sysRefresh, 250); }
+    try { await api.systemSet(what, value); return true; } catch (e) { toast(String(e && e.message || e)); return false; } finally { sys.shown = new WeakMap(); if (!sys.held) setTimeout(sysRefresh, 250); }
   }
   // while a slider moves, the newest value goes out and the ones in between are dropped
   function sysSlide(key, what, value) {
@@ -54,7 +58,7 @@
     if (w) { w.value = value; return; }
     const job = { value: undefined };
     sys.wait.set(key, job);
-    api.systemSet(what, value).catch((e) => toast(String(e && e.message || e))).finally(() => setTimeout(() => { sys.wait.delete(key); if (job.value !== undefined) sysSlide(key, what, job.value); }, SYS_SEND_MS));
+    api.systemSet(what, value).catch((e) => { sys.shown = new WeakMap(); toast(String(e && e.message || e)); }).finally(() => setTimeout(() => { sys.wait.delete(key); if (job.value !== undefined) sysSlide(key, what, job.value); }, SYS_SEND_MS));
   }
   function sysHold(on) {
     clearTimeout(sys.hold);
@@ -139,17 +143,27 @@
     return box;
   }
   // rings, as on a Mac: the battery, and how busy the computer is
+  function sysRingList() {
+    const s = sys.st, list = [];
+    if (!s) return list;
+    if (s.battery) list.push([s.battery.charging ? 'Charging' : 'Battery', s.battery.percent, s.battery.percent <= 15 && !s.battery.charging ? 'var(--danger)' : '#34c759']);
+    if (s.usage) for (const [k, l, c] of [['cpu', 'Processor', '#0a84ff'], ['memory', 'Memory', '#ff9f0a'], ['disk', 'Disk', '#bf5af2']]) if (Number.isFinite(s.usage[k])) list.push([l, s.usage[k], c]);
+    return list.slice(0, 4);
+  }
+  // the rings that are there turn to their new values; false when there are others now
+  function sysRingsMove(n) {
+    const list = sysRingList(), at = [...n.querySelectorAll('.sys-ring')];
+    if (!list.length || at.length !== list.length || at.some((r, i) => r.lastChild.textContent !== list[i][0])) return false;
+    at.forEach((r, i) => { const [label, pct, col] = list[i], dial = r.firstChild; r.style.setProperty('--p', String(pct)); r.style.setProperty('--col', col); dial.setAttribute('aria-label', `${label}: ${pct} percent`); dial.firstChild.textContent = String(pct); });
+    return true;
+  }
   function sysRings() {
-    const s = sys.st;
-    if (!s) return null;
-    const list = [];
-    if (s.battery) list.push(['Battery', s.battery.percent, s.battery.percent <= 15 && !s.battery.charging ? 'var(--danger)' : '#34c759', s.battery.charging ? '⚡' : '']);
-    if (s.usage) for (const [k, l, c] of [['cpu', 'Processor', '#0a84ff'], ['memory', 'Memory', '#ff9f0a'], ['disk', 'Disk', '#bf5af2']]) if (Number.isFinite(s.usage[k])) list.push([l, s.usage[k], c, '']);
+    const list = sysRingList();
     if (!list.length) return null;
     const box = el('div', `sys-rings${list.length === 1 ? ' one' : ''}`);
-    for (const [label, pct, col, mark] of list.slice(0, 4)) {
+    for (const [label, pct, col] of list) {
       const it = el('div', 'sys-ring'); it.style.setProperty('--p', String(pct)); it.style.setProperty('--col', col);
-      const dial = el('span', 'sys-dial'); dial.setAttribute('role', 'img'); dial.setAttribute('aria-label', `${label}: ${pct} percent`); dial.append(el('b', null, `${mark}${pct}`));
+      const dial = el('span', 'sys-dial'); dial.setAttribute('role', 'img'); dial.setAttribute('aria-label', `${label}: ${pct} percent`); dial.append(el('b', null, String(pct)));
       it.append(dial, el('span', 'set-hint', label));
       box.append(it);
     }

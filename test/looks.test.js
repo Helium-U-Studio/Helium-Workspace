@@ -38,7 +38,7 @@ test('the knobs of switches and sliders are round, with the same gap on every si
     assert.equal(w, h); assert.equal(top, left);
     const box = new RegExp(`body\\.look-${look} \\.switch \\{ width: (\\d+)px; height: (\\d+)px;`).exec(looks);
     const [bw, bh] = box ? box.slice(1).map(Number) : [40, 22]; // else as in styles.css
-    const to = Number(new RegExp(`body\\.look-${look} \\.switch input:checked \\+ span::after \\{ transform: translateX\\((\\d+)px\\)`).exec(looks)[1]);
+const go = new RegExp(`body\\.look-${look} \\.switch \\{[^}]*--sw-go: (\\d+)px`).exec(looks), to = go ? Number(go[1]) : 18; // else as in styles.css
     assert.equal(h + 2 * top, bh); assert.equal(left + to + w + left, bw);
   }
   for (const [, w, h] of looks.matchAll(/--s-w: (\d+)px; --s-h: (\d+)px/g)) assert.equal(w, h);

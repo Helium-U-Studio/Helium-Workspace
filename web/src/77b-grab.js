@@ -60,11 +60,10 @@
   // pulls the box past its end: the further, the stiffer (the same feel as the wheel's bounce)
   function grabPull(n, by) {
     if (!n || calmMotion() || n.matches(BOUNCE_NOT)) return;
-    const b = feel.bounce && feel.bounce.n === n ? feel.bounce : (feel.bounce = { n, pull: 0, at: 0, timer: 0 });
-    b.pull = by;
-    b.at = Math.sign(by) * BOUNCE_MAX_PX * 1.6 * (1 - Math.exp(-Math.abs(by) / 150));
-    n.style.transform = b.at ? `translateY(${b.at.toFixed(1)}px)` : '';
-    if (wall.gl) wallLater();
+    const b = bounceOn(n);
+    b.held = true; b.v = 0;
+    b.x = rubber(by, BOUNCE_MAX_PX * 1.6, 150);
+    bounceRun(b); // drawn once, with the next frame
   }
   function grabGlide(g) {
     let last = performance.now();
@@ -78,7 +77,7 @@
       if (g.y) {
         g.py -= g.vy * dt; g.y.scrollTop = g.py;
         if (Math.abs(g.y.scrollTop - g.py) > 2) { // the end: what speed is left goes into a small bounce
-          if (Math.abs(g.vy) > 0.4) { grabPull(g.y, g.vy * 60); grab.now = null; bounceBack(); return; }
+          if (!g.y.matches(BOUNCE_NOT)) bounceHit(g.y, g.vy * 1000);
           g.vy = 0;
         }
       }
@@ -113,12 +112,12 @@
       if (g.y) {
         g.y.scrollTop = fromY - dy; g.py = g.y.scrollTop;
         const over = g.py - (fromY - dy);
-        if (Math.abs(over) > 2) grabPull(g.y, over); else if (feel.bounce) grabPull(g.y, 0);
+        if (Math.abs(over) > 2) grabPull(g.y, over); else if (feel.bounce && feel.bounce.held) grabPull(g.y, 0);
       }
     };
     g.up = (ev) => {
       const moved = g.moving, held = ev.timeStamp - lt > GRAB_STALE_MS || ev.type !== 'pointerup';
-      const over = !!feel.bounce && Math.abs(feel.bounce.at) > 1;
+      const over = !!feel.bounce && Math.abs(feel.bounce.x) > 1;
       grabStop();
       if (!moved) return;
       // the click that ends a drag opens nothing
@@ -168,6 +167,38 @@
           : [{ ...o, transform: `translate(${dx}px, ${dy}px) scale(${k}, 1)` }, { ...o, transform: 'none' }],
         { duration: water ? 380 : 240, easing: water ? 'cubic-bezier(.3, 1.25, .5, 1)' : 'cubic-bezier(.25, .9, .3, 1)', pseudoElement: '::before' });
       });
+    }, true);
+  }
+  // A switch glides from one side to the other. Pressing it mostly draws its page again, and the new
+  // switch would stand at the far side at once: it is given the rest of the movement of the old one.
+  const SWITCH_MS = 300; // as in styles.css
+  const SWITCH_LOOK_MS = 700; // a page that asks the computer first is drawn again up to this much later
+  function switchGlide(input, since) {
+    const done = performance.now() - since, sw = input.closest('.switch');
+    if (done >= SWITCH_MS) return;
+    sw.style.setProperty('--sw-late', `${-Math.round(done)}ms`); // starts part of the way
+    sw.classList.add('glide');
+    setTimeout(() => { sw.classList.remove('glide'); sw.style.removeProperty('--sw-late'); }, SWITCH_MS - done);
+  }
+  function wireSwitches() {
+    document.addEventListener('change', (e) => {
+      const input = e.target;
+      if (calmMotion() || !(input instanceof HTMLInputElement) || !input.closest('.switch')) return;
+      const r = input.closest('.switch').getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, on = input.checked, key = placeKey(input, document.body);
+      let now = input, since = 0;
+      const look = () => {
+        if (!since) since = performance.now(); // from the first frame: nothing moved while the page was being drawn
+        if (!now.isConnected) {
+          // the one in the same place on the screen; if something lies over it, the one in the same place on the page
+          const at = document.elementFromPoint(x, y), sw = at && at.closest('.switch');
+          const next = sw ? sw.querySelector('input') : [...document.querySelectorAll('.switch input')].find((n) => placeKey(n, document.body) === key);
+          if (!next || next.checked !== on) return;
+          now = next;
+          switchGlide(now, since);
+        }
+        if (performance.now() - since < SWITCH_LOOK_MS) requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
     }, true);
   }
   window.heliumDiagnostics.grab = () => ({ on: !!grab.now, moving: !!(grab.now && grab.now.moving), gliding: !!(grab.now && grab.now.raf), vy: grab.now ? grab.now.vy : 0 });

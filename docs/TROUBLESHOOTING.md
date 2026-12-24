@@ -222,6 +222,8 @@ The message says why: the core file is not Live2D Cubism Core for Web, the model
 
 - **The Look setting changes nothing:** high contrast is on, or the computer asks for less transparency (Windows: Settings › Personalisation › Colours › Transparency effects). Helium keeps its usual look then, and the setting says so.
 - **Water does not bend the background:** the graphics driver does not offer WebGL to Helium, or it was reset. Update the driver and start Helium again.
+- **My video is refused:** MP4 with H.264 and WebM work. iPhone videos are often HEVC, which Windows plays only with an extra from its Store.
+- **It is not smooth, or the fan runs:** choose a still background, set Look to Helium, or Settings › Motion › Less motion. Laptops with two graphics cards: Windows Settings › Display › Graphics, add Helium and choose High performance.
 - **Text is hard to read over a picture:** set How clear to Frosted, or raise Soften in Desktop › Background.
 - **A program's icon is still blurry:** the program has no large icon of its own. Right-click it › Change icon… to choose one.
 

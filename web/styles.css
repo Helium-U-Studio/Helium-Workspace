@@ -487,12 +487,17 @@ body.light .modal, body.light .alert { box-shadow: 0 20px 50px rgba(20, 24, 33, 
 .set-row .swatches { justify-content: flex-end; max-width: 340px; }
 .set-foot { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--faint); font-size: 12px; }
 .set-foot img { width: 22px; height: 22px; border-radius: 50%; }
-.switch { position: relative; width: 40px; height: 22px; flex: none; cursor: pointer; }
+.switch { --sw-go: 18px; --sw-off: var(--line); position: relative; width: 40px; height: 22px; flex: none; cursor: pointer; }
 .switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.switch span { position: absolute; inset: 0; border-radius: 11px; background: var(--line); transition: background .15s; pointer-events: none; }
-.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.switch span { position: absolute; inset: 0; border-radius: 11px; background: var(--sw-off); transition: background .3s cubic-bezier(.32, .72, .18, 1); pointer-events: none; }
+.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .3s cubic-bezier(.32, .72, .18, 1); box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 .switch input:checked + span { background: var(--accent); }
-.switch input:checked + span::after { transform: translateX(18px); }
+.switch input:checked + span::after { transform: translateX(var(--sw-go)); }
+/* a switch whose page was drawn again while it moved: the rest of the way (wireSwitches) */
+.switch.glide span { animation: sw-dim .3s cubic-bezier(.32, .72, .18, 1) var(--sw-late, 0ms) backwards; } .switch.glide input:checked + span { animation-name: sw-lit; }
+.switch.glide span::after { animation: sw-left .3s cubic-bezier(.32, .72, .18, 1) var(--sw-late, 0ms) backwards; } .switch.glide input:checked + span::after { animation-name: sw-right; }
+@keyframes sw-lit { from { background: var(--sw-off); } } @keyframes sw-dim { from { background: var(--accent); } }
+@keyframes sw-right { from { transform: none; } } @keyframes sw-left { from { transform: translateX(var(--sw-go)); } }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .switch input:disabled + span { opacity: .4; }
 
@@ -1766,14 +1771,14 @@ body[data-mode=notes] .sidebar, body[data-mode=settings] .sidebar { display: non
 .dbg-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
 .dbg-sw { position: relative; height: 64px; border-radius: 10px; border: 2px solid var(--line); cursor: pointer; display: flex; align-items: flex-end; padding: 5px 7px; }
 .dbg-sw span { font-size: 11.5px; font-weight: 600; color: #fff; text-shadow: 0 1px 2px #0008; }
-.dbg-sw:first-child span { color: var(--text); text-shadow: none; }
+.dbg-sw[aria-label="Default"] span { color: var(--text); text-shadow: none; }
 .dbg-sw.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 .dbg-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dbg-own { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dbg-own .set-label { min-width: 96px; }
 .dbg-own input[type=color] { width: 40px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
 .dbg-own input[type=range] { flex: 1; min-width: 120px; accent-color: var(--accent); }
-.dbg-own .set-hint { flex-basis: 100%; }
+.dbg-own .set-hint { flex-basis: 100%; margin: 0; } .dbg-num { width: 28px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* web apps on the Desktop: a small globe on the icon */
 .dt-tile.web .dt-icon { position: relative; }
 .dt-tile.web .dt-icon::after { content: '🌐'; position: absolute; right: -4px; bottom: -4px; font-size: 13px; line-height: 1; filter: drop-shadow(0 1px 1px #0008); }
@@ -3079,7 +3084,13 @@ body.pane #btn-today { display: inline-block; }
 .foot-main { margin-left: auto; justify-content: flex-end; }
 
 /* ---------- 3.3.2: what lies behind the page (76-looks.js) ---------- */
+.wall-media { position: absolute; } .wall-veil { position: absolute; inset: 0; } div.wall-media { background: center / cover no-repeat; } video.wall-media { object-fit: cover; max-width: none; } .wall-veil { background: var(--bg); }
+body.light { --veil: .5; }
 #wall { position: fixed; inset: 0; z-index: -1; overflow: hidden; background-size: cover; }
+/* the Desktop's cards are drawn on a canvas that scrolls with them (76-looks.js) */
+.dt-wrap { position: relative; isolation: isolate; }
+.wall-cards { position: absolute; left: 0; top: 0; width: 100%; overflow: hidden; z-index: -1; pointer-events: none; }
+.wall-cards canvas { position: absolute; left: 0; top: 0; display: block; }
 #wall canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 body.wall-on[data-mode="desktop"] #view, body.wall-on[data-mode="desktop"] #view[data-bg] { background: none; }
 /* the current look with a living wallpaper: only the Desktop itself shows it */
@@ -3090,6 +3101,13 @@ body.look-g #wall { background-color: var(--bg); background-image:
     radial-gradient(50% 50% at 92% 8%, color-mix(in srgb, #bb6bd9 26%, transparent), transparent 70%),
     radial-gradient(60% 60% at 78% 100%, color-mix(in srgb, #2f9fb8 24%, transparent), transparent 72%),
     radial-gradient(45% 45% at 18% 96%, color-mix(in srgb, #ff7a9c 14%, transparent), transparent 70%); }
+
+/* the light theme has a colour under them: on white they look washed out */
+body.look-g.light #wall { background-color: #dcdcf3; background-image:
+    radial-gradient(60% 55% at 12% 0%, color-mix(in srgb, var(--accent) 62%, transparent), transparent 70%),
+    radial-gradient(50% 50% at 92% 8%, #bb6bd98c, transparent 70%),
+    radial-gradient(60% 60% at 78% 100%, #2f9fb899, transparent 72%),
+    radial-gradient(45% 45% at 18% 96%, #ff7a9c80, transparent 70%), linear-gradient(#b8cfff, #ffe0db); }
 
 /* ---------- 3.3.2: Glass and Water ----------
    --g-fill how much of the panel's own colour, --g-blur how soft what is behind gets. A pane has a
@@ -3106,7 +3124,7 @@ body.look-g .sidebar { margin: 10px 4px 10px 10px; padding: 14px; border: 1px so
 body.look-g .views, body.look-g .music-btn, body.look-g .widgets-btn, body.look-g .titlebar .btn:not(.primary), body.look-g .titlebar input, body.look-g .titlebar select { background-color: color-mix(in srgb, var(--text) 8%, transparent); border-color: var(--g-line); }
 body.look-g .views button.active { background: color-mix(in srgb, var(--text) 16%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 22%, transparent), 0 2px 6px -2px #0006; }
 body.look-g .sidebar :is(.ds-row:hover, .mini-grid button:hover, .upcoming li:hover, .lib-shelf:hover) { background: color-mix(in srgb, var(--text) 9%, transparent); }
-body.look-glass .titlebar, body.look-g:not(.wall-gl) .sidebar { -webkit-backdrop-filter: blur(var(--g-blur)) saturate(1.6); backdrop-filter: blur(var(--g-blur)) saturate(1.6); }
+body.look-glass:not(.wall-gl) .titlebar, body.look-g:not(.wall-gl) .sidebar { -webkit-backdrop-filter: blur(var(--g-blur)) saturate(1.6); backdrop-filter: blur(var(--g-blur)) saturate(1.6); }
 /* the Desktop's cards and boxes */
 body.look-g .hd-style-frost { --glass: color-mix(in srgb, var(--panel) var(--g-fill), transparent); --edge: var(--g-line); }
 body.look-g #view .hd-style-frost :is(.hd-card, .pj-strip) { background: var(--glass); border-radius: 26px; border-color: var(--g-line); box-shadow: var(--g-rim), 0 18px 40px -22px #000000b3; }
@@ -3131,10 +3149,12 @@ body.look-water #view .hd-style-frost :is(.hd-card, .pj-strip) { border-radius: 
 body.look-water .sidebar { border-radius: 26px; }
 body.look-water :is(.modal, .ctx-menu, #cc-pop, .music-pop, #split-pop, .ql-box) { border-radius: 26px; }
 body.look-water { --g-rim: inset 0 1.5px 1px color-mix(in srgb, #fff 42%, transparent), inset 1.5px 0 1px color-mix(in srgb, #fff 14%, transparent), inset 0 -1.5px 1px color-mix(in srgb, #fff 20%, transparent), inset 0 10px 22px -14px color-mix(in srgb, #fff 50%, transparent), inset 0 -12px 24px -16px color-mix(in srgb, #fff 26%, transparent); }
-body.look-water .titlebar, body.wall-gl .sidebar { background: none; box-shadow: none; border-color: transparent; }
-body.wall-gl #view .hd-style-frost :is(.hd-card, .pj-strip, .hd-find, .web-bar, .hd-act), body.wall-gl #view .hd-style-frost .hd-act:hover, body.wall-gl #view .dt-panel { background: none; box-shadow: none; border-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.look-water .titlebar, body.look-water.wall-gl .sidebar { background: none; box-shadow: none; border-color: transparent; }
+body.wall-gl #view :is(.hd-style-frost :is(.hd-card, .pj-strip, .hd-find, .web-bar, .hd-act), .dt-panel) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.look-water.wall-gl #view .hd-style-frost :is(.hd-card, .pj-strip, .hd-find, .web-bar, .hd-act), body.look-water.wall-gl #view .hd-style-frost .hd-act:hover, body.look-water.wall-gl #view .dt-panel { background: none; box-shadow: none; border-color: transparent; }
 /* they are drawn where they lie, so they light up rather than lift */
-body.wall-gl #view .hd-style-frost .hd-card:hover, body.wall-gl #view .hd-style-frost .hd-act:hover, body.wall-gl #view .hd-style-frost .hd-act:active { transform: none; background: color-mix(in srgb, #fff 4%, transparent); }
+body.wall-gl #view .hd-style-frost :is(.hd-card, .hd-act):is(:hover, :active) { transform: none; }
+body.look-water.wall-gl #view .hd-style-frost .hd-card:hover, body.look-water.wall-gl #view .hd-style-frost .hd-act:is(:hover, :active) { background: color-mix(in srgb, #fff 4%, transparent); }
 body.wall-gl .hd-card.lifted { box-shadow: 0 24px 50px -18px #000000b3; }
 
 /* words straight on a picture: the quiet greys are made from the text colour, so they stay readable on any of them */
@@ -3176,9 +3196,12 @@ body:not(.calm) :is(.btn, .icon-btn, .music-btn, .hd-act, .cc-act, .cc-sw):activ
 body:not(.calm) :is(.btn, .music-btn, .hd-act, .cc-act, .cc-sw) { transition: background .15s, color .15s, border-color .15s, filter .15s, scale .22s cubic-bezier(.3, 1.6, .5, 1); }
 /* the big clock and the search draw back as the Desktop scrolls (where the browser can tie motion to a scroll) */
 @supports (animation-timeline: scroll()) {
-  body:not(.calm):not(.wall-gl) .dt-wrap { scroll-timeline: --desk block; }
+  body:not(.calm) .dt-wrap { scroll-timeline: --desk block; }
+  /* Glass and Water draw the boxes in it where they lie, so only the words fade there */
+  body.wall-gl:not(.calm) .hd-hero :is(.hd-greet, .hd-date, .hd-clock, .hd-quote, .hd-self) { animation: hero-fade linear both; animation-timeline: --desk; animation-range: 0 260px; }
   body:not(.calm):not(.wall-gl) .hd-hero { animation: hero-back linear both; animation-timeline: --desk; animation-range: 0 260px; transform-origin: 50% 100%; }
 }
+@keyframes hero-fade { to { opacity: .12; } }
 @keyframes hero-back { to { opacity: .12; transform: scale(.955); } }
 
 /* ---------- 3.3.2: cards placed by hand (78-free-cards.js) ---------- */

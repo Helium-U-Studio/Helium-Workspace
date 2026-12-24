@@ -2,6 +2,12 @@
 
 Shown inside the app (Settings → Updates). Short and plain: what is planned, in rough order. Nothing here is built yet.
 
+## The next look update
+- The accent colour taken from your background (first: it makes Glass and Water look more different from each other)
+- A Notification Centre with alerts in stacks
+- A different app icon for each look
+- Soft click sounds, with a switch
+
 ## Projects
 - Dragging milestones along the Roadmap
 - Sending a page to someone as a Helium share file

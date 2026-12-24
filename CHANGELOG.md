@@ -2,6 +2,27 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.4.1 — 2026-12-23
+### Added
+- **A fifth living background: Twinkling stars.** A clear sky where every star flares and fades in its own time.
+- **Blur sliders** in Desktop › Background: one for the background itself, one for how blurred it is behind cards, bars and menus. Both go down to none.
+- **A video as your background** (MP4 or WebM, without sound), and GIFs that move in every look. They stand still when Helium is not in front.
+- **Your day** in Widgets, beside the computer’s rings: tasks done today, minutes of focus and habits.
+### Changed
+- **The living backgrounds are redrawn at your screen’s full resolution.** Night sky has sharp stars and a Milky Way, Aurora has fine rays over hills, Tide has a moon over crisp waves, Drift is folds of silk. The choice of background shows real pictures of them.
+- **The light theme has background colours of its own**, clear instead of pale. In place of Night sky it has **Above the clouds**: a morning sun over a drifting sea of clouds.
+- **Scrolling past the end is one soft movement.** It no longer jumps when you keep turning the wheel, and nothing slides over the top bar.
+- **Switches glide** from side to side everywhere, also when their page is drawn again.
+- Glass and Water take far less work to draw, most of all while scrolling.
+- The weather is above the sound mixer in Widgets. The battery says “Charging” instead of showing a lightning sign.
+- The computer’s rings turn to their new values, and panels are only drawn again when something in them changed.
+### Fixed
+- **Cards jittered in Water**: their shapes were drawn separately from the words on them and came after them.
+- **Everything in Water, and the living backgrounds, were drawn at 40% of the screen’s resolution** on every computer. A check meant for very slow ones always answered yes.
+### Good to know
+- How smooth it is has been measured on Linux without a graphics card, not on Windows.
+- A background video uses more power than a picture.
+
 ## 3.4.0 — 2026-12-23
 ### Added
 - **The Vault is a folder you can see.** It is called *Helium Vault* and is wherever you choose (Documents to start with). Each file in it is encrypted and looks like `Notes.txt.hwvault`. Double-click one and Helium asks for the vault password, then shows it.

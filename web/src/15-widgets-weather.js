@@ -353,6 +353,7 @@
   function closeWidgets() {
     if (PANE) return paneAsk('closeWidgets');
     const p = $('#widgets');
+    if (p.contains(document.activeElement)) document.activeElement.blur(); // a box still in focus would keep the panel from being drawn again
     p.classList.remove('open');
     chessEndWorker(); // the computer stops thinking with the panel shut; it picks up when the Games card is shown again
     setTimeout(() => { if (!p.classList.contains('open')) p.hidden = true; }, 220);

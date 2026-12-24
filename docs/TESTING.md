@@ -384,3 +384,23 @@ To check for growth by hand: Task Manager › Helium Workspace, note the memory,
   The Windows code was linted from Linux and is clean. The Mac code of `system.rs` was type-checked on Linux; the Mac lines in
   `main.rs` were only read. The looks were looked at in Chrome in every section and window, dark and light.
   **Not run on Windows or macOS: no switch has been pressed on a real computer, and no file double-clicked.**
+
+## 3.4.1: smoothness, backgrounds
+- `npm run test:js`: `test/wall.test.js` also checks the light theme's colours; `test/looks.test.js` the switches.
+- In the app: three checks with "(3.4.1)" in their names. `heliumDiagnostics.wallOff()` is how far a drawn card is from its words
+  (0), `feel()` where the bounce is, `wall()` what is drawn, at which size (`size`) and step (`level`; 0 is the best).
+- By hand on Windows:
+  1. Look: Water. Scroll the Desktop past its end again and again, by wheel and by dragging: the cards stay under their words, and
+     nothing slides over the top bar. The same in Glass.
+  2. Background: each of the five living ones. Stars and edges are sharp. Blur and Behind glass at Off, then higher.
+  3. The same in the light theme. Night sky is now Above the clouds.
+  4. Choose a video (MP4). It plays without sound, stops when another window is in front, and goes on when Helium is.
+  5. Settings: press switches near the top and further down: each one glides.
+  6. Widgets: the weather is above the mixer, Your day is beside the computer's rings.
+  7. Task Manager: the graphics use with a living background, and with a still one.
+- Growth over time: in Chrome's own counters, page parts, listeners and documents are the same after 87 rounds of look, background,
+  switch and bounce.
+- Run on 24 Dec 2026, on Linux without a graphics card: 253 JS tests passed; in the app 193 of 194 in one run (the one that
+  fails is "built-in screen capture", as before). Memory levelled off over 2,700 cycles (+1.7 MB per 300). No Rust code changed;
+  the release build starts in an empty home. Videos and GIFs as background were tried in Chrome 158, not in the app.
+  **Not run on Windows or macOS.**

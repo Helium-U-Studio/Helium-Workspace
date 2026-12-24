@@ -146,6 +146,16 @@ Added in 3.4.0 (all optional; schema stays 9):
 | `desktop.look.quote` | boolean | the line under the greeting (true unless it is false) |
 | `desktop.cards.v` | 1 | set once the new cards (`clock`, `controls`, `mixer`) have been added to `hidden`, so they start off |
 
+Added in 3.4.1 (all optional; schema stays 9):
+
+| Where | Field | Notes |
+|---|---|---|
+| `settings.prefs.deskBg` | `kind` may be `"video"`; `live` may be `"twinkle"`; `blur`: 0 to 60 (px); `anim`: boolean | `file` is in `media/`. `anim`: a picture that moves (a GIF always does) |
+| `settings.prefs.glassBlur` | 0 to 100, or missing | missing: as How clear has it |
+| `settings.prefs.widgetsV` | 2 | `widgets` has been given the new widget and the weather's new place once |
+
+3.4.0 shows a video background as the default one, and leaves out `blur` and `anim` when it saves.
+
 3.3.2 opens a file with these and leaves out what it does not know when it saves. The computer's switches are never stored.
 
 ### Project pages (version 9)

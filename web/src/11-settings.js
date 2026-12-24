@@ -30,6 +30,7 @@
   reduceMQ.addEventListener('change', () => applySettings());
   function setPref(key, value) {
     state.settings[key] = value;
+    if (key === 'lookClear') delete state.settings.glassBlur; // it brings a blur of its own
     save();
     if (key === 'quickCapture') return applyQuickHotkey().then(render);
     if (key === 'ytReroute') return applyReroute().then(render);

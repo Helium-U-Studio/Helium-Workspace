@@ -45,7 +45,7 @@
       sw('private', 'private', 'Private', PV.on ? 'On' : 'Off', PV.on, () => { ccOpen(false); pvToggle(); }),
       sw('notify', 'bell', 'Notifications', s.notify ? 'On' : 'Silent', !!s.notify, () => set('notify', !s.notify)),
       sw('full', 'full', 'Full screen', appIsFullscreen() ? 'On' : 'Off', appIsFullscreen(), () => { appFullscreen(!appIsFullscreen()); setTimeout(ccPaint, 300); }),
-      sw('wall', 'wall', 'Living wallpaper', live ? (Wall.LIVE.find(([k]) => k === wallBg().live) || ['', 'On'])[1] : 'Off', live, () => { const bg = wallBg(); if (live) setDeskBg({ kind: s.deskBgWas || 'default' }); else { s.deskBgWas = bg.kind; setDeskBg({ kind: 'live' }); } if (state.mode === 'desktop') renderDesktop(); ccPaint(); }));
+      sw('wall', 'wall', 'Living wallpaper', live ? Wall.nameOf(wallBg().live, wallLight()) : 'Off', live, () => { const bg = wallBg(); if (live) setDeskBg({ kind: s.deskBgWas || 'default' }); else { s.deskBgWas = bg.kind; setDeskBg({ kind: 'live' }); } if (state.mode === 'desktop') renderDesktop(); ccPaint(); }));
     // the focus timer
     const f = FOCUS(), idle = f.phase === 'idle';
     const go = el('button', 'cc-round'); go.type = 'button'; go.dataset.cc = 'focus'; go.append(icon(f.running ? 'pause' : 'play', 18));

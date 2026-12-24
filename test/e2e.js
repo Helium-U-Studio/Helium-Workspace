@@ -12,7 +12,8 @@
   // the app ignores those too (51-code.js). Anything else is an error.
   window.addEventListener('unhandledrejection', (e) => { if (e.reason && e.reason.name === 'Canceled') return; errors.push(String(e.reason)); });
   const check = async (name, ok, detail = '') => { ok ? pass++ : fail++; await say(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
-  const safe = async (name, fn) => { try { await fn(); } catch (e) { await check(name, false, 'threw: ' + (e && e.message || e)); } };
+  // one that stops half-way must not leave a panel open for the next
+  const safe = async (name, fn) => { try { await fn(); } catch (e) { await check(name, false, 'threw: ' + (e && e.message || e)); } if (document.querySelector('#widgets.open')) { document.querySelector('#widgets-close').click(); await wait(300); } };
 
   await safe('first run asks once about starting with the computer', async () => {
     await wait(600);
@@ -441,7 +442,8 @@
     [...document.querySelectorAll('.wg-weather .btn')].find((b) => b.textContent === 'Turn on weather').click(); await wait(300);
     const inp = q('.wx-search input');
     inp.value = 'London'; inp.dispatchEvent(new Event('input'));
-    await wait(1500);
+    // the panel may be drawn again under it, since the box is not in focus here
+    for (let i = 0; i < 40 && !q('.wx-result'); i++) { await wait(200); const now = q('.wx-search input'); if (now && !now.value) { now.value = 'London'; now.dispatchEvent(new Event('input')); } }
     q('.wx-result').click(); await wait(2000);
     const temp = q('.wx-temp') && q('.wx-temp').textContent;
     const hours = document.querySelectorAll('.wx-hour').length, days = document.querySelectorAll('.wx-day').length;
@@ -3308,6 +3310,78 @@
       `named ${named}; differ ${differ} ${JSON.stringify(seen)}; kept ${kept}; drawn ${drawn} ${JSON.stringify(W())}; rim ${rim}; still ${still}; under the bar ${through} ${cut}; sheet ${sheet}; high contrast ${hc}; back ${back}`);
   });
 
+  await safe('Smooth (3.4.1): in Water and Glass the cards stay under their words through a bounce; the bounce is one movement; drawn at full size; a switch glides although its page is drawn again', async () => {
+    const D = window.heliumDiagnostics, F = () => D.feel(), frame = () => new Promise(requestAnimationFrame), seen = {};
+    for (const look of ['water', 'glass']) {
+      await at332.look(look); q('#mode [data-mode=desktop]').click(); await wait(700);
+      await at332.until(() => D.wall().gl && !D.wall().waiting);
+      const wrap = q('.dt-wrap'); wrap.scrollTop = 1e6; await wait(300);
+      const turn = () => wrap.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
+      const xs = []; let off = 0, cut = true, t0 = performance.now(), n = 0;
+      turn();
+      while (performance.now() - t0 < 1500) { await frame(); const f = F(); xs.push([performance.now(), f.at]); off = Math.max(off, D.wallOff()); if (f.at < -1 && !/^inset\(/.test(wrap.style.clipPath)) cut = false; if (n < 4 && performance.now() - t0 > (n + 1) * 130) { n++; turn(); } }
+      await at332.until(() => !F().bouncing, 3000);
+      // never faster than a hard throw: a jump back to nought would be
+      let fastest = 0; for (let i = 1; i < xs.length; i++) { const dt = xs[i][0] - xs[i - 1][0]; if (dt > 4) fastest = Math.max(fastest, Math.abs(xs[i][1] - xs[i - 1][1]) / dt); }
+      const low = Math.min(...xs.map((x) => x[1]));
+      seen[look] = { off: Math.round(off * 10) / 10, low: Math.round(low), fastest: Math.round(fastest * 100) / 100, cut, rest: !wrap.style.transform && !wrap.style.clipPath && !wrap.style.willChange, tall: wrap.scrollHeight - wrap.clientHeight - wrap.scrollTop < 2 };
+      wrap.scrollTop = 0; await wait(150);
+    }
+    const good = Object.values(seen).every((s) => s.off < 1 && s.low < -10 && s.low > -90 && s.fastest < 0.9 && s.cut && s.rest && s.tall);
+    const w = D.wall(), size = w.noCard ? w.scale === 0.5 : w.scale >= 0.75;
+    q('#mode [data-mode=settings]').click(); await wait(300);
+    const row = () => [...document.querySelectorAll('.set-row')].find((r) => r.querySelector('.set-label').firstChild.textContent === 'Show seconds on the clock').querySelector('.switch');
+    row().scrollIntoView({ block: 'center' }); await wait(200);
+    const old = row(), was = old.querySelector('input').checked; old.querySelector('input').click(); await frame(); await frame();
+    const now = row(), glides = now !== old && now.classList.contains('glide') && now.querySelector('input').checked === !was, kind = getComputedStyle(now.querySelector('span'), '::after').animationName;
+    await wait(500); const done = !row().classList.contains('glide'); row().querySelector('input').click(); await wait(400);
+    await at332.look('current');
+    await check('Smooth (3.4.1): in Water and Glass the cards stay under their words through a bounce; the bounce is one movement; drawn at full size; a switch glides although its page is drawn again',
+      good && size && glides && /^sw-(left|right)$/.test(kind) && done, `${JSON.stringify(seen)}; scale ${w.scale}, no card ${w.noCard}; switch glides ${glides} ${kind}, done ${done}`);
+  });
+
+  await safe('Backgrounds (3.4.1): sharp unless blurred; blur behind glass from none; light colours of their own; pictures of them to choose from; a video is kept as one', async () => {
+    const D = window.heliumDiagnostics, open = async () => { [...document.querySelectorAll('#side-desk .ds-row')].find((r) => /Background/.test(r.textContent)).click(); await at332.until(() => q('.dbg')); await wait(200); };
+    const pic = (name) => [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === name), slide = (key, v) => { const r = q(`.dbg [data-dbg=${key}]`); r.value = String(v); r.dispatchEvent(new Event('input')); };
+    await at332.look('water'); q('#mode [data-mode=desktop]').click(); await wait(400); D.wallFocus(true);
+    await open(); pic('Night sky').click(); await wait(300);
+    const shown = ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars'].every((n) => /^url\("data:image\/jpeg/.test(pic(n).style.backgroundImage));
+    const w = D.wall(), full = !!w.size && w.size[2] === w.size[0] && w.kind === 'live';
+    const grain = () => { let sum = 0; for (let x = 0; x < 44; x++) { const at = innerWidth * (0.3 + 0.65 * x / 44), a = D.wallPixel(at, 24), b = D.wallPixel(at + 2, 24); sum += Math.abs(a[0] - b[0]) + Math.abs(a[2] - b[2]); } return sum; };
+    q('#view').style.visibility = 'hidden';
+    const sharp = grain(); slide('blur', 40); await wait(300); const soft = grain(), kept = D.deskBg().setting.blur === 40; slide('blur', 0); await wait(200);
+    q('#view').style.visibility = '';
+    slide('glass', 0); await wait(200); const none = document.body.style.getPropertyValue('--g-blur') === '0.0px';
+    const saved = await at332.until(async () => (await inv('load_data')).settings.prefs.glassBlur === 0);
+    q('.dbg .modal-foot .btn').click(); await wait(200);
+    await at332.choose('How clear', 'balanced'); const again = document.body.style.getPropertyValue('--g-blur') === '';
+    q('#mode [data-mode=desktop]').click(); await wait(300); const dark = D.wallPixel(innerWidth * 0.6, 20);
+    await at332.choose('Theme', 'light'); q('#mode [data-mode=desktop]').click(); await wait(400); const light = D.wallPixel(innerWidth * 0.6, 20);
+    await at332.choose('Theme', 'dark');
+    const lit = light[2] > dark[2] + 60 && light[2] - light[0] > 25; // clear blue, not white
+    const c = D.cleanDeskBg, video = c({ kind: 'video', file: '1-a.mp4', blur: 900 }), clean = video.kind === 'video' && video.blur === 60 && c({ kind: 'video' }).kind === 'default' && c({ kind: 'image', file: '1-a.gif' }).anim === true && c({ kind: 'image', file: '1-a.png' }).anim === false && c({ kind: 'live' }).blur === 0;
+    q('#mode [data-mode=desktop]').click(); await wait(200); await open(); pic('Default').click(); await wait(100); q('.dbg .modal-foot .btn').click(); await wait(200);
+    await at332.look('current');
+    await check('Backgrounds (3.4.1): sharp unless blurred; blur behind glass from none; light colours of their own; pictures of them to choose from; a video is kept as one',
+      shown && full && soft < sharp * 0.7 && kept && none && saved && again && lit && clean, `pictures ${shown}; full size ${full} ${JSON.stringify(w.size)}; detail ${sharp} -> ${soft}, kept ${kept}; none behind glass ${none}, saved ${saved}, How clear brings its own back ${again}; dark ${dark} light ${light} ${lit}; clean ${clean}`);
+  });
+
+  await safe('Widgets (3.4.1): your day as rings beside the computer; the weather above the mixer; charging in words; rings turn without being drawn again; an order you chose is kept', async () => {
+    const D = window.heliumDiagnostics;
+    q('#btn-widgets').click(); await at332.until(() => q('#widgets .sys-ring'));
+    const ids = [...document.querySelectorAll('#widgets-body > [data-wg]')].map((n) => n.dataset.wg), at = (id) => ids.indexOf(id);
+    const order = at('progress') === at('rings') + 1 && at('weather') === at('mixer') - 1 && at('weather') >= 0;
+    const box = q('#widgets [data-wg=progress]').getBoundingClientRect(), rings = q('#widgets [data-wg=rings]').getBoundingClientRect(), beside = Math.abs(box.top - rings.top) < 2 && box.left > rings.right;
+    const words = /Your day: .*tasks.*focus/.test(q('#widgets [data-wg=progress]').getAttribute('aria-label')) && q('#widgets .prog-foot').children.length === 3;
+    const sys = D.system(), st = JSON.parse(JSON.stringify(sys.st)); st.battery = { percent: 77, charging: true }; st.usage = { cpu: 12, memory: 40, disk: 50 };
+    D.systemFeed(st, sys.apps); const first = q('#widgets .sys-ring'); st.usage.cpu = 61; st.battery.percent = 78; D.systemFeed(st, sys.apps);
+    const same = q('#widgets .sys-ring') === first && first.textContent === '78Charging' && first.style.getPropertyValue('--p') === '78' && !/⚡/.test(q('#widgets').textContent);
+    const up = D.widgetsUpgrade, once = JSON.stringify(up(['mixer', 'rings', 'news', 'weather'], 0)) === '["weather","mixer","rings","progress","news"]' && JSON.stringify(up(['mixer', 'weather'], 2)) === '["mixer","weather"]' && up(undefined, 0) === undefined;
+    q('#widgets-close').click(); await wait(300);
+    await check('Widgets (3.4.1): your day as rings beside the computer; the weather above the mixer; charging in words; rings turn without being drawn again; an order you chose is kept',
+      order && beside && words && same && once, `order ${order} ${ids.slice(0, 10).join(',')}; beside ${beside}; words ${words}; same ring ${same}; upgraded once ${once}`);
+  });
+
   await safe('Dragging the background scrolls (3.4): with a glide, not from words, controls or cards; a click still clicks; Shift selects; the setting turns it off', async () => {
     const G = () => window.heliumDiagnostics.grab();
     q('#mode [data-mode=settings]').click(); await wait(300);
@@ -3326,7 +3400,7 @@
     const inp = q('.set-row select'), ir = inp.getBoundingClientRect(); await pull(inp, ir.left + 8, ir.top + 6, -160); at332.ptr('pointerup', inp, ir.left + 8, ir.top - 150);
     const controls = set.scrollTop === 0;
     // up past the beginning: it gives a little and comes back
-    await pull(set, x, r.top + 60, 200); const gives = /translateY/.test(set.style.transform); at332.ptr('pointerup', set, x, r.top + 260); await wait(600); const rests = !set.style.transform;
+    await pull(set, x, r.top + 60, 200); await wait(60); const gives = /translate3d/.test(set.style.transform); at332.ptr('pointerup', set, x, r.top + 260); const rests = await at332.until(() => !set.style.transform, 3000);
     // still, then let go: no glide
     await pull(set, x, y, -120); await wait(200); at332.ptr('pointerup', set, x, y - 120); const s1 = set.scrollTop; await wait(300); const steady = Math.abs(set.scrollTop - s1) < 2;
     set.scrollTop = 0;
@@ -3385,11 +3459,11 @@
     q('#mode [data-mode=desktop]').click(); await wait(300);
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
     const seen = [];
-    for (const name of ['Aurora', 'Tide', 'Drift', 'Night sky']) {
+    for (const name of ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars']) {
       [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === name).click(); await wait(500);
       seen.push([D.deskBg().setting.live, W().gl && W().on, JSON.stringify(D.wallPixel(Math.round(innerWidth * 0.6), 120))]);
     }
-    const four = seen.map((s) => s[0]).join() === 'aurora,tide,drift,stars' && seen.every((s) => s[1]) && new Set(seen.map((s) => s[2])).size >= 3;
+    const four = seen.map((s) => s[0]).join() === 'aurora,tide,drift,stars,twinkle' && seen.every((s) => s[1]) && new Set(seen.map((s) => s[2])).size >= 3;
     const day = /Follow the time of day/.test(q('.dbg').textContent);
     [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await wait(200);
     const t0 = W().time; await wait(900); const t1 = W().time;
@@ -3610,9 +3684,8 @@
     const box = q('.settings'); box.scrollTop = 0;
     const wheel = (dy) => box.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true, cancelable: true }));
     wheel(-120); wheel(-120);
-    const pulled = D.feel().bouncing && /translateY\((\d+)/.test(box.style.transform) && D.feel().at > 5 && D.feel().at < 47;
-    await wait(700);
-    const back = !D.feel().bouncing && box.style.transform === '';
+    const pulled = await at332.until(() => D.feel().bouncing && /translate3d\(0(px)?, \d/.test(box.style.transform) && D.feel().at > 5 && D.feel().at < 47, 1500);
+    const back = await at332.until(() => !D.feel().bouncing && box.style.transform === '', 3000);
     box.scrollTop = 200; await wait(120);
     const bar = box.classList.contains('sb-on'); await wait(1200);
     const fades = !box.classList.contains('sb-on');
@@ -4686,7 +4759,7 @@
     const scroller = getComputedStyle(q('.dt-wrap')).overflowY === 'auto';
     // the background picker
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
-    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 11 && document.activeElement && !!document.activeElement.closest('.dbg');
+    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 12 && document.activeElement && !!document.activeElement.closest('.dbg');
     [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === 'Lagoon').click(); await wait(150);
     const d1 = window.heliumDiagnostics.deskBg();
     const grad = d1.view === 'gradient' && d1.css.includes('#2f9fb8') && getComputedStyle(q('#view')).backgroundImage.includes('linear-gradient') && q('.dbg-sw[title=Lagoon]').getAttribute('aria-pressed') === 'true';

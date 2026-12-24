@@ -83,6 +83,30 @@
     b.onclick = () => { closeWidgets(); openEditor(o); };
     return b;
   }
+  // the day as three rings: tasks due today that are done, minutes of focus, habits
+  const DAY_FOCUS_MIN = 60; // the focus ring is full at an hour
+  function dayRings() {
+    const from = R.startOfDay(new Date()), due = R.allOccurrences(vEvents().filter((e) => e.type === 'task' && e.start), from, R.addDays(from, 1));
+    const habits = state.habits.filter((h) => Habits.due(h, habitToday())), kept = habits.filter((h) => h.log.includes(habitToday())).length, min = focusToday().minutes;
+    return [['Tasks', '#ff375f', due.filter(isDone).length, due.length, ''], ['Focus', '#30d158', min, DAY_FOCUS_MIN, 'm'], ['Habits', '#0a84ff', kept, habits.length, '']];
+  }
+  function progressWidget() {
+    const b = el('button', 'wg wg-sq wg-prog'), all = dayRings(), svg = SVG('svg', { viewBox: '0 0 100 100', class: 'prog', 'aria-hidden': 'true' }), foot = el('span', 'prog-foot');
+    b.type = 'button'; b.dataset.wg = 'progress';
+    all.forEach(([label, col, n, of, unit], i) => {
+      const r = 43 - i * 13, round = 2 * Math.PI * r, part = of ? Math.min(1, n / of) : 0, at = { cx: 50, cy: 50, r, fill: 'none', stroke: col, 'stroke-width': 10.5 };
+      svg.append(SVG('circle', { ...at, 'stroke-opacity': 0.2 }));
+      if (part) svg.append(SVG('circle', { ...at, 'stroke-linecap': 'round', 'stroke-dasharray': `${(round * part).toFixed(1)} ${round.toFixed(1)}`, transform: 'rotate(-90 50 50)' }));
+      const t = el('span', 'prog-one'); t.style.setProperty('--col', col);
+      t.append(el('b', null, unit ? `${n}${unit}` : of ? `${n}/${of}` : '–'), el('span', null, label));
+      foot.append(t);
+    });
+    b.append(svg, foot);
+    const [t, f, h] = all;
+    b.title = 'Open Today'; b.setAttribute('aria-label', `Your day: ${t[3] ? `${t[2]} of ${t[3]} tasks done` : 'no tasks due'}, ${f[2]} minutes of focus, ${h[3] ? `${h[2]} of ${h[3]} habits kept` : 'no habits today'}`);
+    b.onclick = () => { closeWidgets(); agendaOpen(); };
+    return b;
+  }
   // up to four places at once, light where it is day and dark where it is night
   function worldFaces() {
     const cities = savedCities().slice(0, 4);
@@ -101,13 +125,27 @@
 
   // ----- which widgets show, and in what order (settings.widgets: [id, …]; those left out are off) -----
   const WIDGETS = [
-    ['clock', 'Clock', clockWidget], ['day', 'Today’s date', dayWidget], ['controls', 'Controls: Wi-Fi, sound, brightness', () => sysCard('controls', 'Controls')], ['mixer', 'Sound mixer', () => sysCard('mixer', 'Sound mixer')],
-    ['month', 'Month', monthWidget], ['next', 'Next up', nextWidget], ['rings', 'Battery and computer', () => sysCard('rings', '')], ['world', 'World clock', () => worldFaces() || worldCardSmall()],
-    ['search', 'Web search', () => webSearchCard()], ['self', 'Note to self', () => noteToSelfCard()], ['habits', 'Habits', () => habitsCard()], ['weather', 'Weather', () => weatherCard()], ['reminders', 'Reminders', () => remindersCard()], ['calc', 'Calculator', () => calcCard()],
+    ['clock', 'Clock', clockWidget], ['day', 'Today’s date', dayWidget], ['controls', 'Controls: Wi-Fi, sound, brightness', () => sysCard('controls', 'Controls')], ['weather', 'Weather', () => weatherCard()], ['mixer', 'Sound mixer', () => sysCard('mixer', 'Sound mixer')],
+    ['month', 'Month', monthWidget], ['next', 'Next up', nextWidget], ['rings', 'Battery and computer', () => sysCard('rings', '')], ['progress', 'Your day: tasks, focus, habits', progressWidget], ['world', 'World clock', () => worldFaces() || worldCardSmall()],
+    ['search', 'Web search', () => webSearchCard()], ['self', 'Note to self', () => noteToSelfCard()], ['habits', 'Habits', () => habitsCard()], ['reminders', 'Reminders', () => remindersCard()], ['calc', 'Calculator', () => calcCard()],
     ['news', 'News', () => newsCard()], ['gmail', 'Gmail', () => gmailCard()], ['stt', 'Dictation', () => sttCard()], ['fidget', 'Fidget', () => fidgetCard()], ['pet', 'Pet', () => petCard()], ['games', 'Games', () => gamesCard()], ['ambient', 'Ambient sounds', () => ambientCard()],
     ['tools', 'Tools', () => toolsCard()], ['clocktools', 'Alarms and stopwatch', () => clockToolsCard()], ['today', 'Today & tomorrow', () => todayCard()], ['music', 'Music', () => musicCard()],
   ];
-  const widgetIds = () => { const s = state.settings.widgets, all = WIDGETS.map(([id]) => id); return Array.isArray(s) ? s.filter((id, i) => all.includes(id) && s.indexOf(id) === i) : all; };
+  // 3.4.1: a list you chose yourself gets the new widget beside the computer's, and the weather
+  // above the mixer, once. After that it is as you leave it.
+  const WIDGETS_V = 2;
+  function widgetsUpgrade(list, v) {
+    if (!Array.isArray(list) || v >= WIDGETS_V) return list;
+    const out = [...list], rings = out.indexOf('rings');
+    if (rings >= 0 && !out.includes('progress')) out.splice(rings + 1, 0, 'progress');
+    const w = out.indexOf('weather'), m = out.indexOf('mixer');
+    if (m >= 0 && w > m) { out.splice(w, 1); out.splice(m, 0, 'weather'); }
+    return out;
+  }
+  window.heliumDiagnostics.widgetsUpgrade = widgetsUpgrade;
+  const widgetIds = () => {
+    if (!(state.settings.widgetsV >= WIDGETS_V)) { state.settings.widgets = widgetsUpgrade(state.settings.widgets, state.settings.widgetsV || 0); state.settings.widgetsV = WIDGETS_V; }
+    const s = state.settings.widgets, all = WIDGETS.map(([id]) => id); return Array.isArray(s) ? s.filter((id, i) => all.includes(id) && s.indexOf(id) === i) : all; };
   let widgetEdit = false;
   function widgetList() {
     const ids = widgetIds(), out = [];

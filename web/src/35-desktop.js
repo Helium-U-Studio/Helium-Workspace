@@ -418,22 +418,39 @@
     ['Helium', '#5b7cfa', '#bb6bd9', 135], ['Dusk', '#f2994a', '#bb6bd9', 160], ['Lagoon', '#2f9fb8', '#4cc38a', 135],
     ['Midnight', '#0f1729', '#3a2a5c', 180], ['Ember', '#e5484d', '#f2c14a', 120], ['Forest', '#1f5135', '#6aa84f', 150],
   ];
+  const DESK_BLUR_MAX = 60; // px
   const DESK_BG_MAX_BYTES = 25 * 1024 * 1024;
   const DESK_BG_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+  // a GIF, or a WebP or PNG with more than one frame: it says so near its start
+  async function deskMoves(blob) {
+    const head = String.fromCharCode(...new Uint8Array(await blob.slice(0, 4096).arrayBuffer()));
+    return head.startsWith('GIF8') || (head.startsWith('RIFF') && head.slice(0, 64).includes('ANIM')) || head.includes('acTL');
+  }
+  // can this computer play it? Asked before it becomes the background
+  const VIDEO_TRY_MS = 8000;
+  function deskPlays(url) {
+    return new Promise((done) => {
+      const v = document.createElement('video');
+      const end = (ok) => { clearTimeout(timer); v.onloadeddata = v.onerror = null; v.removeAttribute('src'); v.load(); done(ok); };
+      const timer = setTimeout(() => end(false), VIDEO_TRY_MS);
+      v.muted = true; v.preload = 'auto'; v.onloadeddata = () => end(v.videoWidth > 0); v.onerror = () => end(false);
+      v.src = url;
+    });
+  }
   const bgHex = (v, d) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d);
   const bgNum = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
   // what settings.deskBg may hold; anything else falls back to the default look
   function cleanDeskBg(b) {
     const o = b && typeof b === 'object' ? b : {};
-    const kind = ['default', 'gradient', 'image', 'live'].includes(o.kind) ? o.kind : 'default';
+    const kind = ['default', 'gradient', 'image', 'video', 'live'].includes(o.kind) ? o.kind : 'default';
     const file = typeof o.file === 'string' && /^[\w .()-]{1,240}$/.test(o.file) && !o.file.includes('..') ? o.file : '';
-    return { kind: kind === 'image' && !file ? 'default' : kind, a: bgHex(o.a, '#5b7cfa'), b: bgHex(o.b, '#bb6bd9'), angle: bgNum(o.angle, 0, 360, 135), file, dim: bgNum(o.dim, 0, 80, 25), live: Wall.known(o.live), day: o.day !== false };
+    return { kind: (kind === 'image' || kind === 'video') && !file ? 'default' : kind, a: bgHex(o.a, '#5b7cfa'), b: bgHex(o.b, '#bb6bd9'), angle: bgNum(o.angle, 0, 360, 135), file, dim: bgNum(o.dim, 0, 80, 25), blur: bgNum(o.blur, 0, DESK_BLUR_MAX, 0), anim: kind === 'image' && (o.anim === true || /\.gif$/i.test(file)), live: Wall.known(o.live), day: o.day !== false };
   }
   // the CSS background for it, or '' for the default look. A living wallpaper is drawn behind the
   // page (76-looks.js), so the view itself has none
   function deskBgCss(bg) {
-    const veil = (p) => `linear-gradient(color-mix(in srgb, var(--bg) ${p}%, transparent), color-mix(in srgb, var(--bg) ${p}%, transparent))`;
-    if (bg.kind === 'live') return 'none';
+    const veil = (p) => `linear-gradient(color-mix(in srgb, var(--bg) calc(${p}% * var(--veil, 1)), transparent), color-mix(in srgb, var(--bg) calc(${p}% * var(--veil, 1)), transparent))`;
+    if (bg.kind === 'live' || bg.kind === 'video') return 'none';
     if (bg.kind === 'gradient') return `${veil(bg.dim)}, linear-gradient(${bg.angle}deg, ${bg.a}, ${bg.b})`;
     if (bg.kind === 'image' && api && api.mediaUrl) {
       const url = api.mediaUrl(bg.file);
@@ -492,7 +509,7 @@
       // living wallpapers: drawn by Helium, so they need no internet (76-looks.js)
       const living = el('div', 'dbg-swatches');
       const still = swatches.children.length;
-      for (const [id, name] of Wall.LIVE) sw(name, Wall.css(id, Wall.hourOf(new Date(), bg.day)), bg.kind === 'live' && bg.live === id, () => setDeskBg({ kind: 'live', live: id }));
+      for (const [id] of Wall.LIVE) sw(Wall.nameOf(id, wallLight()), wallThumb(id) ? `url("${wallThumb(id)}") center / cover` : Wall.css(id, 22), bg.kind === 'live' && bg.live === id, () => setDeskBg({ kind: 'live', live: id }));
       living.append(...[...swatches.children].slice(still));
       const liveHead = el('h3', 'dcu-h', 'Living');
       const dayRow = el('div', 'dbg-own');
@@ -508,7 +525,7 @@
       const file = el('input'); file.type = 'file'; file.accept = DESK_BG_TYPES.join(','); file.hidden = true;
       const choose = el('button', 'btn', bg.kind === 'image' ? 'Change picture…' : 'Choose a picture…'); choose.type = 'button';
       choose.onclick = () => file.click();
-      const note = el('span', 'set-hint', bg.kind === 'image' ? 'Your picture is the background.' : 'PNG, JPEG, WebP or GIF, up to 25 MB. It is copied into Helium’s own folder.');
+      const note = el('span', 'set-hint', bg.kind === 'image' ? 'Your picture is the background.' : bg.kind === 'video' ? 'Your video is the background. It plays without sound, and stands still when Helium is not in front.' : 'PNG, JPEG, WebP or GIF up to 25 MB, or an MP4 or WebM video up to 1 GB. It is copied into Helium’s own folder.');
       note.setAttribute('aria-live', 'polite');
       file.onchange = async () => {
         const f = file.files && file.files[0];
@@ -521,18 +538,44 @@
         try {
           const r = await api.mediaSave(f);
           if (!r || r.kind !== 'image') { note.textContent = 'Helium could not use that picture.'; return; }
-          setDeskBg({ kind: 'image', file: r.file });
+          setDeskBg({ kind: 'image', file: r.file, anim: await deskMoves(f) });
           paint();
         } catch (err) { console.warn('desktop background', err); note.textContent = 'Could not copy the picture.'; }
       };
-      pic.append(el('span', 'set-label', 'Picture'), choose, file, note);
+      const film = el('button', 'btn', bg.kind === 'video' ? 'Change video…' : 'Choose a video…'); film.type = 'button'; film.dataset.dbg = 'video';
+      film.onclick = async () => {
+        if (!api || !api.mediaAdd) { note.textContent = 'This needs the desktop app.'; return; }
+        film.disabled = true;
+        try {
+          const got = (await api.mediaAdd()).items[0];
+          if (!got) return;
+          if (got.kind === 'image') setDeskBg({ kind: 'image', file: got.file, anim: await fetch(api.mediaUrl(got.file)).then((r) => r.blob()).then(deskMoves) });
+          else if (got.kind !== 'video') { note.textContent = 'That is not a video.'; return; } else {
+            note.textContent = 'Trying it…';
+            if (!await deskPlays(api.mediaUrl(got.file))) { note.textContent = 'This computer cannot play that video here. MP4 (H.264) and WebM work.'; return; }
+            setDeskBg({ kind: 'video', file: got.file });
+          }
+          paint();
+        } catch (err) { console.warn('desktop background', err); note.textContent = 'Could not copy the video.'; } finally { film.disabled = false; }
+      };
+      pic.append(el('span', 'set-label', 'Your own'), choose, film, file, note);
       // how much the background is softened so text stays readable
       const dimRow = el('div', 'dbg-own');
       const dim = el('input'); dim.type = 'range'; dim.min = '0'; dim.max = '80'; dim.step = '5'; dim.value = String(bg.dim); dim.setAttribute('aria-label', 'Soften the background');
       dim.oninput = () => setDeskBg({ dim: Number(dim.value) });
       dim.disabled = bg.kind === 'default';
       dimRow.append(el('span', 'set-label', 'Soften'), dim);
-      body.append(el('h3', 'dcu-h', 'Still'), swatches, liveHead, living, ...(bg.kind === 'live' ? [dayRow] : []), own, pic, dimRow);
+      const slide = (label, key, max, value, set, hint, off) => {
+        const row = el('div', 'dbg-own'), r = el('input'), says = el('span', 'dbg-num', value ? String(value) : 'Off');
+        r.type = 'range'; r.min = '0'; r.max = String(max); r.step = '1'; r.value = String(value); r.disabled = !!off; r.dataset.dbg = key; r.setAttribute('aria-label', label);
+        r.oninput = () => { const v = Number(r.value); says.textContent = v ? String(v) : 'Off'; set(v); };
+        row.append(el('span', 'set-label', label), r, says, el('span', 'set-hint', hint));
+        return row;
+      };
+      const plain = bg.kind === 'default' || bg.kind === 'gradient';
+      const blurRow = slide('Blur', 'blur', DESK_BLUR_MAX, bg.blur, (v) => setDeskBg({ blur: v }), plain ? 'For pictures, videos and the living backgrounds.' : 'Of the background itself. Off shows every detail.', plain);
+      const glassRow = lookNow() === 'current' ? null : slide('Behind glass', 'glass', 100, Number.isFinite(state.settings.glassBlur) ? state.settings.glassBlur : { clear: 23, balanced: 50, frosted: 75 }[lookClear()], (v) => { state.settings.glassBlur = v; save(); lookApply(); }, 'How blurred the background is behind cards, bars and menus. Off: it shows through clearly.');
+      body.append(el('h3', 'dcu-h', 'Still'), swatches, liveHead, living, ...(bg.kind === 'live' ? [dayRow] : []), own, pic, blurRow, ...(glassRow ? [glassRow] : []), dimRow);
     };
     paint();
     const foot = el('div', 'modal-foot');

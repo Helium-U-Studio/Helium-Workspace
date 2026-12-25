@@ -26,6 +26,7 @@
     if (!PANE) missionForget(); // its pictures were drawn before the switch
     pvAlertsRedraw();
     paintPvButton();
+    if (PV.on) for (const n of document.querySelectorAll('.dcu-nameinput')) n.remove(); // Customise may be open
     memo.clear(); // cached lists of what the calendar draws depend on Private (00-core.js)
     try { mcpPaint(); } catch (e) { console.error(e); } // the MCP panel shows paths: redrawn covered or not
     // panels of other sections stay in the page while hidden: empty them, so nothing drawn

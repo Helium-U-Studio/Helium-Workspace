@@ -336,7 +336,9 @@
         const card = el('div', 'lib-item' + (libSel.has(x.id) ? ' picked' : ''));
         card.dataset.lib = x.id;
         const badge = el('div', 'lib-badge', x.written ? 'DOC' : (x.ext || '?').slice(0, 5).toUpperCase());
-        badge.style.background = KIND_COLOR[k];
+        badge.style.backgroundColor = KIND_COLOR[k];
+        if (['written', 'md', 'text', 'epub'].includes(k) && !pvItemHidden(x) && Paper.coverOf(x)) { badge.style.backgroundImage = coverCss(x, true); badge.classList.add('art'); }
+        if (!pvItemHidden(x) && Paper.cleanIcon(x.icon)) badge.append(el('span', 'lib-face', Paper.cleanIcon(x.icon)));
         const info = el('div', 'lib-info');
         info.append(el('div', 'lib-title', pvItem(x, x.title)));
         const hit = !pvItemHidden(x) && libUI.hits && libUI.hits.get(x.file); // a snippet would show a hidden item's text
@@ -357,23 +359,7 @@
   }
 
   // ----- viewers
-  function mdToHtml(src) {
-    const inline = (t) => escH(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>').replace(/`([^`]+)`/g, '<code>$1</code>');
-    const out = [];
-    let list = null, para = [];
-    const flush = () => { if (para.length) { out.push(`<p>${para.join('<br>')}</p>`); para = []; } if (list) { out.push(`</${list}>`); list = null; } };
-    for (const line of String(src).split(/\r?\n/)) {
-      const h = line.match(/^(#{1,4})\s+(.*)$/), ul = line.match(/^\s*[-*+]\s+(.*)$/), ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
-      if (h) { flush(); out.push(`<h${Math.min(4, h[1].length)}>${inline(h[2])}</h${Math.min(4, h[1].length)}>`); }
-      else if (ul || ol) { const tag = ul ? 'ul' : 'ol'; if (para.length) { out.push(`<p>${para.join('<br>')}</p>`); para = []; } if (list !== tag) { if (list) out.push(`</${list}>`); out.push(`<${tag}>`); list = tag; } out.push(`<li>${inline((ul || ol)[1])}</li>`); }
-      else if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) { flush(); out.push('<hr>'); }
-      else if (/^\s*>/.test(line)) { flush(); out.push(`<blockquote>${inline(line.replace(/^\s*>\s?/, ''))}</blockquote>`); }
-      else if (!line.trim()) flush();
-      else { if (list) { out.push(`</${list}>`); list = null; } para.push(inline(line)); }
-    }
-    flush();
-    return out.join('');
-  }
+  const mdToHtml = (src) => Markdown.toHtml(src); // web/markdown.js (3.7.0); what it gives still goes through sanitize()
   // 3.0.1 test 4: the records come from seqformats.js (any format); this adds what the view shows
   function seqRecStats(parsed) {
     const recs = parsed.records.map((r) => ({ name: r.name, seq: String(r.seq).replace(/[-.~*\s]/g, '') }));
@@ -419,8 +405,12 @@
     const where = el('button', 'btn ghost', 'Show in folder');
     where.onclick = () => api && api.libraryReveal(it.file).catch((e) => toast('Could not show it: ' + (e.message || e)));
     head.append(back, el('div', 'lib-reader-title', pvItem(it, it.title)), el('span', 'set-hint', `${KIND_LABEL[k]} · ${fmtSize(it.size)}`), ext, where);
-    const body = el('div', 'lib-body');
-    wrap.append(head, body, backlinksPanel(it), itemNotesPanel(it));
+    const body = el('div', 'lib-body'), mid = el('div', 'lib-mid');
+    mid.append(body);
+    wrap.append(head, mid, backlinksPanel(it), itemNotesPanel(it));
+    // books and text files lie on a sheet like the documents written here (05c-paper.js)
+    const sheet = (o) => paperReader(it, mid, body, { ...o, facts: [[it.shelf, 'Shelf', 'pill'], [`${KIND_LABEL[k]} · ${fmtSize(it.size)}`, 'What it is, and its size'], (it.tags || []).length ? [it.tags.map((t) => `#${t}`).join(' '), 'Tags'] : null], tools: (...n) => { ext.before(...n); ext.textContent = 'Open outside'; ext.title = 'Open in its usual program'; } });
+    const editable = (title, html) => { const b = el('button', 'btn ghost', 'Edit a copy'); b.title = 'Makes a document of it that you can write in. The file stays as it is'; b.onclick = () => newDocument({ title, html }); ext.before(b); };
     const url = api ? api.libraryUrl(it.file) : '';
     const fail = (msg) => body.replaceChildren(el('div', 'lib-empty', msg));
     const loadText = async (fn) => {
@@ -459,28 +449,35 @@
       body.append(el('p', 'set-hint', 'Opening…'));
       api.libraryEpub(it.file).then((chs) => {
         let i = Math.min(chs.length - 1, (it.pos && it.pos.chapter) || 0);
+        body.replaceChildren();
+        const name = (c, j) => c.title || `Section ${j + 1}`;
+        const s = sheet({ title: pvItem(it, it.title), glyph: '📖', chapters: true, ch: () => i, go: (j) => show(j) });
         const nav = el('div', 'lib-chapters');
-        const sel = el('select', 'lib-sort');
-        chs.forEach((c, j) => sel.append(new Option(`${j + 1}. ${c.title || 'Section ' + (j + 1)}`.slice(0, 70), String(j))));
+        const sel = el('select', 'lib-sort'); sel.setAttribute('aria-label', 'Chapter');
+        chs.forEach((c, j) => sel.append(new Option(`${j + 1}. ${name(c, j)}`.slice(0, 70), String(j))));
         const prev = el('button', 'btn ghost', '← Previous'), next = el('button', 'btn ghost', 'Next →');
-        const page = el('div', 'lib-page');
+        const list = s.side.querySelector('.pg-chapters');
+        list.append(...chs.map((c, j) => { const b = el('button', 'pg-out', name(c, j).slice(0, 80)); b.type = 'button'; b.onclick = () => show(j); return b; }));
+        const next2 = el('button', 'btn', 'Next chapter →');
         const show = (j, top) => {
           i = Math.max(0, Math.min(chs.length - 1, j));
           sel.value = String(i);
-          page.innerHTML = sanitize(chs[i].html);
-          prev.disabled = i === 0; next.disabled = i === chs.length - 1;
+          s.body.innerHTML = sanitize(chs[i].html);
+          for (const n of [s.banner(), s.icon(), s.title, s.facts]) n.hidden = i > 0; // the front of the book is on its first page
+          [...list.children].forEach((b, n) => b.classList.toggle('on', n === i));
+          if (list.children[i]) list.children[i].scrollIntoView({ block: 'nearest' });
+          prev.disabled = i === 0; next.disabled = i === chs.length - 1; next2.hidden = next.disabled;
           body.scrollTop = top || 0;
+          s.outline();
           savePos(it, { chapter: i, pct: chs.length > 1 ? i / (chs.length - 1) : 1 });
         };
         sel.onchange = () => show(Number(sel.value));
         prev.onclick = () => show(i - 1);
-        next.onclick = () => show(i + 1);
+        next.onclick = next2.onclick = () => show(i + 1);
         nav.append(prev, sel, next);
         const foot = el('div', 'lib-chapters');
-        const next2 = el('button', 'btn', 'Next section →');
-        next2.onclick = () => show(i + 1);
         foot.append(next2);
-        body.replaceChildren(nav, page, foot);
+        s.body.before(nav); s.body.after(foot);
         show(i);
       }).catch((e) => fail('Could not open this book: ' + (e.message || e)));
     } else if (k === 'seq') {
@@ -563,10 +560,17 @@
       });
     } else if (k === 'md' || k === 'text') {
       loadText((text) => {
-        const page = el('div', 'lib-page');
-        if (k === 'md') page.innerHTML = sanitize(mdToHtml(text));
-        else { page.classList.add('plain'); page.textContent = text; }
-        body.append(page);
+        const t = document.createElement('template');
+        let title = pvItem(it, it.title);
+        if (k === 'md') {
+          t.innerHTML = sanitize(mdToHtml(text));
+          const first = t.content.firstElementChild; // its own title is the sheet's
+          if (first && first.tagName === 'H1' && first.textContent.trim()) { title = first.textContent.trim(); first.remove(); }
+        }
+        const s = sheet({ title, glyph: k === 'md' ? '📝' : '📄' });
+        if (k === 'md') s.body.append(t.content); else { s.body.classList.add('plain'); s.body.textContent = text; }
+        editable(title, k === 'md' ? s.body.innerHTML : text.split(/\n{2,}/).map((x) => `<p>${escH(x).replace(/\n/g, '<br>')}</p>`).join(''));
+        s.outline();
         trackScroll(it, body);
       });
     } else if (k === 'code') {
@@ -764,6 +768,9 @@
   function wireLibrary() {
     $('#lib-tabs').addEventListener('scroll', libTabsEdges, { passive: true });
     window.addEventListener('resize', libTabsEdges); // both live as long as the page
+    // the hint at the end of a section's bar is shown whole or not at all, never as one letter (3.7.0)
+    const hints = new ResizeObserver((all) => { for (const { target: h } of all) h.classList.toggle('cut', h.scrollWidth > h.clientWidth + 1); });
+    document.querySelectorAll('.nav > .hint').forEach((h) => hints.observe(h));
     document.querySelectorAll('#lib-tabs button').forEach((b) => (b.onclick = () => { libUI.tab = b.dataset.libTab; libUI.open = null; if (libUI.tab === 'code') cl.stale = true; renderLibrary(); }));
     // the wheel steps through the tabs as the strip shows them, so a new tab (Browser, 3.0.1) is never
     // left out of the loop; the tab it lands on is scrolled into view by renderLibrary

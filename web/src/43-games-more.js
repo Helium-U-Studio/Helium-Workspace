@@ -6,7 +6,7 @@
   const FOUR_THINK_MS = 250;
   const SPOT_LIVES = 3;
   const WORD_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-  const blSeen = () => !!game.card && game.card.isConnected && !$('#widgets').hidden && !document.hidden && gameState().tab === 'blocks';
+  const blSeen = () => gameSeen('blocks');
   const pane = (id) => { const p = el('div', 'g-pane'); p.dataset.game = id; return p; };
   const fresh = (fn) => { const b = el('button', 'btn ghost wg-mini', 'New game'); b.onclick = fn; return b; };
 
@@ -155,36 +155,39 @@
   }
 
   // ---- Four in a row ----
-  function foScore() { const g = gBest(); g.four = g.four && typeof g.four === 'object' ? g.four : { w: 0, l: 0, d: 0 }; return g.four; }
+  // Against the computer (easy or good), or two people taking turns at one board (3.7.0)
+  const foTwo = () => gBest().fourLevel === 'two';
+  function foScore() { const g = gBest(), k = foTwo() ? 'four2' : 'four'; g[k] = g[k] && typeof g[k] === 'object' ? g[k] : { w: 0, l: 0, d: 0 }; return g[k]; }
   function foPaint(p) {
-    const s = gy.fo, wins = new Set(s.win ? s.win.cells : []);
+    const s = gy.fo, two = foTwo(), wins = new Set(s.win ? s.win.cells : []);
+    p.dataset.turn = s.win ? '' : String(s.turn);
     p.querySelectorAll('.fo-cell').forEach((c, i) => { c.className = 'fo-cell' + (s.b[i] ? ` p${s.b[i]}` : '') + (wins.has(i) ? ' win' : '') + (i === s.last ? ' last' : ''); });
-    p.querySelectorAll('.fo-col').forEach((b, c) => { b.disabled = !Games2.four.open(s, c) || s.turn !== 1; });
+    p.querySelectorAll('.fo-col').forEach((b, c) => { b.disabled = !Games2.four.open(s, c) || (s.turn !== 1 && !two); });
     const sc = foScore();
-    p.querySelector('.fo-note').textContent = s.win ? (s.win.who === 1 ? 'You win!' : s.win.who === 2 ? 'The computer wins.' : 'A draw.') : s.turn === 1 ? 'Your turn (you are yellow): click a column or press 1–7' : 'Thinking…';
-    p.querySelector('.fo-best').textContent = `You ${sc.w} · Computer ${sc.l} · Draws ${sc.d}`;
+    p.querySelector('.fo-note').textContent = two ? (s.win ? (s.win.who ? `${s.win.who === 1 ? 'Yellow' : 'Red'} wins!` : 'A draw.') : `${s.turn === 1 ? 'Yellow' : 'Red'} to play`) : s.win ? (s.win.who === 1 ? 'You win!' : s.win.who === 2 ? 'The computer wins.' : 'A draw.') : s.turn === 1 ? 'Your turn (you are yellow): click a column or press 1–7' : 'Thinking…';
+    p.querySelector('.fo-best').textContent = two ? `Yellow ${sc.w} · Red ${sc.l} · Draws ${sc.d}` : `You ${sc.w} · Computer ${sc.l} · Draws ${sc.d}`;
   }
   function foEnd(p) {
     const s = gy.fo;
     if (!s.win) return;
     const sc = foScore();
-    if (s.win.who === 1) { sc.w++; petReact('Four in a row!'); } else if (s.win.who === 2) sc.l++; else sc.d++;
+    if (s.win.who === 1) { sc.w++; if (!foTwo()) petReact('Four in a row!'); } else if (s.win.who === 2) sc.l++; else sc.d++;
     save();
   }
   function foPlay(p, c) {
     const s = gy.fo;
-    if (s.turn !== 1 || !Games2.four.open(s, c)) return;
+    if ((s.turn !== 1 && !foTwo()) || !Games2.four.open(s, c)) return;
     gy.fo = Games2.four.play(s, c);
     foEnd(p);
     foPaint(p);
-    if (!gy.fo.win) foReply(p);
+    if (!gy.fo.win && !foTwo()) foReply(p);
   }
   function foReply(p) {
     clearTimeout(gy.foTimer);
     gy.foTimer = setTimeout(() => {
       gy.foTimer = 0;
-      if (!gy.fo || gy.fo.win || gy.fo.turn !== 2) return;
-      gy.fo = Games2.four.play(gy.fo, Games2.four.best(gy.fo, 5, Math.random));
+      if (!gy.fo || gy.fo.win || gy.fo.turn !== 2 || foTwo()) return;
+      gy.fo = Games2.four.play(gy.fo, Games2.four.best(gy.fo, gBest().fourLevel === 'easy' ? 2 : 5, Math.random));
       foEnd(p);
       if (p.isConnected) foPaint(p);
     }, FOUR_THINK_MS);
@@ -196,10 +199,15 @@
     gy.fo = Games2.four.start(g.fourFirst);
     save();
     foPaint(p);
-    if (gy.fo.turn === 2) foReply(p);
+    if (gy.fo.turn === 2 && !foTwo()) foReply(p);
   }
   function fourPane() {
-    const p = pane('four');
+    const p = pane('four'), top = el('div', 'g-top'), level = el('select', 'input wg-mini g-level');
+    level.setAttribute('aria-label', 'Who plays');
+    for (const [v, t] of [['good', 'Computer: good'], ['easy', 'Computer: easy'], ['two', 'Two players']]) { const o = el('option', null, t); o.value = v; level.append(o); }
+    level.value = ['easy', 'two'].includes(gBest().fourLevel) ? gBest().fourLevel : 'good';
+    level.onchange = () => { gBest().fourLevel = level.value; save(); foNew(p); };
+    top.append(el('span', 'set-hint fo-note'), level);
     const cols = el('div', 'fo-cols');
     for (let c = 0; c < 7; c++) {
       const b = el('button', 'fo-col', '▼');
@@ -214,8 +222,8 @@
     for (let i = 0; i < 42; i++) { const c = el('div', 'fo-cell'); c.onclick = () => foPlay(p, i % 7); grid.append(c); }
     p.addEventListener('keydown', (e) => { if (/^[1-7]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); foPlay(p, Number(e.key) - 1); } });
     const foot = el('div', 'fg-foot');
-    foot.append(el('span', 'set-hint fo-note'), el('span', 'set-hint fo-best'), fresh(() => foNew(p)));
-    p.append(cols, grid, foot);
+    foot.append(el('span', 'set-hint fo-best'), fresh(() => foNew(p)));
+    p.append(top, cols, grid, foot);
     gy.fo = Games2.four.start(1);
     foPaint(p);
     return p;

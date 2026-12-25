@@ -142,7 +142,7 @@
     return sanitize(`<p>${escH(line)}</p>${it.doi ? `<p>DOI: ${escH(it.doi)}</p>` : ''}${link}<h3>Summary</h3><p>${escH(it.summary || 'No summary was given.')}</p><h3>My notes</h3><p><br></p>`);
   }
   const litOrigin = (it) => ({ key: litKey(it), source: it.source, authors: it.authors, year: it.year, venue: it.venue, doi: it.doi, url: it.pageUrl || '' });
-  const litShelf = (it) => (it.source === 'gutenberg' ? 'Books' : 'Journals & papers');
+  const litShelf = (it) => (BOOK_IDS.includes(it.source) ? 'Books' : 'Journals & papers');
   function litSaveCitation(it) {
     if (litInLibrary(it)) return toast('That is already in your Library.');
     const now = new Date().toISOString();
@@ -269,8 +269,9 @@
   }
 
   function litSide(side) {
-    side.append(el('h3', 'lib-h', 'Sources'));
+    if (!litOn() || !litBooks()) side.append(el('h3', 'lib-h', 'Sources'));
     if (!litOn()) { side.append(el('p', 'set-hint lib-side-note', 'The online library is off. Nothing is fetched from the internet.')); return; }
+    if (litBooks()) { bookSide(side); return litSideEnd(side); }
     for (const [id, name, what] of LIT_SOURCES) {
       const lab = el('label', 'lit-source');
       const cb = el('input');
@@ -301,6 +302,9 @@
     check.title = 'Runs one small search on each ticked source and says which answered';
     check.onclick = litCheckSources;
     side.append(check);
+    litSideEnd(side);
+  }
+  function litSideEnd(side) {
     const off = el('button', 'add-task', 'Turn the online library off');
     off.onclick = () => { state.settings.onlineLibrary = false; litUI.results = null; save(); renderLibrary(); };
     side.append(off, el('p', 'set-hint lib-side-note', 'Needs internet. Only your search words are sent. What you download is kept on this computer.'));
@@ -313,11 +317,12 @@
       const box = el('div', 'lib-empty lit-off');
       const on = el('button', 'btn primary', 'Turn on the online library');
       on.onclick = () => { state.settings.onlineLibrary = true; save(); renderLibrary(); };
-      box.append(el('h2', null, 'Find papers and books online'), el('p', null, 'Search PubMed and PubMed Central, arXiv, Crossref, open-access journals, Project Gutenberg and Open Library. See what is free to download, free to read on the web, or only on a publisher’s page, and save the free ones into your Library to read offline.'),
+      box.append(el('h2', null, 'Find papers and books online'), el('p', null, 'Search PubMed and PubMed Central, arXiv, Crossref, open-access journals and more, and look through free books from Project Gutenberg, the Internet Archive, Open Library, OAPEN and Wikisource. See what is free to download, free to read on the web, or only on a publisher’s page, and save the free ones into your Library to read offline.'),
         el('p', 'set-hint', 'This part needs internet and is off until you turn it on. Only the words you search for are sent. The rest of Helium Workspace keeps working offline either way.'), on);
       main.append(box);
       return main;
     }
+    if (litBooks()) return renderBooks();
     const bar = el('form', 'lib-bar');
     const input = el('input', 'plain-input lib-search');
     input.type = 'search';
@@ -332,7 +337,7 @@
     go.disabled = litUI.busy;
     bar.onsubmit = (e) => { e.preventDefault(); litSearch(); };
     const dls = el('button', 'tab-btn'); dls.type = 'button'; dls.id = 'lit-downloads'; dls.setAttribute('aria-label', 'Downloads'); dls.append(tabIcon('down')); dls.onclick = () => dlOpen();
-    bar.append(input, el('span', 'lit-net', 'needs internet'), go, dls);
+    bar.append(litSwitch(), input, el('span', 'lit-net', 'needs internet'), go, dls);
     main.append(bar);
     const subjects = el('div', 'lit-subjects');
     subjects.setAttribute('role', 'group');

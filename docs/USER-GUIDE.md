@@ -61,7 +61,7 @@ On macOS use Cmd in place of Ctrl.
 - High contrast, and a computer that asks for less transparency, keep the Helium look. Water needs a graphics card driver that supports WebGL; without it, its background does not bend.
 
 ## Your name and the line of the day (3.4)
-- **Settings › Appearance › Your name** puts your name in the greeting. Empty, it only greets.
+- **Settings › Appearance › Your name** puts your name in the greeting. Empty, it only greets. While Private is on it is shown nowhere, not in Settings either.
 - Under it is a line from history, a new one each day. Click it for another. It says where the words are from; *attributed* means people have long said they are theirs, but nobody can show it. Turn it off in Desktop › Customise › Quote.
 
 ## Dragging the page (3.4)
@@ -71,7 +71,7 @@ On macOS use Cmd in place of Ctrl.
 
 ## Your background (3.4.1)
 Desktop › **Background**.
-- **Living**: Aurora, Tide, Drift, Night sky (its gas drifts slowly), Twinkling stars and, since 3.5, **Under the sea**: fish and sunlight by day, glowing jellyfish at night. Since 3.6 there are also **Firefly meadow** (butterflies by day, fireflies under the moon), **Snowfall** (a cabin among the firs, northern lights at night) and **Lantern lake** (hot-air balloons by day, paper lanterns at night). Helium draws them itself at your screen's full resolution, so they work offline. In the light theme they have light colours of their own, and some are another picture: Night sky becomes **Above the clouds**, Firefly meadow **Summer meadow**, Snowfall **Snowy morning** and Lantern lake **Balloon lake**. **Follow the time of day**: light in the morning, dark at night.
+- **Living**: Aurora, Tide, Drift, Night sky (its gas drifts slowly), Twinkling stars and, since 3.5, **Under the sea**: fish and sunlight by day, glowing jellyfish at night. Since 3.6 there are also **Firefly meadow** (butterflies by day, fireflies under the moon), **Norwegian snowfall** (red cabins at a fjord, northern lights at night) and **Lantern lake** (hot-air balloons by day, paper lanterns at night), and since 3.7.0 **Blossom garden** (cherry trees at a stream) and **Rainy town** (warm windows and wet streets), **Ocean coast** (waves that break on the sand, a lighthouse) and **Desert oasis** (dunes, palms and a camp fire), and four that look painted, whose strokes flow: **Painted night**, **Sunflower field**, **River lights** and **Lavender hills**, and two cities in the snow, **Drammen** and **New York**, each by day, at sunset and at night. A city is painted when you choose it, which takes a few seconds; the background you had stays until then. Helium draws them all itself at your screen's full resolution (up to 4K), so they work offline. In the light theme they have light colours of their own, and some are another picture: Night sky becomes **Above the clouds**, Firefly meadow **Summer meadow**, Norwegian snowfall **Norwegian morning**, Lantern lake **Balloon lake**, Blossom garden **Blossom morning**, Rainy town **After the rain**, Painted night **Painted meadow**, River lights **River at sunset**, Lavender hills **Lavender sunset**, Ocean coast **Sunny coast** and Desert oasis **Golden dunes**. **Follow the time of day**: light in the morning, dark at night. The cities show the day from 8 to 16, sunset from 6 to 8 and from 16 to 20, and the night in between (in the light theme it is always day).
 - **Your own**: a picture, a GIF, or a video (MP4 with H.264, or WebM; up to 1 GB). A video plays without sound and starts again at its end.
 - **Blur**: of the background itself. Off shows every detail.
 - **Behind glass** (Glass and Water): how blurred it is behind cards, bars and menus. Off: it shows through clearly. Choosing **How clear** in Settings brings that setting's own blur back.
@@ -129,10 +129,12 @@ Everything here works offline and stays on this computer. Your old workspaces ar
 
 **Documentation** is where you write the project down.
 - *Cards*: pages sit in columns (Draft, In review, Final to begin with). Press a column's name to rename or delete it; deleting one moves its pages to the first column, never deletes them. Drag cards and columns, or right-click for a menu.
-- *A page*: + Page, or From a template. Give it a banner (drop a picture on the top), a title and a description, then write. Paste from Google Docs or Word keeps headings, lists, tables, bold and italic; pictures inside pasted text are left out, so paste or drop those by themselves.
+- *A page*: + Page, or From a template. Give it a cover (one of Helium's, or drop a picture on the top), an icon, a title and a description, then write. The sheet it is on is the same one your Library documents use: see *How documents look* below. Paste from Google Docs or Word keeps headings, lists, tables, bold and italic; pictures inside pasted text are left out, so paste or drop those by themselves.
 - *Pictures*: PNG, JPEG, GIF or WebP up to 25 MB. Click one, then Picture ▾ for its width, a description, or to make it the banner.
+- *Columns or Gallery*: the switch at the top right shows the pages in their columns, or as covers.
 - *Pages inside pages*: the side bar shows the tree. Drop a page on another to put it inside, or on its top edge to put it before. Deleting a page moves the ones inside it up.
 - *Cards*: link cards from the right-hand side, or select some text and press + New card from this page. A card shows ▤ when a page mentions it, and names the pages in its window.
+- *Share…* (on a page, or right-click its card): a picture of it to copy, its text, a web page, a PDF, or a **Helium file** a friend opens in their own Helium. The file has the pictures and, if you leave the tick on, the pages inside it. It lands in the project they have open. The cards it is linked to stay with you.
 - *Export*: ⋯ gives Markdown (.md) or one web page (.html) with its pictures in it. Export all (.md) writes the whole project.
 
 **Backlog** is every card of the project in one table. Press a heading to sort. The list, priority and milestone change in place.
@@ -170,7 +172,7 @@ Calendar sidebar › **Import**, or Ctrl+K › Import…. Each shows what it wil
 - **Markdown or Obsidian folder**: every `.md` note in the folder and its subfolders (not `.obsidian`, `.trash` or other dot folders, and up to 2,000 notes) becomes a Library document on a shelf "Imported: <folder>". `[[Links]]` between the notes become links you can follow (and see in Graph); a note's subfolder becomes its tag. Pictures are not copied: each is marked "[picture not copied: …]" where it was.
 
 ## Graph (Library › Graph)
-Your documents and the items they link to, as dots and lines; well-linked items are bigger. Type to filter by title, or pick a shelf. Press a dot, or Tab to it and press Enter, to open it. Items with no links are not drawn (the line at the top says how many). Links are made in a document with Link to an item, or come from imported `[[links]]`.
+Your documents and the items they link to, as dots and lines; well-linked items are bigger. Pages of your projects are squares, joined with a dashed line to the pages inside them (3.7.0). Type to filter by title, or pick a shelf or a project. Press a dot, or Tab to it and press Enter, to open it. Items with no links are not drawn (the line at the top says how many). Links are made in a document with Link to an item, or come from imported `[[links]]`.
 
 ## Ambient sounds (Widgets › Ambient)
 Tick Rain, Wind, Waves, Fire crackle, or a noise, set each one's volume, and press Play. The main volume and a timer (15 to 90 minutes, fading out at the end) are under it. Made in Helium, offline. An alarm pauses it until you dismiss the alarm; a lab timer pauses it for a few seconds. Closing the window to the tray keeps it playing like music; Stop or Quit ends it. Your mix is remembered, but it never starts on its own.
@@ -232,8 +234,18 @@ Tick Rain, Wind, Waves, Fire crackle, or a noise, set each one's volume, and pre
 - The bar above the text has text style (Title, Heading, Subheading), size, font, bold, italic, underline, lists, quote, **Picture**, **Link** and **Unlink**.
 - Pictures can also be pasted or dropped in. They are shrunk and kept inside the document.
 - Link: select some words, press Link, type the address. Ctrl+click a link opens it in your browser.
-- **Export .md** and **Export .html** save a copy other programs can open.
+- **⋯** has **Export .md** and **Export .html**, which save a copy other programs can open, and **Save as template**.
 - Written documents are found by Ctrl+K and by the Library's own search, show a DOC badge, and can be tagged, moved between shelves, deleted and restored like files.
+
+## How documents look (3.7.0)
+The same for pages of Documentation, documents of the Library, Markdown and text files, and books.
+- **Cover and icon**: press *Change cover* or the icon. There are 12 drawn covers and 8 paintings, or a picture of yours on a page. *By itself* lets Helium choose, *None* takes it off.
+- **Aa**: letters (Plain, Book, Soft, Code), size, width, line spacing and paper (as Helium, white, cream, grey, black). It is one choice for all documents.
+- **☰** shows or hides what is beside the page: the contents, with the part you are in marked, and your bookmarks. **⛶** leaves only the page; press it again or Esc to come back.
+- Under the title: how many words, how long it takes to read, and how much is left as you go down.
+- **/** at the start of an empty line opens a list of what can be put there: headings, lists, a table, code, a picture, today's date and boxes. Type to narrow it, Enter to take it.
+- **Callout ▾**, or /, makes a coloured box: Tip, Note, Important, Careful or Danger. Enter on its empty last line leaves it. In Markdown they are written the way GitHub writes them.
+- **Bookmarks**: 🔖 puts a ribbon at the paragraph you are reading; in a file you can also right-click a paragraph. Press the ribbon to choose its painting, move it to where you are, or remove it. Beside the page is the list; press one to go there. A ribbon stays with its words when text is added above it. Up to 24 in each document.
 
 ## Tables in what you write (3.5)
 They work in sticky notes, Life Notes, documents, notes beside a PDF, text in the Vault, project pages and the description of cards, tasks and events.
@@ -250,6 +262,7 @@ They work in sticky notes, Life Notes, documents, notes beside a PDF, text in th
 
 ## Online library (needs internet)
 - Library → **Online**. It is off until you press **Turn on the online library**; you can turn it off again from the same page or in Settings → Online. With it off, nothing is fetched.
+- At the top left, **Papers** or **Books** (3.7.0). Books are described at the end of this part; the rest is about papers.
 - **Everything** ticks every source.
 - **Subjects** (the chips at the top): Physics, Programming, Roblox Luau, Forensics, Forensic microbiology. One click turns on the sources that suit the subject and suggests topics to follow. You can still tick sources by hand.
 - It searches up to eleven places at once. Tick or untick each under **Sources**:
@@ -293,6 +306,25 @@ They work in sticky notes, Life Notes, documents, notes beside a PDF, text in th
 - Only your search words and topic names are sent. No account or key is needed. Downloads are checked to be real PDF, EPUB or text files before they are kept, and are limited to 200 MB.
 - The app does not get round paywalls.
 
+### Free books (3.7.0)
+Library › Online › **Books**. Type a title or an author, or press a subject. Books appear as each collection answers. If one does not answer, the line at the top says so and the others are shown.
+
+| Collection | What it has | File |
+|---|---|---|
+| Project Gutenberg | books out of copyright, typed and proofread | EPUB |
+| Internet Archive | scans that libraries made of books printed before 1930. Books that can only be borrowed are left out | PDF, often large |
+| Open Library | its records that have a scan anyone may keep | PDF |
+| OAPEN Library | university books their publishers have made free | PDF or EPUB |
+| Wikisource | books typed by volunteers, in English. Found by words in the title; not in subjects | EPUB, made when you ask for it, which can take a minute |
+
+- Press a book to see what it is about. **Download** puts it in your Library, on the shelf Books, and from then on it opens without internet. **Save for later** keeps only the title and link.
+- **More books** fetches the next page. The same book from two collections is shown once.
+- The covers are drawn by Helium from the title. No pictures are fetched.
+- Every book offered is out of copyright in the USA or made free by its publisher. In another country an old book may still be in copyright; **See its page** shows what the collection says about it.
+
+## Music that Helium makes (offline)
+The music button at the top has stations that Helium plays by itself, without internet and without an end. Six are lo-fi: Lo-fi beats, late night, with rain, a jazz café, the seaside and, since 3.7.0, **Lo-fi hip hop** (dusty drums, chopped keys, a deep bass). The others are nature: rain, a storm, a forest by day, **Night forest** (3.7.0: owls that call to each other, crickets, a soft wind), wind and a fire.
+
 ## Playlists from YouTube and Spotify (needs internet)
 - Music → paste a YouTube or Spotify link. A **YouTube playlist** opens with a control panel under the player: ⏮ ⏯ ⏭, **Repeat** (off → playlist → this song), **Shuffle**, **Auto next** (off = stop after each song), and the list of songs. Click any song to play it. Your choices are remembered for that playlist.
 - **Find in this playlist**: type in the box above the songs to keep only the ones whose titles contain those words. Capitals and accents don't matter, and each song keeps its number in the playlist. Press a song to play it (the whole list comes back), or press Esc or **Clear**. While Helium is still reading a long playlist, the box searches the songs it has so far and says so. Songs whose titles haven't arrived yet aren't searched.
@@ -304,7 +336,7 @@ They work in sticky notes, Life Notes, documents, notes beside a PDF, text in th
 - **Spotify**: the Spotify player plays the whole playlist and you choose songs, shuffle and repeat inside the player itself. The app cannot do that for you: Spotify's embedded player does not let the page around it skip, shuffle, repeat or read the track list. Without a Spotify login in the player, Spotify plays previews only.
 
 ## Templates, links and notes in the Library
-- **+ New document** offers Blank, built-in layouts (meeting notes, lab notebook entry, paper summary, study notes, weekly review) and your own. In a document, **Save as template** keeps its current layout under that menu; "Delete one of your templates…" removes one after asking.
+- **+ New document** offers Blank, built-in layouts (meeting notes, lab notebook entry, paper summary, study notes, weekly review) and your own. In a document, **⋯ › Save as template** keeps its current layout under that menu; "Delete one of your templates…" removes one after asking.
 - **Link to item** (document toolbar): type part of a title; one match goes straight in, several give a list. A click on such a link opens the item. Every item shows **Linked from** with the documents that point at it.
 - **Your notes on this** (under any file you open): add a note with an optional page or place. × deletes, with Undo. Notes are saved with the item and go out with citation export. Marking text inside a PDF page is not available.
 - **Citations** (Library toolbar): RIS for Zotero, EndNote and Mendeley, or BibTeX for LaTeX, for the shelf or bookcase on screen. Items saved from the Online tab carry authors, year, journal and DOI; other items export with their title.
@@ -559,7 +591,8 @@ Show what you have made and done. **+ New portfolio** in the sidebar makes one; 
 - **Drag** a card to another place or part. Right-click it for more: star, copy, move, delete, **Only for you**.
 - **Skills** at the top are buttons: press one to see only its entries. **Cards**, **List** and **Timeline** change how entries are laid out. **Look…** sets the colour and the picture at the top.
 - **Show** fills the window with one entry at a time: ← and → to go on, Esc to leave.
-- **Share › Save as a web page** makes one file with the pictures in it. Open it in any browser, send it or put it on a web site. Large pictures are made smaller; a video or sound over 20 MB is left out, and Helium says so. **Print or PDF** and **Save as a document in the Library** are there too.
+- **Share…** (3.7.0; on the bar, or right-click a portfolio or one entry) shows a picture of it first. **Copy image** or **Save image** for a chat or a post, **Copy text** for a message, **Helium file…** for a friend who has Helium: they open it with *Open one that was sent to you…* or Import › Helium share file, and a password is possible. Entries marked **Only for you** and files from your Library are never in it.
+- **Web page…** makes one file with the pictures in it. Open it in any browser, send it or put it on a web site. Large pictures are made smaller; a video or sound over 20 MB is left out, and Helium says so. **Print or PDF…** and **Document** (into your Library) are there too.
 - **Hide while Private is on** (right-click a portfolio) keeps one off the screen while you stream.
 
 Nothing is sent anywhere: a portfolio is on your computer until you share the file yourself.
@@ -600,10 +633,13 @@ The built-in R is slower than an installed one, uses up to 4 GB of memory, and h
 - **Lock a note**: in a Lab notebook entry or a Life Note, **Lock…**. Its title stays visible; the text needs your password and is left out of search.
 
 ## Sharing an item as a file (2.7)
-Share dialog › **Helium file…** (events and tasks), right-click a board or a deck › **Share as a file…**, **Share…** on a Life Note or notebook entry. Tick **Protect it with a password** for a `.helium-enc` file, and tell your friend the password another way. To open one: the **Import** button in the side panel › Helium share file, or Settings › Data.
+Share dialog › **Helium file…** (events and tasks), right-click a board or a deck › **Share as a file…**, **Share…** on a Life Note, notebook entry, portfolio or documentation page. Tick **Protect it with a password** for a `.helium-enc` file, and tell your friend the password another way. To open one: the **Import** button in the side panel › Helium share file, or Settings › Data.
 
 ## Games (Widgets › Games)
-Sixteen games in four groups: **Puzzles** (2048, Mines, Sudoku, Words, Pairs, Spot it, Quiz), **Board** (X and O, Four in a row, Chess, Dice with Pig), **Cards** (Solitaire, Snap, Hearts) and **Arcade** (Snake, Blocks). The **Quiz** asks ten questions from your flashcards. Sounds can be turned off with the Fidget card's Sound button.
+Sixteen games in four groups: **Puzzles** (2048, Mines, Sudoku, Words, Pairs, Spot it, Quiz), **Board** (Tic-tac-toe, Four in a row, Chess, Dice with Pig), **Cards** (Solitaire, Snap, Hearts) and **Arcade** (Snake, Blocks). The **Quiz** asks ten questions from your flashcards. Sounds can be turned off with the Fidget card's Sound button.
+
+- **⤢** plays the game large (3.7.0). Esc or ⤡ puts it back, with the game as it was. The boards also grow when you make the Widgets panel wider.
+- **Two players** in the list of Tic-tac-toe, Four in a row and Chess: take turns on this computer. Those games have a score of their own.
 
 ### Chess (3.0.1 test 3)
 Against the computer (**Easy**, **Medium** or **Hard**) or **Two players** on one computer. Pick
@@ -697,7 +733,7 @@ Every download is checked: one that was not made by Helium U Studios, or was cha
 | Feature | When |
 |---|---|
 | Weather | only after you turn it on; asks open-meteo.com |
-| Online library | only after you turn it on; asks ebi.ac.uk (Europe PMC), export.arxiv.org, gutendex.com, eutils.ncbi.nlm.nih.gov, api.crossref.org, doaj.org, openlibrary.org, and, if ticked, inspirehep.net, api.stackexchange.com and devforum.roblox.com; the site holding a file you download, and api.unpaywall.org when you press Find a free copy |
+| Online library | only after you turn it on; for books asks gutendex.com (or gutenberg.org when that does not answer), archive.org, openlibrary.org, library.oapen.org and en.wikisource.org; for papers asks ebi.ac.uk (Europe PMC), export.arxiv.org, gutendex.com, eutils.ncbi.nlm.nih.gov, api.crossref.org, doaj.org, openlibrary.org, and, if ticked, inspirehep.net, api.stackexchange.com and devforum.roblox.com; the site holding a file you download, and api.unpaywall.org when you press Find a free copy |
 | Web searches (Ctrl+K, Widgets, the Desktop) | only when you pick one; opens your browser, or a tab in Internet with Show results here |
 | Web apps (Desktop) | only when you open one; the site you added |
 | NASA ADS, MDN Web Docs (Online library) | only if ticked; api.adsabs.harvard.edu with your token, developer.mozilla.org |
@@ -861,7 +897,7 @@ Stream privacy covers Sensitive things with a bar. The hide-list goes further: w
 ## Stream privacy (2.9)
 
 - Press **Private** in the top bar (the crossed-out eye, between search and music), or **Ctrl+Shift+H** from any program, before you stream or share a window. It turns on at once and the button turns red. Pressing it again asks “Show private content now?”: choose **Stay private** if you are still live.
-- While it is on, Helium hides, with solid bars (not blur, which can be undone): notifications (they say only “Notification”, or wait until you turn Private off: Settings › Stream privacy; the short messages at the bottom still say what happened, with names, addresses and file names covered, and at Strict only “Notification”), passwords and recovery keys, anything you marked **Sensitive**, locked notes, your name on the Desktop, email addresses, file paths, the weather place, the Gmail card, Internet sites that are not marked safe, and Helium’s other windows. **Strict** hides every title of events, tasks, notes, cards and files too.
+- While it is on, Helium hides, with solid bars (not blur, which can be undone): notifications (they say only “Notification”, or wait until you turn Private off: Settings › Stream privacy; the short messages at the bottom still say what happened, with names, addresses and file names covered, and at Strict only “Notification”), passwords and recovery keys, anything you marked **Sensitive**, locked notes, your name on the Desktop and in Settings, email addresses, file paths, the weather place, the Gmail card, Internet sites that are not marked safe, and Helium’s other windows. **Strict** hides every title of events, tasks, notes, cards and files too.
 - **Sensitive:** tick it in the event or task editor, or right-click a sticky note, Library item, Life Note or board › Mark Sensitive.
 - **Internet:** sites are covered while Private is on unless you right-click › Show while streaming, or mark the collection Safe to show.
 - **What it cannot do:** Helium can only hide what Helium draws. If you share your whole screen, other programs’ notifications and windows still show. Share only the Helium window, or turn on Windows Focus Assist (Do not disturb). On Windows, Settings › Stream privacy › Hide Helium from screen shares makes Helium’s windows black in captures altogether.

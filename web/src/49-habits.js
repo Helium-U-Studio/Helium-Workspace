@@ -23,7 +23,8 @@
   }
   function repaintHabits() {
     const desk = document.querySelector('.hd-card.hd-habits');
-    if (desk) desk.replaceWith(hdHabits()); // its "2 of 3 today" line too
+    // its "2 of 3 today" line too; the card itself stays, with its place and its handles
+    if (desk) desk.querySelector('.hd-body').replaceChildren(...hdHabits().querySelector('.hd-body').childNodes);
     document.querySelectorAll('.hb-list.hb-compact').forEach((n) => n.replaceWith(habitList(true)));
   }
   function habitList(compact) {

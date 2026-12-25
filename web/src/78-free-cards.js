@@ -84,6 +84,28 @@
     ]);
   }
 
+  // A card smaller than what is in it scrolls inside, without a bar: a soft edge shows that there is
+  // more above or below. One observer for the cards on show; it is let go when they are drawn anew.
+  let freeEdgeWatch = null, freeEdgeAdded = null;
+  const FREE_EDGE_LEAST = 12; // less than this is only the space under the last line
+  function freeEdge(b) {
+    const more = b.scrollHeight - b.clientHeight;
+    b.classList.toggle('above', more > 2 && b.scrollTop > 2);
+    b.classList.toggle('below', b.scrollTop < more - FREE_EDGE_LEAST);
+  }
+  function freeEdges(grid) {
+    if (freeEdgeWatch) freeEdgeWatch.disconnect();
+    if (freeEdgeAdded) freeEdgeAdded.disconnect();
+    freeEdgeWatch = new ResizeObserver((all) => { for (const b of new Set(all.map((x) => x.target.closest('.hd-body')))) if (b) freeEdge(b); });
+    freeEdgeAdded = new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) if (n.nodeType === 1) freeEdgeWatch.observe(n); }); // a card that adds a row to itself
+    for (const b of grid.querySelectorAll('.hd-body')) {
+      freeEdgeWatch.observe(b);
+      freeEdgeAdded.observe(b, { childList: true });
+      for (const n of b.children) freeEdgeWatch.observe(n);
+      b.addEventListener('scroll', () => freeEdge(b), { passive: true });
+    }
+  }
+
   // the handle at the top and the corner every card has, and its drag
   function freeWire(c) {
     const id = c.dataset.card, head = c.querySelector('.hd-head');
@@ -118,6 +140,7 @@
       freePut(grid, base);
       const slot = el('div', 'hd-slot'); slot.setAttribute('aria-hidden', 'true');
       grid.append(slot);
+      page.addEventListener('scroll', wheel, { passive: true });
       d = { base, map: base, slot, box: c.getBoundingClientRect(), was: { ...base[id] } };
       c.classList.add(sizing ? 'sizing' : 'lifted');
       document.body.classList.add('hd-dragging');
@@ -141,6 +164,8 @@
       c.style.transform = `translate(${d.box.left + (at.x - from.x) - r.left}px, ${d.box.top + (at.y - from.y) - r.top}px) scale(1.02)`;
       if (wall.gl) wallLater();
     };
+    // the wheel scrolls the page under a card that is held: the card stays at the pointer
+    const wheel = () => { if (d && !frame) frame = requestAnimationFrame(step); };
     const move = (ev) => {
       at.x = ev.clientX; at.y = ev.clientY;
       if (!d) { if (Math.hypot(at.x - from.x, at.y - from.y) < FREE_DRAG_PX) return; start(); }
@@ -149,6 +174,7 @@
     const end = (ok) => {
       for (const [n, f] of [['pointermove', move], ['pointerup', up], ['pointercancel', cancel]]) document.removeEventListener(n, f, true);
       document.removeEventListener('keydown', esc, true);
+      page.removeEventListener('scroll', wheel);
       if (!d) return;
       if (frame) { cancelAnimationFrame(frame); step(); cancelAnimationFrame(frame); }
       const a = c.getBoundingClientRect(), g = d;

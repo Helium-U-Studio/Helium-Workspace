@@ -19,31 +19,30 @@
   }
 
   function renderDocEditor(it) {
-    const wrap = el('div', 'lib-reader doc-editor');
+    const wrap = el('div', 'lib-reader doc-editor paper-root');
+    paperWear();
     const head = el('div', 'lib-bar');
     const back = el('button', 'btn ghost', '← Library');
     back.onclick = () => { libUI.open = null; renderLibrary(); };
-    const title = el('input', 'plain-input doc-title');
+    const title = el('textarea', 'pg-title doc-title');
+    title.rows = 1;
     title.placeholder = 'Document title';
     title.maxLength = 200;
     title.value = it.title;
     title.setAttribute('aria-label', 'Document title');
+    const grow = () => { title.style.height = 'auto'; title.style.height = `${title.scrollHeight}px`; };
     const touch = () => { it.updated = new Date().toISOString(); it.size = (it.html || '').length; save(); };
-    title.addEventListener('input', () => { it.title = title.value; touch(); });
+    title.addEventListener('input', () => { const v = title.value.replace(/\n/g, ' '); if (v !== title.value) title.value = v; grow(); it.title = v; touch(); });
     const fileName = () => (it.title.trim() || 'Untitled document').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80);
-    const md = el('button', 'btn ghost', 'Export .md');
-    md.title = 'Save a copy as Markdown';
-    md.onclick = () => exportText(`${fileName()}.md`, () => `# ${mdLine(it.title) || 'Untitled document'}\n\n${htmlToMd(it.html)}\n`);
-    const html = el('button', 'btn ghost', 'Export .html');
-    html.title = 'Save a copy as a web page that opens in any browser, pictures included';
-    html.onclick = () => exportText(`${fileName()}.html`, () => `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>${escH(it.title || 'Untitled document')}</title>\n<style>body{max-width:760px;margin:40px auto;padding:0 16px;font:16px/1.65 system-ui,sans-serif}img{max-width:100%}</style></head>\n<body><h1>${escH(it.title || 'Untitled document')}</h1>\n${sanitize(it.html)}\n</body></html>\n`);
-    const asTpl = el('button', 'btn ghost', 'Save as template');
-    asTpl.title = 'Keep this layout to start new documents from';
-    asTpl.onclick = () => saveAsTemplate(it);
-    head.append(back, title, asTpl, md, html);
+    const saveMd = () => exportText(`${fileName()}.md`, () => `# ${mdLine(it.title) || 'Untitled document'}\n\n${htmlToMd(it.html)}\n`);
+    const saveHtml = () => exportText(`${fileName()}.html`, () => paperFile({ title: it.title || 'Untitled document', icon: Paper.cleanIcon(it.icon), cover: paperCoverFile(it), html: sanitize(it.html) }));
+    let marks = null;
+    const more = paperBtn('btn ghost', '⋯', 'More: save as Markdown, a web page or a template, print', (b) => { const r = b.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, [{ label: 'Export .md', fn: saveMd }, { label: 'Export .html', fn: saveHtml }, { label: 'Save as template', fn: () => saveAsTemplate(it) }]); });
+    more.setAttribute('aria-haspopup', 'menu');
+    head.append(back, el('span', 'pg-where', it.shelf), el('div', 'spacer'), el('span', 'set-hint paper-left'), el('span', 'set-hint pg-count'), ...paperTools(() => marks && marks.put()), more);
 
     const tools = el('div', 'rt-bar doc-tools');
-    const body = el('div', 'lib-page doc-body');
+    const body = el('div', 'lib-page doc-body pg-body');
     tools.append(...rtControls(() => body), dictateButton(() => body));
     const tool = (label, tip, fn) => {
       const b = el('button', 'rt-btn', label);
@@ -80,12 +79,15 @@
     }));
     tool('Link to item', 'Link to another item in your Library', () => linkToItem(it, body));
     tool('Unlink', 'Remove the link from the selected text', () => rtApply(body, 'unlink', null));
+    tool('☑ Checklist', 'Checklist (press a box to tick it)', () => pgChecklist(body));
+    tool('Callout ▾', 'A box for a tip, a note or a warning; or change the one you are in', (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, paperCalloutRows(body)); });
 
     body.contentEditable = 'true';
-    body.dataset.placeholder = 'Start writing…';
+    body.dataset.placeholder = 'Start writing, or press / for blocks…';
     body.innerHTML = sanitize(it.html);
     codeUpgrade(body);
-    body.addEventListener('input', () => { it.html = sanitize(body.innerHTML); touch(); });
+    let outT = 0;
+    body.addEventListener('input', () => { it.html = sanitize(body.innerHTML); touch(); clearTimeout(outT); outT = setTimeout(() => { if (body.isConnected) pgOutline(body); }, PAGE_OUT_MS); });
     body.addEventListener('paste', (e) => {
       e.preventDefault(); // never take outside HTML: pictures come in as pictures, the rest as plain text
       const files = [...e.clipboardData.files];
@@ -96,6 +98,8 @@
     body.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); body.focus(); addPictures([...e.dataTransfer.files]); });
     // links open in the browser with Ctrl / Cmd + click; a plain click just puts the caret there
     body.addEventListener('click', (e) => {
+      const li = e.target.closest && e.target.closest('li[data-check]');
+      if (li && e.target === li && e.clientX < li.getBoundingClientRect().left + 24) return pgTick(li, body);
       const a = e.target.closest && e.target.closest('a[href]');
       if (!a) return;
       e.preventDefault();
@@ -105,9 +109,25 @@
       if (url && api) api.openExternal(url).catch(() => toast('Could not open the link.'));
     });
     title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); body.focus(); } });
-    const pane = el('div', 'lib-body');
-    pane.append(body);
-    wrap.append(head, tools, picker, pane, backlinksPanel(it));
+    const pane = el('div', 'lib-body pg-pane'), paper = el('div', 'pg-paper'), mid = el('div', 'lib-mid');
+    const spec = { doc: it, glyph: '📄', set: (change, words) => { const before = snapshot(); Object.assign(it, change); touch(); redo(); undoable(words, before); } };
+    let { banner, icon } = paperTop(spec);
+    const redo = () => { const fresh = paperTop(spec); banner.replaceWith(fresh.banner); icon.replaceWith(fresh.icon); ({ banner, icon } = fresh); };
+    const facts = el('div', 'paper-facts');
+    facts.append(paperFact(it.shelf, 'Shelf', 'pill'), paperFact('', 'About how long it takes to read', 'pg-mins'), ...(it.updated ? [paperFact(`Changed ${ago(it.updated)}`, new Date(it.updated).toLocaleString())] : []), ...((it.tags || []).length ? [paperFact(it.tags.map((t) => `#${t}`).join(' '), 'Tags')] : []));
+    paper.append(banner, icon, title, facts, body);
+    pane.append(paper);
+    const side = el('div', 'pg-side'), part = (name, cls) => { const s = el('section', 'pg-part'); s.append(el('h3', null, name), el('div', cls)); side.append(s); return s; };
+    part('On this page', 'pg-outline'); part('Bookmarks', 'pg-marks').hidden = true;
+    mid.append(pane, side);
+    wrap.append(head, tools, picker, mid, backlinksPanel(it));
+    paperSlash(body, [['Picture', 'image photo', '▧', () => picker.click()], ['Link to an item', 'library internal', '↗', () => linkToItem(it, body)]]);
+    queueMicrotask(() => { // it is on the page now
+      if (!wrap.isConnected) return;
+      grow(); pgOutline(body);
+      paperFollow(pane, body, () => PG.countWords(body.innerText));
+      marks = paperMarks(pane, body, { get: () => it.marks, set: (m) => { it.marks = m; save(); } });
+    });
     return wrap;
   }
 

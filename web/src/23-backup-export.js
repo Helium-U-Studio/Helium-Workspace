@@ -118,7 +118,7 @@
         case 'LI': return `${node.parentElement && node.parentElement.tagName === 'OL' ? '1.' : '-'} ${inner().trim()}\n`;
         case 'UL': case 'OL': return `\n${inner()}\n`;
         case 'H1': case 'H2': case 'H3': case 'H4': return `\n\n#### ${inner().trim()}\n\n`;
-        case 'BLOCKQUOTE': return `\n\n> ${inner().trim().replace(/\n/g, '\n> ')}\n\n`;
+        case 'BLOCKQUOTE': return `\n\n> ${node.dataset.kind ? `[!${{ tip: 'TIP', idea: 'IMPORTANT', warn: 'WARNING', danger: 'CAUTION' }[node.dataset.kind] || 'NOTE'}]\n> ` : ''}${inner().trim().replace(/\n/g, '\n> ')}\n\n`;
         case 'P': case 'DIV': return `\n${inner()}\n`;
         default: return inner();
       }

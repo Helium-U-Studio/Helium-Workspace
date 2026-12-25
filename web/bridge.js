@@ -96,6 +96,7 @@
     exportEverything: (name) => inv('export_everything', { name }),
     // the online library (needs internet) and the terminal launcher
     onlineSearch: (source, query, newest) => inv('online_search', { source, query, newest: !!newest }),
+    onlineBooks: (ask) => inv('online_books', { ask }),
     // { id, url, others, ext, title }; progress comes as onDownloadProgress({ id, got, total })
     onlineDownload: (ask) => inv('online_download', { ask }),
     onlineDownloadStop: (id) => inv('online_download_stop', { id }),
@@ -332,9 +333,11 @@
     { id: 'lofi-rain', name: 'Lo-fi & rain', blurb: 'The beats, with rain on the window' },
     { id: 'lofi-cafe', name: 'Jazz café lo-fi', blurb: 'Walking bass, brushed drums, a quiet café around you' },
     { id: 'lofi-coast', name: 'Seaside lo-fi', blurb: 'Fingerpicked guitar, a slow beat, waves coming in' },
+    { id: 'lofi-hiphop', name: 'Lo-fi hip hop', blurb: 'Dusty boom-bap drums, chopped keys, a deep bass' },
     { id: 'rain', name: 'Rain on the window', blurb: 'Drops tapping on the glass' },
     { id: 'storm', name: 'Heavy rain & thunder', blurb: 'A downpour with distant thunder' },
     { id: 'forest', name: 'Forest', blurb: 'Birdsong, rustling leaves, a little stream' },
+    { id: 'night-forest', name: 'Night forest', blurb: 'Owls calling to each other, crickets, wind in the trees' },
     { id: 'wind', name: 'Wind', blurb: 'A soft wind with slow gusts' },
     { id: 'fire', name: 'Fireplace', blurb: 'A crackling fire' },
   ];

@@ -153,3 +153,25 @@ test('ten thousand pages and cards stay quick', () => {
   P.sortRows(Array.from({ length: 10000 }, (_, i) => row(`r${i}`, { due: `2027-01-${String((i % 28) + 1).padStart(2, '0')}` })), 'due', 'asc');
   quick(t, 1500);
 });
+
+test('sending pages: only what is meant to leave, and links between them still work at the other end', () => {
+  const html = '<p><a href="#page:b">B</a> <a href="#page:zz">gone</a> <a href="#lib:L">item</a> <a href="https://x.org/">web</a></p><img data-file="12.png">';
+  const all = [pg('a', { title: 'A', html, cards: ['card'], banner: '7.jpg', icon: '🧭', cover: 'mint', marks: [{ id: 'm' }] }), pg('b', { parent: 'a', title: 'B', html: '<a href="#page:a">A</a>' }), pg('c', { title: 'C' })];
+  const one = P.toShare(all, 'a', false), two = P.toShare(all, 'a', true);
+  assert.equal(one.length, 1); assert.equal(two.length, 2);
+  assert.equal(one[0].html, '<p>B gone item <a href="https://x.org/">web</a></p><img data-file="12.png">');
+  assert.ok(!('cards' in two[0]) && !('column' in two[0]) && !('marks' in two[0]) && !JSON.stringify(two).includes('card'));
+  assert.equal(P.toShare(all, 'nope', true), null);
+  let n = 0;
+  const o = { id: () => `new-${++n}`, html: (h) => h, file: (f) => ({ '12.png': '99.png' }[f] || ''), ws: 'w', column: 'k', now: 'T' };
+  const got = P.fromShare(two, o);
+  assert.deepEqual(got.map((p) => [p.id, p.parent, p.title, p.banner, p.column, p.cards.length, p.icon || '', p.cover || '']), [['new-1', null, 'A', null, 'k', 0, '🧭', 'mint'], ['new-2', 'new-1', 'B', null, 'k', 0, '', '']]);
+  assert.ok(got[0].html.includes('href="#page:new-2"') && got[0].html.includes('data-file="99.png"') && got[1].html.includes('#page:new-1'));
+});
+test('a damaged or hostile page file gives nothing, or something harmless', () => {
+  const o = { id: (() => { let n = 0; return () => `n${++n}`; })(), html: (h) => h, file: () => '../../etc', ws: 'w', column: 'k', now: 'T' };
+  for (const bad of [null, {}, [], [null, 3, {}], [{ id: '' }]]) assert.equal(P.fromShare(bad, o), null);
+  const loop = P.fromShare([{ id: 'a', parent: 'b', title: 5, banner: '../x', html: '<img data-file="1.png"><img src="http://x">', cover: 'x"y' }, { id: 'b', parent: 'a' }, { id: 'a' }], o);
+  assert.equal(loop.length, 2);
+  assert.ok(loop.some((p) => p.parent === null) && loop[0].banner === null && loop[0].title === '' && !/<img/.test(loop[0].html) && !('cover' in loop[0]));
+});

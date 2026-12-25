@@ -4,7 +4,7 @@
   // be shown full screen, and saved as one web page, as a PDF or as a document. What one may hold and
   // the web page are in web/folio.js (pure, tested); pictures are in the media folder with the rest.
   // Ownership: `pfUI` only holds what is chosen. A dialog's players end with the dialog.
-  const PF_PIC_PX = 1600, PF_PIC_KEEP = 600 * 1024, PF_CLIP_MAX = 20 * 1024 * 1024, PF_PAGE_MAX = 80 * 1024 * 1024;
+  const PF_PIC_PX = 1600, PF_PIC_KEEP = 600 * 1024, PF_CLIP_MAX = 20 * 1024 * 1024, PF_PAGE_MAX = 80 * 1024 * 1024, PF_FILE_MAX = 46 * 1024 * 1024;
   const pfUI = { id: null, words: '', skill: '', drag: null, show: null };
   const vFolios = () => (PV.on ? state.folios.filter((p) => !p.hide) : state.folios);
   const pfNow = () => vFolios().find((p) => p.id === pfUI.id) || vFolios()[0] || null;
@@ -24,7 +24,7 @@
     const t = $('#view .pf-name'); if (t) { t.focus(); t.select(); }
     return undefined;
   }
-  const pfKindMenu = (x, y) => showMenu(x, y, Folio.KINDS.map(([id, name, tip]) => ({ label: `${name}: ${tip.toLowerCase()}`, fn: () => pfNew(id) })));
+  const pfKindMenu = (x, y) => showMenu(x, y, [...Folio.KINDS.map(([id, name, tip]) => ({ label: `${name}: ${tip.toLowerCase()}`, fn: () => pfNew(id) })), null, { label: 'Open one that was sent to you…', fn: () => importShare() }]);
   function pfCopy(p) { const before = snapshot(), c = Folio.clean([{ ...structuredClone(p), id: uid(), name: `${p.name} (copy)` }])[0]; c.items.forEach((x) => { x.id = uid(); }); state.folios.splice(state.folios.indexOf(p) + 1, 0, c); pfUI.id = c.id; pfTouch(c, `Copied “${p.name}”`, before); render(); }
   function pfDelete(p) { const before = snapshot(); state.folios = state.folios.filter((x) => x.id !== p.id); pfUI.id = null; save(); undoable(`Deleted the portfolio “${p.name}”`, before); render(); }
   function pfShift(p, by) { const i = state.folios.indexOf(p), j = i + by; if (j < 0 || j >= state.folios.length) return; [state.folios[i], state.folios[j]] = [state.folios[j], state.folios[i]]; save(); render(); }
@@ -44,7 +44,7 @@
   function pfWelcome() {
     const w = el('div', 'pf-none'); w.append(el('h2', null, 'Portfolios'), el('p', 'set-hint', 'Collect what you have made and done, and show it as a page of its own. Make as many as you need: one for each job, course or client.'));
     const row = el('div', 'pf-kinds'); for (const [id, name, tip] of Folio.KINDS) { const b = pfBtn('pf-kind', '', '', () => pfNew(id)); b.dataset.kind = id; b.append(el('b', null, name), el('span', null, tip)); row.append(b); }
-    w.append(row); return w;
+    w.append(row, pfBtn('btn ghost pf-got', 'Open one that was sent to you…', 'A .helium or .helium-enc file', () => importShare())); return w;
   }
   function pfSide(now) {
     const side = $('#side-portfolio'); if (!side) return;
@@ -56,13 +56,12 @@
     }
   }
   function pfMenu(p, x, y) {
-    showMenu(x, y, [{ label: 'Make a copy', fn: () => pfCopy(p) }, { label: 'Move up', fn: () => pfShift(p, -1) }, { label: 'Move down', fn: () => pfShift(p, 1) }, { label: `${p.hide ? '✓ ' : ''}Hide while Private is on`, fn: () => { if (p.hide) delete p.hide; else p.hide = true; save(); render(); } }, null, { label: 'Delete', fn: () => (p.items.length ? askConfirm(`Delete “${p.name}” with its ${pfCount(p.items.length)}?`, 'Delete', () => pfDelete(pfGet(p.id))) : pfDelete(p)) }]);
+    showMenu(x, y, [{ label: 'Share…', fn: () => pfShare(p) }, { label: 'Make a copy', fn: () => pfCopy(p) }, { label: 'Move up', fn: () => pfShift(p, -1) }, { label: 'Move down', fn: () => pfShift(p, 1) }, { label: `${p.hide ? '✓ ' : ''}Hide while Private is on`, fn: () => { if (p.hide) delete p.hide; else p.hide = true; save(); render(); } }, null, { label: 'Delete', fn: () => (p.items.length ? askConfirm(`Delete “${p.name}” with its ${pfCount(p.items.length)}?`, 'Delete', () => pfDelete(pfGet(p.id))) : pfDelete(p)) }]);
   }
   function pfBar(p) {
     const bar = el('div', 'pf-bar'), find = el('input', 'plain-input'); find.type = 'search'; find.placeholder = 'Find an entry'; find.setAttribute('aria-label', 'Find an entry'); find.value = pfUI.words; find.dataset.key = 'pf-find'; find.oninput = () => { pfUI.words = find.value; pfPaintParts(p); }; find.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape' && find.value) { e.preventDefault(); find.value = ''; find.oninput(); } };
     const seg = el('div', 'views pf-layout'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Layout'); for (const [id, name] of Folio.LAYOUTS) { const b = pfBtn(p.layout === id ? 'active' : '', name, '', () => { p.layout = id; pfTouch(p); renderPortfolio(); }); b.setAttribute('aria-pressed', String(p.layout === id)); seg.append(b); }
-    const at = (e) => { const r = e.currentTarget.getBoundingClientRect(); return [r.left, r.bottom + 4]; };
-    const share = pfBtn('btn', 'Share ▾', '', (e) => { const [x, y] = at(e); showMenu(x, y, [{ label: 'Save as a web page…', fn: () => pfSaveWeb(p) }, { label: 'Print or PDF…', fn: () => pfPrint(p) }, { label: 'Save as a document in the Library', fn: () => pfDocument(p) }]); }); share.setAttribute('aria-haspopup', 'menu');
+    const at = (e) => { const r = e.currentTarget.getBoundingClientRect(); return [r.left, r.bottom + 4]; }, share = pfBtn('btn', 'Share…', 'As a picture, text, a Helium file, a web page or a PDF', () => pfShare(p));
     bar.append(pfBtn('btn primary', '+ Entry', 'Something you made or did', () => pfEdit(p, null)), find, el('div', 'spacer'), seg, pfBtn('btn ghost', 'Look…', 'Colour and picture', () => pfLook(p)), pfBtn('btn ghost', 'Show', 'Full window, one entry at a time', () => pfShow(p, 0)), share, pfBtn('btn ghost wg-mini', '⋯', 'More', (e) => pfMenu(p, ...at(e))));
     return bar;
   }
@@ -117,7 +116,7 @@
   function pfItemMenu(p, x, x0, y0) {
     const same = p.items.filter((i) => i.part === x.part), i = same.indexOf(x), change = (fn, msg) => () => { const before = snapshot(); fn(); pfTouch(p, msg, before); renderPortfolio(); };
     const go = (part, to) => change(() => { p.items = Folio.move(p.items, x.id, part, to); }, 'Moved an entry');
-    showMenu(x0, y0, [{ label: 'Open', fn: () => pfOpen(p, x.id) }, { label: 'Change…', fn: () => pfEdit(p, x) }, { label: x.star ? 'Take the star off' : 'Star it', fn: change(() => { if (x.star) delete x.star; else x.star = true; }) }, { label: `${x.own ? '✓ ' : ''}Only for you (not on the shared page)`, fn: change(() => { if (x.own) delete x.own; else x.own = true; }) }, null,
+    showMenu(x0, y0, [{ label: 'Open', fn: () => pfOpen(p, x.id) }, { label: 'Change…', fn: () => pfEdit(p, x) }, !x.own && { label: 'Share…', fn: () => pfShare(p, x) }, { label: x.star ? 'Take the star off' : 'Star it', fn: change(() => { if (x.star) delete x.star; else x.star = true; }) }, { label: `${x.own ? '✓ ' : ''}Only for you (not on the shared page)`, fn: change(() => { if (x.own) delete x.own; else x.own = true; }) }, null,
       i > 0 && { label: 'Move before', fn: go(x.part, same[i - 1].id) }, i < same.length - 1 && { label: 'Move after', fn: go(x.part, same[i + 2] ? same[i + 2].id : null) }, ...p.parts.filter((s) => s.id !== x.part).slice(0, 8).map((s) => ({ label: `Move to ${s.name}`, fn: go(s.id, null) })), null,
       { label: 'Make a copy', fn: change(() => { p.items.splice(p.items.indexOf(x) + 1, 0, { ...structuredClone(x), id: uid(), title: `${x.title} (copy)`.slice(0, 200) }); }, 'Copied an entry') }, { label: 'Delete', fn: change(() => { p.items = p.items.filter((q) => q !== x); }, `Deleted “${x.title || 'Untitled'}”`) }].filter((q) => q !== false));
   }
@@ -143,7 +142,7 @@
   }
   function pfOpen(p, id) {
     const x = p.items.find((i) => i.id === id); if (!x) return; const order = p.parts.flatMap((s) => Folio.shown(p, s.id, pfUI.words, pfUI.skill)), i = order.indexOf(x), w = pfWindow(x.title || 'Untitled', 'pf-open'), go = (d) => { const n = order[i + d]; if (n) { w.close(); pfOpen(p, n.id); } };
-    const body = el('div', 'pf-openb'); if (x.media.length) body.append(pfMedia(x)); body.append(pfInside(p, x)); const foot = el('div', 'modal-foot'), a = pfBtn('btn ghost', '← Before', '', () => go(-1)), b = pfBtn('btn ghost', 'Next →', '', () => go(1)); a.disabled = i <= 0; b.disabled = i >= order.length - 1; foot.append(a, b, el('div', 'spacer'), pfBtn('btn primary', 'Change…', '', () => { w.close(); pfEdit(p, x); }));
+    const body = el('div', 'pf-openb'); if (x.media.length) body.append(pfMedia(x)); body.append(pfInside(p, x)); const foot = el('div', 'modal-foot'), a = pfBtn('btn ghost', '← Before', '', () => go(-1)), b = pfBtn('btn ghost', 'Next →', '', () => go(1)); a.disabled = i <= 0; b.disabled = i >= order.length - 1; foot.append(a, b, el('div', 'spacer'), ...(x.own ? [] : [pfBtn('btn ghost', 'Share…', '', () => { w.close(); pfShare(p, x); })]), pfBtn('btn primary', 'Change…', '', () => { w.close(); pfEdit(p, x); }));
     w.box.append(body, foot); w.over.addEventListener('keydown', (e) => { if (e.target.closest('video, audio, input')) return; if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); }); w.box.tabIndex = -1; w.box.focus();
   }
   function pfRows(links, max) { // web addresses, one below the other
@@ -203,6 +202,43 @@
   }
 
   // ----- sharing it -----
+  // The same window an event has: a picture to paste into a chat, text, and files. `x`: only that entry
+  function pfShare(p, x = null) {
+    const what = x ? Folio.only(p, x) : p, w = pfWindow(x ? 'Share this entry' : 'Share this portfolio', 'pf-share'), cv = el('canvas'); cv.width = 1200; cv.height = 630; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `Picture of ${what.name}`);
+    const ready = pfCardDraw(cv, what, x), acts = el('div', 'share-actions'), left = p.items.filter((i) => i.own).length;
+    const act = (id, label, cls, tip, fn) => { const b = pfBtn(`btn ${cls}`, label, tip, async () => { if (id !== 'text' && !api) { toast('This needs the desktop app.'); return; } b.disabled = true; try { await ready; await fn(); } catch (e) { toast(`Could not share: ${e && e.message || e}`); } b.disabled = false; }); b.dataset.pfshare = id; acts.append(b); };
+    act('img', 'Copy image', 'primary', '', async () => { await api.copyImage(cv.toDataURL('image/png')); toast('Image copied. Paste it into iMessage, Discord or any chat.'); });
+    act('text', 'Copy text', '', '', async () => { const t = Folio.plain(what); if (api) await api.copyText(t); else await navigator.clipboard.writeText(t); toast('Copied as text. Paste it into any chat.'); });
+    act('helium', 'Helium file…', '', 'A file a friend opens in Helium, with or without a password. It lands in their Portfolio section.', async () => { w.close(); shareAsFile('folio', what); });
+    act('web', 'Web page…', '', 'One file for any browser', async () => { w.close(); await pfSaveWeb(what); });
+    act('pdf', 'Print or PDF…', '', '', async () => { w.close(); await pfPrint(what); });
+    act('png', 'Save image', 'ghost', '', async () => { if (await api.saveFile({ name: `${pfFile(what)}.png`, dataUrl: cv.toDataURL('image/png') })) toast('Image saved.'); });
+    act('doc', 'Document', 'ghost', 'A copy you can edit in the Library', async () => { w.close(); await pfDocument(what); });
+    w.box.append(cv, el('p', 'series-note', `Paste the image or text into iMessage, Discord or any chat. A Helium file opens in a friend’s Helium with its pictures; a web page opens for anyone.${!x && left ? ` ${left === 1 ? 'One entry is' : `${left} entries are`} marked “Only for you” and stay${left === 1 ? 's' : ''} out.` : ''}`), acts); acts.firstChild.focus();
+  }
+  // the picture: name and words on the left, up to four of its pictures on the right
+  async function pfCardDraw(cv, p, x) {
+    const c = cv.getContext('2d'), W = cv.width, H = cv.height, font = '"Segoe UI", system-ui, -apple-system, sans-serif', dark = '#12141b', items = p.items.filter((i) => !i.own);
+    const files = [...new Set([...(x || !p.cover ? [] : [p.cover]), ...items.flatMap((i) => i.media.filter((m) => m.kind === 'image').map((m) => m.file))])].slice(0, 4), pics = [];
+    for (const file of files) { try { const i = new Image(); i.src = await pfInline({ file, kind: 'image' }, 1200); await i.decode(); if (i.naturalWidth) pics.push(i); } catch (e) { console.warn('portfolio picture', e); } }
+    const g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, p.colour); g.addColorStop(1, dark); c.fillStyle = dark; c.fillRect(0, 0, W, H); c.globalAlpha = 0.62; c.fillStyle = g; c.fillRect(0, 0, W, H); c.globalAlpha = 1;
+    const box = (l, t, w, h, i) => { c.save(); c.beginPath(); c.roundRect(l, t, w, h, 20); c.clip(); const k = Math.max(w / i.naturalWidth, h / i.naturalHeight); c.drawImage(i, l + (w - i.naturalWidth * k) / 2, t + (h - i.naturalHeight * k) / 2, i.naturalWidth * k, i.naturalHeight * k); c.restore(); };
+    const L = 640, S = 510, gap = 14, half = (S - gap) / 2; // the pictures' place: a square at the right
+    if (pics.length === 1) box(L, 60, S, S, pics[0]); else if (pics.length === 2) { box(L, 60, S, half, pics[0]); box(L, 60 + half + gap, S, half, pics[1]); } else if (pics.length > 2) { box(L, 60, S, half, pics[0]); const n = pics.length - 1, w = (S - gap * (n - 1)) / n; pics.slice(1).forEach((i, k) => box(L + k * (w + gap), 60 + half + gap, w, half, i)); }
+    const wide = pics.length ? L - 60 - 44 : W - 120, wrap = (t, n) => { const out = []; let line = ''; for (const word of String(t).split(/\s+/)) { const next = line ? `${line} ${word}` : word; if (c.measureText(next).width <= wide || !line) line = next; else { out.push(line); line = word; } } if (line) out.push(line); const cut = out.length > n; return out.slice(0, n).map((l, i) => { let s = cut && i === n - 1 ? `${l}…` : l; while (c.measureText(s).width > wide && s.length > 2) s = `${s.slice(0, -2)}…`; return s; }); };
+    let y = 104; c.fillStyle = 'rgba(255, 255, 255, .78)'; c.font = `600 24px ${font}`; c.fillText(x ? (p.parts[0] ? p.parts[0].name : 'Entry').toUpperCase().slice(0, 34) : 'PORTFOLIO', 60, y);
+    c.fillStyle = '#fff'; c.font = `700 ${p.name.length > 26 ? 50 : 60}px ${font}`; for (const l of wrap(p.name, 3)) { y += p.name.length > 26 ? 60 : 70; c.fillText(l, 60, y); }
+    const sub = x ? [x.sub, Folio.dates(x), x.hours ? `${x.hours} hours` : ''].filter(Boolean).join(' · ') : p.line; c.font = `500 29px ${font}`; c.fillStyle = 'rgba(255, 255, 255, .92)'; if (sub) { y += 16; for (const l of wrap(sub, 2)) { y += 38; c.fillText(l, 60, y); } }
+    c.font = `400 25px ${font}`; c.fillStyle = 'rgba(255, 255, 255, .78)'; const more = x ? htmlLines(sanitize(x.html)).replace(/\s+/g, ' ').trim() : items.slice(0, 6).map((i) => i.title).filter(Boolean).join(' · '); if (more && y < H - 210) { y += 14; for (const l of wrap(more, Math.max(1, Math.min(4, Math.floor((H - 190 - y) / 34))))) { y += 34; c.fillText(l, 60, y); } }
+    let at = 60; c.font = `600 22px ${font}`; for (const [t] of Folio.skills({ items }).slice(0, 6)) { const w = c.measureText(t).width + 32; if (at + w > 60 + wide) break; c.fillStyle = 'rgba(255, 255, 255, .17)'; c.beginPath(); c.roundRect(at, H - 146, w, 40, 20); c.fill(); c.fillStyle = '#fff'; c.fillText(t, at + 16, H - 118); at += w + 10; }
+    c.fillStyle = 'rgba(255, 255, 255, .66)'; c.font = `600 22px ${font}`; const mark = logo.complete && logo.naturalWidth; if (mark) c.drawImage(logo, 60, H - 76, 34, 34); c.fillText(['Helium Workspace', x ? '' : pfCount(items.length)].filter(Boolean).join('  ·  '), mark ? 106 : 60, H - 51);
+  }
+  // The pictures a share file had no room for (30 MB), made smaller. Puts them into packed.files; gives back the names still left out
+  async function pfPackSmall(p, packed) {
+    const skipped = packed.skipped || [], left = []; if (!skipped.length) return left; const kinds = new Map([[p.cover, 'image'], ...p.items.flatMap((x) => x.media.map((m) => [m.file, m.kind]))]); let sum = Object.values(packed.files || {}).reduce((n, f) => n + f.data.length, 0);
+    for (const file of skipped) { let d = ''; if (kinds.get(file) === 'image') { try { d = await pfInline({ file, kind: 'image' }, PF_PIC_PX - 1); } catch (e) { console.warn('portfolio picture', e); } } const data = d.slice(d.indexOf(',') + 1); if (!data || sum + data.length > PF_FILE_MAX) { left.push(file); continue; } sum += data.length; packed.files[file] = { data, size: Math.floor(data.length * 0.75) }; }
+    return left;
+  }
   // a picture as text for a page of its own: small ones as they are, large ones made smaller
   async function pfInline(m, px_) {
     const r = await fetch(pfUrl(m)); if (!r.ok) throw new Error('missing'); const blob = await r.blob();

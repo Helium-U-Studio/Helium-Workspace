@@ -118,7 +118,7 @@
         { key: 'theme', label: 'Theme', options: [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match my computer']] },
         { key: 'look', label: 'Look', hint: state.settings.contrast === 'high' ? 'High contrast is on, so the Helium look is used' : seeThroughMQ.matches ? 'This computer asks for less transparency, so the Helium look is used' : 'Glass: frosted sheets and controls like a Mac. Water: clear droplets that bend the background, and controls like an iPhone. Both reach every section', type: 'look', options: LOOKS },
         ...(lookSet() !== 'current' ? [{ key: 'lookClear', label: 'How clear', hint: 'Frosted is the easiest to read over a busy picture', options: LOOK_CLEAR }] : []),
-        { label: 'Your name', type: 'text', hint: 'For the greeting on the Desktop: “Good evening, …”. Leave it empty and it only greets. Kept on this computer', placeholder: 'Not set', max: DESK_NAME_MAX, get: () => deskLook().name, set: (v) => setDeskLook({ name: v }) },
+        !PV.on && { label: 'Your name', type: 'text', hint: 'For the greeting on the Desktop: “Good evening, …”. Leave it empty and it only greets. Kept on this computer', placeholder: 'Not set', max: DESK_NAME_MAX, get: () => deskLook().name, set: (v) => setDeskLook({ name: v }) },
         { key: 'accent', label: 'Accent colour', type: 'color', hint: 'Buttons, today’s date and highlights' },
         { key: 'notesBg', label: 'Notes background', hint: 'The colour behind your sticky notes and drawing', type: 'anycolor' },
         { key: 'zoom', label: 'Size', hint: 'Text and layout', options: [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Extra large']] },

@@ -75,6 +75,36 @@
     return [...rest.slice(0, at), y, ...rest.slice(at)];
   }
 
+  // ----- a share file (48-share.js) -----
+  /** What of a portfolio goes to somebody else: nothing marked "own", no Library files (their ids mean nothing there). */
+  function toShare(p) {
+    const items = p.items.filter((x) => !x.own).map((x) => ({ ...structuredClone(x), files: [] }));
+    return { name: p.name, line: p.line, html: p.html, kind: p.kind, layout: p.layout, colour: p.colour, cover: p.cover, links: structuredClone(p.links), parts: structuredClone(p.parts), items };
+  }
+  /** One entry as a portfolio of its own, to share only that. */
+  function only(p, x) { return { ...p, name: x.title || 'Untitled', line: x.sub, html: '', cover: '', links: [], parts: p.parts.filter((s) => s.id === x.part), items: [x] }; }
+  /**
+   * A portfolio from a share file, or null. Nothing in it is trusted: every id is made anew (id()), rich text goes
+   * through html(), and file(name) gives { file, kind } for what really came in with it; other media are dropped.
+   */
+  function fromShare(v, { id, html, file, now }) {
+    if (!v || typeof v !== 'object' || !Array.isArray(v.items)) return null;
+    const ids = new Map(), parts = list(v.parts).filter((s) => s && idOk(s.id)).slice(0, MAX.parts).map((s) => { if (!ids.has(s.id)) ids.set(s.id, id()); return { id: ids.get(s.id), name: s.name }; });
+    const media = (ms) => list(ms).map((m) => { const got = m && file(m.file); return got && ['image', 'video', 'audio'].includes(got.kind) ? { ...m, file: got.file, kind: got.kind } : null; }).filter(Boolean);
+    const cover = file(v.cover), items = v.items.filter((x) => x && typeof x === 'object').slice(0, MAX.items).map((x) => ({ ...x, id: id(), part: ids.get(x.part), html: html(x.html), media: media(x.media), files: [], own: false }));
+    return clean([{ ...v, id: id(), html: html(v.html), cover: cover && cover.kind === 'image' ? cover.file : '', parts, items, made: now, updated: now, hide: false }])[0] || null;
+  }
+  /** A portfolio as plain text, for a chat or a mail. */
+  function plain(p) {
+    const out = [p.name, p.line].filter(Boolean);
+    for (const s of p.parts) {
+      const items = p.items.filter((x) => x.part === s.id && !x.own); if (!items.length) continue;
+      out.push('', s.name); for (const x of items) { out.push(`• ${[x.title || 'Untitled', x.sub, dates(x), x.hours ? `${x.hours} hours` : ''].filter(Boolean).join(' · ')}`); for (const l of x.links) out.push(`  ${l.url.replace(/^mailto:/, '')}`); }
+    }
+    if (p.links.length) out.push('', ...p.links.map((l) => `${l.label ? `${l.label}: ` : ''}${l.url.replace(/^mailto:/, '')}`));
+    return out.join('\n');
+  }
+
   // ----- the web page -----
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // black or white, whichever is read better on a colour
@@ -102,5 +132,5 @@ h1{font-size:clamp(30px,5vw,52px);margin:0;line-height:1.1;letter-spacing:-.02em
     const parts = p.parts.map((s) => { const items = out.filter((x) => x.part === s.id), h = hours(items); return items.length ? `<section><h2>${esc(s.name)}${h ? `<small>${h} hours</small>` : ''}</h2><div class="${p.layout}">${(p.layout === 'time' ? byTime(items) : items).map(one).join('')}</div></section>` : ''; }).join('');
     return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(p.name)}</title>\n<style>${CSS(p.colour)}</style></head>\n<body><header${cover ? ` class="pic" style="background-image:url('${esc(cover)}')"` : ''}><h1>${esc(p.name)}</h1>${p.line ? `<p class="line">${esc(p.line)}</p>` : ''}${links(p.links, 'go')}</header>\n<main>${p.html ? `<div class="about">${html(p.html)}</div>` : ''}${parts}</main></body></html>\n`;
   }
-  return { MAX, KINDS, LAYOUTS, COLOURS, clean, cleanItem, href, tags, dates, when, byTime, year, skills, hours, shown, move, ink, page };
+  return { MAX, KINDS, LAYOUTS, COLOURS, clean, cleanItem, href, tags, dates, when, byTime, year, skills, hours, shown, move, ink, page, toShare, fromShare, only, plain };
 });

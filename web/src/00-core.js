@@ -31,6 +31,7 @@
     onlineLibrary: false, // the online library (search and download papers and books) uses the internet, so it starts off
     // the subject sources (INSPIRE, preprints, Stack Overflow, DevForum) start off; a subject preset switches them on
     onlineSources: { europepmc: true, arxiv: true, gutenberg: true, pubmed: true, crossref: true, doaj: true, openlibrary: true, inspire: false, preprints: false, stackexchange: false, devforum: false, ads: false, mdn: false }, onlineTopics: [],
+    onlineView: 'papers', bookSources: {}, // Library › Online: papers or books; a collection of books that is off is false
     litPreset: '', searchScopes: ['google', 'scholar'], searchSites: [], // Ctrl+K web searches (opens the browser)
     onlineEmail: '', // sent only to Unpaywall, which asks for one with each request
     gmailOn: false, gmailEmail: '', gmailLast: 0, // Gmail alerts: on, the address, the newest message already told about

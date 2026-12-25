@@ -23,6 +23,7 @@
   // `pages` (a project page, 06d-page-editor.js): pictures are only the app's own files, named by
   // data-file with no address, and links may go to another page. Everywhere else a picture is
   // only the picture itself, as before.
+  const RT_KINDS = new Set(['tip', 'note', 'idea', 'warn', 'danger']); // a quote that is a callout (05c-paper.js)
   const RT_SPREAD = new Set(['s', 'm']); // how wide a page's picture is; none: the full width
   function sanitize(html, { pages = false } = {}) {
     const t = document.createElement('template'); // inert: nothing in it runs or loads
@@ -42,6 +43,7 @@
         const wide = file ? ch.getAttribute('data-size') || '' : '';
         const alt = file ? (ch.getAttribute('alt') || '').slice(0, 300) : '';
         const tickBox = ch.tagName === 'LI' ? ch.getAttribute('data-check') : null; // a checklist line: '0' or '1'
+        const kind = ch.tagName === 'BLOCKQUOTE' ? ch.getAttribute('data-kind') || '' : '';
         const lang = ch.tagName === 'PRE' ? ch.getAttribute('data-lang') || '' : '';
         for (const at of [...ch.attributes]) ch.removeAttribute(at.name);
         // a code block (51-code.js): its language, and its text only (colouring is never kept)
@@ -60,6 +62,7 @@
           if (!href) { walk(ch); ch.replaceWith(...ch.childNodes); continue; } // not a web address: keep the words, drop the link
           ch.setAttribute('href', href);
         }
+        if (RT_KINDS.has(kind)) ch.setAttribute('data-kind', kind);
         if (tickBox === '0' || tickBox === '1') ch.setAttribute('data-check', tickBox);
         if (ch.tagName === 'IMG' && pages) {
           if (!window.Pages.fileOk(file)) { ch.remove(); continue; }

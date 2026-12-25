@@ -37,7 +37,7 @@ use std::{
 
 const EUROPEPMC_SEARCH: &str = "https://www.ebi.ac.uk/europepmc/webservices/rest/search";
 const ARXIV_QUERY: &str = "https://export.arxiv.org/api/query";
-const GUTENDEX_BOOKS: &str = "https://gutendex.com/books";
+pub(crate) const GUTENDEX_BOOKS: &str = "https://gutendex.com/books";
 /// Results asked for per search, per source.
 pub const PAGE_SIZE: u32 = 20;
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -105,7 +105,9 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 const DOAJ_ARTICLES: &str = "https://doaj.org/api/search/articles";
-const OPENLIBRARY_SEARCH: &str = "https://openlibrary.org/search.json";
+pub(crate) const OPENLIBRARY_FIELDS: &str =
+    "key,title,author_name,first_publish_year,has_fulltext,public_scan_b,ebook_access,ia";
+pub(crate) const OPENLIBRARY_SEARCH: &str = "https://openlibrary.org/search.json";
 const UNPAYWALL: &str = "https://api.unpaywall.org/v2";
 /// The name this app gives NCBI, which asks every caller to say who it is.
 const TOOL_NAME: &str = "HeliumWorkspace";
@@ -113,7 +115,7 @@ const TOOL_NAME: &str = "HeliumWorkspace";
 static LAST_CALL: Mutex<Vec<(&'static str, Instant)>> = Mutex::new(Vec::new());
 
 /// Waits until the source's minimum gap since its last call has passed.
-fn be_polite(source: &'static str) {
+pub(crate) fn be_polite(source: &'static str) {
     let gap = if source == "arxiv" {
         ARXIV_GAP
     } else {
@@ -139,7 +141,7 @@ fn be_polite(source: &'static str) {
 }
 
 /// In scripted test runs the services are stood in for by a local server.
-fn endpoint(real: &'static str, _source: &str) -> String {
+pub(crate) fn endpoint(real: &'static str, _source: &str) -> String {
     #[cfg(feature = "e2e")]
     if let Ok(base) = std::env::var("CAL_TEST_ONLINE_BASE") {
         return format!("{base}/{_source}");
@@ -173,8 +175,18 @@ fn net_error(e: ureq::Error, who: &str) -> String {
     }
 }
 
-fn get_text(url: &str, query: &[(&str, String)], who: &str) -> Result<String, String> {
-    let mut req = agent().get(url);
+pub(crate) fn get_text(url: &str, query: &[(&str, String)], who: &str) -> Result<String, String> {
+    get_text_within(url, query, who, TIMEOUT)
+}
+
+/// `get_text` for a service that has a second one to fall back on: it is not waited for as long.
+pub(crate) fn get_text_within(
+    url: &str,
+    query: &[(&str, String)],
+    who: &str,
+    wait: Duration,
+) -> Result<String, String> {
+    let mut req = agent().get(url).config().timeout_global(Some(wait)).build();
     for (k, v) in query {
         req = req.query(k, v);
     }
@@ -352,7 +364,7 @@ pub fn parse_mdn(reply: &Value) -> Vec<Value> {
         .collect()
 }
 /// Percent-encodes anything but unreserved characters (an ADS bibcode in a path)
-fn url_part(t: &str) -> String {
+pub(crate) fn url_part(t: &str) -> String {
     t.bytes()
         .map(|b| {
             if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
@@ -364,7 +376,7 @@ fn url_part(t: &str) -> String {
         .collect()
 }
 
-fn clean_query(q: &str) -> String {
+pub(crate) fn clean_query(q: &str) -> String {
     q.chars()
         .filter(|c| !c.is_control())
         .take(MAX_QUERY_CHARS)
@@ -384,7 +396,7 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 /// Only plain https web addresses are passed on to the page or downloaded from.
-fn https(url: &str) -> Option<String> {
+pub(crate) fn https(url: &str) -> Option<String> {
     let url = url.trim();
     let fixed = match url.strip_prefix("http://") {
         // these services still hand out http:// links to pages that are served over https
@@ -398,12 +410,12 @@ fn https(url: &str) -> Option<String> {
     ok.then_some(fixed)
 }
 
-fn s<'a>(v: &'a Value, key: &str) -> &'a str {
+pub(crate) fn s<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
 #[allow(clippy::too_many_arguments)]
-fn item(
+pub(crate) fn item(
     source: &str,
     id: &str,
     title: &str,
@@ -735,7 +747,7 @@ pub fn parse_europepmc(reply: &Value) -> Vec<Value> {
 
 // ------------------------------------------------------------------ arXiv
 
-fn xml_text(xml: &str, tag: &str) -> String {
+pub(crate) fn xml_text(xml: &str, tag: &str) -> String {
     let open = format!("<{tag}");
     let close = format!("</{tag}>");
     let Some(start) = xml.find(&open) else {
@@ -1236,7 +1248,7 @@ pub fn parse_doaj(reply: &Value) -> Vec<Value> {
 
 // ------------------------------------------------------------------ Open Library
 
-fn is_archive_id(id: &str) -> bool {
+pub(crate) fn is_archive_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 100
         && id
@@ -1266,7 +1278,9 @@ pub fn parse_openlibrary(reply: &Value) -> Vec<Value> {
                     .filter_map(Value::as_str)
                     .find(|id| is_archive_id(id))
             });
-            let public = d.get("public_scan_b").and_then(Value::as_bool) == Some(true);
+            // `ebook_access` is the newer way of saying what `public_scan_b` said
+            let public = d.get("public_scan_b").and_then(Value::as_bool) == Some(true)
+                || s(d, "ebook_access") == "public";
             let full_text = d.get("has_fulltext").and_then(Value::as_bool) == Some(true);
             let file = match (public, ia) {
                 (true, Some(id)) => https(&format!("https://archive.org/download/{id}/{id}.pdf")),
@@ -1651,10 +1665,7 @@ pub fn search(source: &str, query: &str, newest: bool) -> Result<Value, String> 
             let mut query = vec![
                 ("q", q),
                 ("limit", PAGE_SIZE.to_string()),
-                (
-                    "fields",
-                    "key,title,author_name,first_publish_year,has_fulltext,public_scan_b,ia".into(),
-                ),
+                ("fields", OPENLIBRARY_FIELDS.into()),
             ];
             if newest {
                 query.push(("sort", "new".into()));
@@ -1971,6 +1982,8 @@ const MAX_DOWNLOAD_LINKS: usize = 6;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// How long a site may take to start answering.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Wikisource puts a book together when it is asked for one, which can take a minute.
+const EXPORT_TIMEOUT: Duration = Duration::from_secs(120);
 /// Progress is told to the page at most this often.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
@@ -2078,12 +2091,17 @@ fn fetch_file(
         Ok(base) => format!("{base}/file.{}?from={}", ask.ext, url_part(url)),
         Err(_) => url.to_string(),
     };
+    let answer = if url.starts_with(crate::books::WIKISOURCE_EPUB) {
+        EXPORT_TIMEOUT
+    } else {
+        CONNECT_TIMEOUT
+    };
     let mut resp = agent()
         .get(url)
         .config()
         .timeout_global(Some(DOWNLOAD_TIMEOUT))
         .timeout_connect(Some(CONNECT_TIMEOUT))
-        .timeout_recv_response(Some(CONNECT_TIMEOUT))
+        .timeout_recv_response(Some(answer))
         .timeout_per_read(Some(CONNECT_TIMEOUT)) // a line that goes dead part-way
         .build()
         .call()

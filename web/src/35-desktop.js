@@ -488,6 +488,7 @@
     const x = el('button', 'icon-btn', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close');
     head.append(h, x);
     const body = el('div', 'dbg-body');
+    let drawing = false; // the small pictures of the living ones
     const close = () => { over.remove(); deskBgBox = null; };
     x.onclick = close;
     over.addEventListener('mousedown', (e) => { if (e.target === over) close(); });
@@ -496,10 +497,10 @@
       const bg = cleanDeskBg(state.settings.deskBg);
       body.replaceChildren();
       const swatches = el('div', 'dbg-swatches');
-      const sw = (label, css, on, fn) => {
+      const sw = (label, css, on, fn, live) => {
         const b = el('button', 'dbg-sw' + (on ? ' on' : ''));
         b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', String(on));
-        b.style.background = css;
+        b.style.background = css; if (live) b.dataset.live = live;
         b.append(el('span', null, label));
         b.onclick = () => { fn(); paint(); };
         swatches.append(b);
@@ -509,7 +510,8 @@
       // living wallpapers: drawn by Helium, so they need no internet (76-looks.js)
       const living = el('div', 'dbg-swatches');
       const still = swatches.children.length;
-      for (const [id] of Wall.LIVE) sw(Wall.nameOf(id, wallLight()), wallThumb(id) ? `url("${wallThumb(id)}") center / cover` : Wall.css(id, 22), bg.kind === 'live' && bg.live === id, () => setDeskBg({ kind: 'live', live: id }));
+      for (const [id] of Wall.LIVE) sw(Wall.nameOf(id, wallLight()), wallThumb(id) ? `url("${wallThumb(id)}") center / cover` : Wall.css(id, 22), bg.kind === 'live' && bg.live === id, () => setDeskBg({ kind: 'live', live: id }), id);
+      if (!drawing) { drawing = true; const light = wallLight(); wallThumbsDraw((id, url) => { const b = body.querySelector(`.dbg-sw[data-live="${id}"]`); if (b && light === wallLight()) b.style.background = `url("${url}") center / cover`; }, () => over.isConnected); }
       living.append(...[...swatches.children].slice(still));
       const liveHead = el('h3', 'dcu-h', 'Living');
       const dayRow = el('div', 'dbg-own');

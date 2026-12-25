@@ -33,9 +33,19 @@
       dock: o.dock !== false, dockSections: o.dockSections !== false, dockGrow: o.dockGrow !== false, dockSet: o.dockSet === true,
       // 3.3.2: the Dock in every section, hiding, badges, its order; and cards placed by hand (78-free-cards.js)
       dockAll: o.dockAll !== false, dockHide: o.dockHide === true, dockBadges: o.dockBadges !== false,
-      dockSecs: Array.isArray(o.dockSecs) ? [...new Set(o.dockSecs.filter((x) => DOCK_SECTIONS.includes(x)))] : [...DOCK_SECTIONS],
+      dockSecs: dockSecsOf(o), dockHas: [...DOCK_SECTIONS],
       dockOrder: [...new Set((Array.isArray(o.dockOrder) ? o.dockOrder : []).filter((x) => typeof x === 'string' && x.length <= 64))].slice(0, 60),
       free: o.free === true, place: CardGrid.clean(o.place, [...known]), v: DESK_LOOK_VERSION };
+  }
+  // The sections in the Dock. One that did not exist when the look was saved (dockHas; Portfolio before
+  // 3.7.0) is added once, before Settings; what was taken off on purpose stays off.
+  function dockSecsOf(o) {
+    if (!Array.isArray(o.dockSecs)) return [...DOCK_SECTIONS];
+    const has = Array.isArray(o.dockHas) ? o.dockHas : DOCK_SECTIONS.filter((x) => x !== 'portfolio');
+    const secs = [...new Set(o.dockSecs.filter((x) => DOCK_SECTIONS.includes(x)))];
+    const add = DOCK_SECTIONS.filter((x) => !has.includes(x) && !secs.includes(x)), at = secs.indexOf('settings');
+    if (secs.length) secs.splice(at < 0 ? secs.length : at, 0, ...add);
+    return secs;
   }
   function cleanDeskPins(p) {
     const out = [], seen = new Set();
@@ -240,7 +250,7 @@
       const greet = switchCtl(look.greet, (v) => setDeskLook({ greet: v }));
       const name = el('input', 'dcu-nameinput'); name.maxLength = DESK_NAME_MAX; name.placeholder = 'Your name (optional)'; name.value = look.name; name.setAttribute('aria-label', 'Name in the greeting');
       name.onchange = () => setDeskLook({ name: name.value });
-      const g = el('div', 'dcu-greet'); g.append(greet, name);
+      const g = el('div', 'dcu-greet'); g.append(greet, ...(PV.on ? [] : [name])); // your name is not in the page while Private is on
       body.append(line('Greeting', g, 'Good morning, and your name if you like. Kept on this computer only'),
         line('Quote', switchCtl(look.quote, (v) => setDeskLook({ quote: v })), 'A line from history under the greeting. Click it for another'),
         line('Quick actions', switchCtl(look.acts, (v) => setDeskLook({ acts: v })), '+ Event, + Task and the rest'),

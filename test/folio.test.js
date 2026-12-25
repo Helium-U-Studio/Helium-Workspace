@@ -53,3 +53,20 @@ test('the web page: nothing typed can become code, entries kept for yourself sta
   assert.match(h, /background-image:url\('data:c\.png'\)/);
 });
 test('the ink on the colour can be read', () => { assert.equal(Folio.ink('#ffffff'), '#10131c'); assert.equal(Folio.ink('#202040'), '#ffffff'); });
+
+test('a share file: what is only for you and Library files stay out; what comes in gets new ids and only the files that came with it', () => {
+  const p = Folio.clean([{ id: 'a', name: 'Mine', cover: 'c.png', parts: [{ id: 'p', name: 'Work' }, { id: 'q', name: 'More' }], items: [
+    { id: 'x', part: 'q', title: 'One', html: '<p>hi</p>', media: [{ file: '1.png', kind: 'image', name: 'one' }, { file: 'gone.png', kind: 'image' }], files: [{ id: 'L1', name: 'Paper' }], links: [{ url: 'example.com' }] }, { id: 'y', part: 'p', title: 'Secret', own: true, media: [{ file: '2.png', kind: 'image' }] }] }])[0];
+  const out = Folio.toShare(p); assert.equal(JSON.stringify(out).includes('Secret') || JSON.stringify(out).includes('L1') || JSON.stringify(out).includes('2.png'), false);
+  let n = 0; const got = Folio.fromShare(JSON.parse(JSON.stringify(out)), { id: () => `n${n++}`, html: (h) => String(h || '').replace(/</g, '('), file: (f) => ({ '1.png': { file: 'new.png', kind: 'image' }, 'c.png': { file: 'v.mp4', kind: 'video' } })[f], now: '2026-12-25' });
+  assert.deepEqual([got.name, got.cover, got.items.length, got.items[0].title, got.items[0].html], ['Mine', '', 1, 'One', '(p>hi(/p>']); assert.deepEqual(got.items[0].media.map((m) => m.file), ['new.png']);
+  assert.equal(got.parts.find((s) => s.id === got.items[0].part).name, 'More'); assert.ok(!['a', 'x', 'p', 'q'].some((id) => JSON.stringify(got).includes(`"id":"${id}"`)));
+  for (const bad of [null, 3, {}, { items: 'x' }]) assert.equal(Folio.fromShare(bad, { id: () => 'i', html: String, file: () => null, now: '' }), null);
+  assert.equal(Folio.fromShare({ items: [null, 4, { title: 'T', media: 'x', links: [{ url: 'javascript:alert(1)' }] }] }, { id: () => `z${n++}`, html: () => '', file: () => null, now: '' }).items[0].links.length, 0);
+});
+
+test('one entry alone, and a portfolio as text', () => {
+  const p = Folio.clean([{ id: 'a', name: 'Mine', line: 'Line', links: [{ label: 'Mail', url: 'me@example.com' }], parts: [{ id: 'p', name: 'Work' }, { id: 'q', name: 'Empty' }], items: [{ id: 'x', part: 'p', title: 'One', sub: 'Lead', from: '2026-01', to: '2026-03', links: [{ url: 'https://example.com/a' }] }, { id: 'y', part: 'p', title: 'Secret', own: true }] }])[0];
+  assert.equal(Folio.plain(p), 'Mine\nLine\n\nWork\n• One · Lead · Jan 2026 – Mar 2026\n  https://example.com/a\n\nMail: me@example.com');
+  const one = Folio.only(p, p.items[0]); assert.deepEqual([one.name, one.line, one.items.length, one.parts.length, one.links.length], ['One', 'Lead', 1, 1, 0]); assert.equal(p.items.length, 2);
+});

@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "calendar"
-version = "3.6.0"
+version = "3.7.0"
 dependencies = [
  "argon2",
  "aws-lc-rs",

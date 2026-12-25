@@ -62,7 +62,7 @@
   }
 
   // ---- Snake ----
-  const snakeSeen = () => !!game.card && game.card.isConnected && !$('#widgets').hidden && !document.hidden && gameState().tab === 'snake';
+  const snakeSeen = () => gameSeen('snake');
   function snakePaint(pane) {
     const s = gx.snake, body = new Set(s.body);
     pane.querySelectorAll('.s-cell').forEach((c, i) => { c.className = 's-cell' + (i === s.body[0] ? ' head' : body.has(i) ? ' body' : i === s.food ? ' food' : ''); });
@@ -162,7 +162,7 @@
   // ---- the tabs across the Games card ----
   // sixteen games in four groups (2.7; Chess 3.0.1 test 3): a row of groups, then the games of the group shown
   const GAME_TABS = [['2048', '2048', 'puzzles'], ['mines', 'Mines', 'puzzles'], ['sudoku', 'Sudoku', 'puzzles'], ['words', 'Words', 'puzzles'], ['pairs', 'Pairs', 'puzzles'], ['spot', 'Spot it', 'puzzles'], ['quiz', 'Quiz', 'puzzles'],
-    ['xo', 'X and O', 'board'], ['four', 'Four in a row', 'board'], ['chess', 'Chess', 'board'], ['dice', 'Dice', 'board'],
+    ['xo', 'Tic-tac-toe', 'board'], ['four', 'Four in a row', 'board'], ['chess', 'Chess', 'board'], ['dice', 'Dice', 'board'],
     ['sol', 'Solitaire', 'cards'], ['snap', 'Snap', 'cards'], ['hearts', 'Hearts', 'cards'],
     ['snake', 'Snake', 'arcade'], ['blocks', 'Blocks', 'arcade']];
   const GAME_GROUPS = [['puzzles', 'Puzzles'], ['board', 'Board'], ['cards', 'Cards'], ['arcade', 'Arcade']];
@@ -180,6 +180,7 @@
     moreTabShown(card, g.tab);
     cardsTabShown(card, g.tab);
     chessTabShown(card, g.tab);
+    gameFit();
   }
   function gamesTabs(card) {
     const wrap = el('div', 'g-nav');

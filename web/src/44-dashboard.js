@@ -33,7 +33,10 @@
       b.onclick = open[1];
       head.append(b);
     }
-    c.append(head, ...body.filter(Boolean));
+    // only this part scrolls: the line to drag the card by and its corner stay where they are
+    const inner = el('div', 'hd-body');
+    inner.append(...body.filter(Boolean));
+    c.append(head, inner);
     return c;
   }
   // the clock from Widgets, and the places of the world clock beside it
@@ -77,7 +80,7 @@
     clock.setAttribute('aria-label', `The time is ${tm(now)}`);
     const look = deskLook();
     hero.dataset.clock = look.clock;
-    left.append(...[look.greet ? el('div', 'hd-greet', look.name ? `${greeting(now)}, ${pvText(look.name)}` : greeting(now)) : null, look.clock === 'off' ? null : clock].filter(Boolean), el('div', 'hd-date', now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })));
+    left.append(...[look.greet ? el('div', 'hd-greet', look.name && !PV.on ? `${greeting(now)}, ${look.name}` : greeting(now)) : null, look.clock === 'off' ? null : clock].filter(Boolean), el('div', 'hd-date', now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })));
     if (look.quote) left.append(quoteLine(now));
     const self = vPosts().filter((p) => p.pinned && textOf(p.html));
     if (self.length) {
@@ -291,6 +294,7 @@
       grid.append(c);
     }
     if (places) freePut(grid, places);
+    freeEdges(grid);
     dash.append(hdHero(), grid, projectsStrip(), el('h2', 'hd-apps-h', 'Your programs'));
     return dash;
   }

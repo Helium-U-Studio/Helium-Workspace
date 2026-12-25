@@ -32,6 +32,7 @@
     onlineLibrary: false, // the online library (search and download papers and books) uses the internet, so it starts off
     // the subject sources (INSPIRE, preprints, Stack Overflow, DevForum) start off; a subject preset switches them on
     onlineSources: { europepmc: true, arxiv: true, gutenberg: true, pubmed: true, crossref: true, doaj: true, openlibrary: true, inspire: false, preprints: false, stackexchange: false, devforum: false, ads: false, mdn: false }, onlineTopics: [],
+    onlineView: 'papers', bookSources: {}, // Library › Online: papers or books; a collection of books that is off is false
     litPreset: '', searchScopes: ['google', 'scholar'], searchSites: [], // Ctrl+K web searches (opens the browser)
     onlineEmail: '', // sent only to Unpaywall, which asks for one with each request
     gmailOn: false, gmailEmail: '', gmailLast: 0, // Gmail alerts: on, the address, the newest message already told about
@@ -1618,6 +1619,7 @@
   // `pages` (a project page, 06d-page-editor.js): pictures are only the app's own files, named by
   // data-file with no address, and links may go to another page. Everywhere else a picture is
   // only the picture itself, as before.
+  const RT_KINDS = new Set(['tip', 'note', 'idea', 'warn', 'danger']); // a quote that is a callout (05c-paper.js)
   const RT_SPREAD = new Set(['s', 'm']); // how wide a page's picture is; none: the full width
   function sanitize(html, { pages = false } = {}) {
     const t = document.createElement('template'); // inert: nothing in it runs or loads
@@ -1637,6 +1639,7 @@
         const wide = file ? ch.getAttribute('data-size') || '' : '';
         const alt = file ? (ch.getAttribute('alt') || '').slice(0, 300) : '';
         const tickBox = ch.tagName === 'LI' ? ch.getAttribute('data-check') : null; // a checklist line: '0' or '1'
+        const kind = ch.tagName === 'BLOCKQUOTE' ? ch.getAttribute('data-kind') || '' : '';
         const lang = ch.tagName === 'PRE' ? ch.getAttribute('data-lang') || '' : '';
         for (const at of [...ch.attributes]) ch.removeAttribute(at.name);
         // a code block (51-code.js): its language, and its text only (colouring is never kept)
@@ -1655,6 +1658,7 @@
           if (!href) { walk(ch); ch.replaceWith(...ch.childNodes); continue; } // not a web address: keep the words, drop the link
           ch.setAttribute('href', href);
         }
+        if (RT_KINDS.has(kind)) ch.setAttribute('data-kind', kind);
         if (tickBox === '0' || tickBox === '1') ch.setAttribute('data-check', tickBox);
         if (ch.tagName === 'IMG' && pages) {
           if (!window.Pages.fileOk(file)) { ch.remove(); continue; }
@@ -1927,6 +1931,408 @@
     if (pgAt(body, 'td, th') !== cell) rtInto(cell);
     showMenu(e.clientX, e.clientY, rtTableRows(body));
   }, true);
+  // ---------- the look of a document (3.7.0) ----------
+  // One sheet for all that is read or written at length: project pages (06d), documents of the Library
+  // (26) and books and text files (18). It has a cover, an icon, a title, a line of facts, its contents
+  // beside it, and the way you like to read (web/paper.js, settings.docLook).
+  //
+  // Ownership: a sheet lives inside `.paper-root`, which its section draws and throws away. What floats
+  // over it (paperPop) is inside that root as well, so it goes with it. One popover at a time.
+  const DOC_ICON = '📄';
+  const PAPER_LEFT_LEAST = 2; // minutes: a shorter text has no "min left"
+  const coverArt = new Map(); // cover and document -> its picture; the newest COVER_KEPT
+  const COVER_KEPT = 160;
+  function coverCss(doc, small) {
+    const cover = Paper.coverOf(doc);
+    if (!cover) return '';
+    if (Painted.IDS.has(cover)) return artCss(cover, doc.id, small);
+    const key = `${cover}|${doc.id}`;
+    let v = coverArt.get(key);
+    if (!v) { v = Paper.coverUrl(cover, doc.id); coverArt.set(key, v); if (coverArt.size > COVER_KEPT) coverArt.delete(coverArt.keys().next().value); }
+    return v;
+  }
+  const docLook = () => Paper.cleanLook(state.settings.docLook);
+  // puts the reading settings on the page; every sheet calls it as it is drawn
+  function paperWear() {
+    const k = docLook(), b = document.body;
+    b.dataset.docFont = k.font; b.dataset.docWidth = k.width; b.dataset.docPaper = k.paper; b.dataset.docSpace = k.space;
+    b.style.setProperty('--doc-size', `${k.size}px`);
+    b.classList.toggle('doc-noside', !k.side);
+  }
+  function setDocLook(more) { state.settings.docLook = Paper.cleanLook({ ...docLook(), ...more }); save({ quiet: true }); paperWear(); }
+
+  // ----- a small window beside the button that opened it -----
+  let paperPopNow = null;
+  function paperPopClose(focus) {
+    const p = paperPopNow;
+    if (!p) return;
+    paperPopNow = null;
+    document.removeEventListener('pointerdown', p.out, true);
+    document.removeEventListener('keydown', p.key, true);
+    p.box.remove();
+    if (p.anchor.isConnected) { p.anchor.setAttribute('aria-expanded', 'false'); if (focus) p.anchor.focus(); }
+  }
+  function paperPop(anchor, name, fill) {
+    const again = paperPopNow && paperPopNow.anchor === anchor;
+    paperPopClose();
+    const root = anchor.closest('.paper-root, .bw-root');
+    if (again || !root) return null;
+    const box = el('div', 'paper-pop');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', name);
+    fill(box);
+    root.append(box);
+    const a = anchor.getBoundingClientRect(), r = root.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = `${Math.max(8, Math.min(a.left - r.left, r.width - w - 12))}px`;
+    box.style.top = `${Math.max(8, a.bottom - r.top + 8 + h > r.height ? Math.max(8, Math.min(a.top - r.top - h - 8, r.height - h - 8)) : a.bottom - r.top + 8)}px`;
+    anchor.setAttribute('aria-expanded', 'true');
+    const p = { box, anchor, out: (e) => { if (!box.isConnected || !(box.contains(e.target) || anchor.contains(e.target))) paperPopClose(); }, key: (e) => { if (!box.isConnected) return paperPopClose(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); paperPopClose(true); } } };
+    document.addEventListener('pointerdown', p.out, true);
+    document.addEventListener('keydown', p.key, true);
+    paperPopNow = p;
+    return box;
+  }
+  const paperBtn = (cls, face, tip, fn) => { const b = el('button', cls, face); b.type = 'button'; b.title = tip; b.setAttribute('aria-label', tip); b.onclick = () => fn(b); return b; };
+
+  // ----- Aa: letters, size, width, paper -----
+  const DOC_FACES = { sans: 'Plain', serif: 'Book', round: 'Soft', mono: 'Code' };
+  const DOC_WIDTHS = { narrow: 'Narrow', normal: 'Normal', wide: 'Wide' };
+  const DOC_SPACES = { tight: 'Close', normal: 'Normal', airy: 'Airy' };
+  const DOC_PAPERS = { auto: 'As Helium', white: 'White', cream: 'Cream', grey: 'Grey', black: 'Black' };
+  function paperLookPop(anchor) {
+    paperPop(anchor, 'How documents look', (box) => {
+      box.classList.add('paper-aa');
+      const paint = () => {
+        const k = docLook();
+        const row = (name, ...kids) => { const s = el('div', 'aa-row'); s.append(el('span', 'aa-name', name), ...kids); return s; };
+        const pick = (key, all, cls) => { const g = el('div', `aa-set ${cls || ''}`); g.setAttribute('role', 'radiogroup'); for (const [v, label] of Object.entries(all)) { const b = el('button', 'aa-one' + (k[key] === v ? ' on' : ''), cls === 'aa-faces' ? 'Ag' : cls === 'aa-papers' ? '' : label); b.type = 'button'; b.dataset.v = v; b.dataset.aa = `${key}-${v}`; b.title = label; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(k[key] === v)); b.setAttribute('aria-label', label); if (cls === 'aa-faces') b.append(el('small', null, label)); b.onclick = () => { setDocLook({ [key]: v }); paint(); const n = box.querySelector(`[data-aa="${key}-${v}"]`); if (n) n.focus(); }; g.append(b); } return g; };
+        const size = el('div', 'aa-set aa-size');
+        const by = (d, face, tip) => { const b = paperBtn('aa-one', face, tip, () => { setDocLook({ size: docLook().size + d }); paint(); const n = box.querySelector(`[data-aa="size${d}"]`); if (n) n.focus(); }); b.dataset.aa = `size${d}`; b.disabled = k.size + d < Paper.SIZE[0] || k.size + d > Paper.SIZE[1]; return b; };
+        size.append(by(-1, 'A−', 'Smaller letters'), el('span', 'aa-now', String(k.size)), by(1, 'A+', 'Larger letters'));
+        const back = el('button', 'link', 'As it was at first'); back.type = 'button'; back.onclick = () => { const side = docLook().side; state.settings.docLook = undefined; setDocLook({ side }); paint(); };
+        box.replaceChildren(pick('font', DOC_FACES, 'aa-faces'), row('Size', size), row('Width', pick('width', DOC_WIDTHS)), row('Lines', pick('space', DOC_SPACES)), row('Paper', pick('paper', DOC_PAPERS, 'aa-papers')), back);
+      };
+      paint();
+    });
+  }
+
+  // ----- the top of a sheet -----
+  // o: { doc, picture (address or ''), glyph, set(change, words) or null when it cannot be changed,
+  //      onPicture(files), pictureOff() }
+  function paperTop(o) {
+    const { doc } = o, art = o.picture ? '' : coverCss(doc);
+    const banner = el('div', 'pg-banner' + (o.picture ? '' : art ? ' art' : ' none'));
+    if (o.picture) {
+      const im = el('img');
+      im.src = o.picture; im.alt = ''; im.draggable = false;
+      im.onerror = () => { im.remove(); banner.classList.add('gone'); };
+      banner.append(im);
+    } else if (art) banner.style.backgroundImage = art;
+    if (o.set) banner.append(paperBtn('btn ghost', o.picture || art ? 'Change cover' : '+ Add a cover', 'A cover of Helium’s, a picture of yours, or none', (b) => paperCoverPop(b, o)));
+    if (o.set && o.onPicture) {
+      banner.ondragover = (e) => { if (hasFiles(e)) { e.preventDefault(); banner.classList.add('drop'); } };
+      banner.ondragleave = () => banner.classList.remove('drop');
+      banner.ondrop = (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); banner.classList.remove('drop'); o.onPicture([...e.dataTransfer.files]); };
+    }
+    const face = Paper.cleanIcon(doc.icon) || o.glyph || DOC_ICON;
+    const icon = o.set ? paperBtn('pg-icon', face, 'Change the icon', (b) => paperIconPop(b, o)) : el('div', 'pg-icon', face);
+    return { banner, icon };
+  }
+  function paperCoverPop(anchor, o) {
+    paperPop(anchor, 'Cover', (box) => {
+      box.classList.add('paper-covers');
+      const now = o.picture ? '' : o.doc.cover, grid = el('div', 'cv-grid');
+      const use = (v, words) => { paperPopClose(); o.set({ cover: v, ...(o.picture ? { banner: null } : {}) }, words); };
+      for (const [id, name] of [...Painted.SCENES, ...Paper.COVERS]) {
+        const b = paperBtn('cv-one' + (now === id ? ' on' : ''), '', name, () => use(id, 'Changed the cover'));
+        b.dataset.cover = id;
+        b.style.backgroundImage = artCss(id, o.doc.id, true);
+        grid.append(b);
+      }
+      const more = el('div', 'cv-more');
+      if (o.onPicture) more.append(paperBtn('btn ghost', 'A picture…', 'A picture of yours, from a file', () => { paperPopClose(); pgPick(o.onPicture); }));
+      more.append(paperBtn('btn ghost', 'By itself', 'Helium chooses one', () => use(undefined, 'Changed the cover')), paperBtn('btn ghost', 'None', 'No cover', () => use(Paper.NONE, 'Removed the cover')));
+      box.append(grid, more);
+    });
+  }
+  function paperIconPop(anchor, o) {
+    paperPop(anchor, 'Icon', (box) => {
+      box.classList.add('paper-icons');
+      const use = (v) => { paperPopClose(); o.set({ icon: Paper.cleanIcon(v) || undefined }, 'Changed the icon'); };
+      const own = el('input', 'plain-input');
+      own.placeholder = /Mac/.test(navigator.platform) ? 'Any emoji (Ctrl + Cmd + Space), or two letters' : 'Any emoji (Windows key + .), or two letters';
+      own.setAttribute('aria-label', 'An emoji or two letters'); own.maxLength = 40; own.value = Paper.cleanIcon(o.doc.icon);
+      own.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); use(own.value); } };
+      const grid = el('div', 'ic-grid');
+      for (const x of Paper.ICONS) grid.append(paperBtn('ic-one', x, x, () => use(x)));
+      const off = el('button', 'btn ghost', 'The usual one'); off.type = 'button'; off.onclick = () => use('');
+      box.append(own, grid, off);
+    });
+  }
+
+  // ----- beside and around it -----
+  // The buttons every sheet has at its top right: how it looks, the contents, and nothing else on screen.
+  // `ribbon`: puts a bookmark where you are reading
+  function paperTools(ribbon) {
+    const aa = paperBtn('btn ghost paper-aab', 'Aa', 'How documents look: letters, size, width and paper', paperLookPop);
+    aa.setAttribute('aria-haspopup', 'dialog');
+    const side = paperBtn('btn ghost paper-sideb', '☰', 'Show or hide what is beside the page', () => { setDocLook({ side: !docLook().side }); mark(); });
+    const mark = () => side.setAttribute('aria-pressed', String(docLook().side));
+    const focus = paperBtn('btn ghost paper-focusb', '⛶', 'Only the page (press again, or Esc, to come back)', () => paperFocus());
+    focus.setAttribute('aria-pressed', String(document.body.classList.contains('doc-focus')));
+    mark();
+    return [...(ribbon ? [paperBtn('btn ghost paper-markb', '🔖', 'Put a bookmark where you are reading', ribbon)] : []), aa, side, focus];
+  }
+  // styles.css hides the rest only while there is a sheet (:has), so nothing can stay hidden without one
+  function paperFocus(on = !document.body.classList.contains('doc-focus')) {
+    document.body.classList.toggle('doc-focus', on);
+    const b = $('.paper-focusb'); if (b) b.setAttribute('aria-pressed', String(on));
+    if (wall.gl) wallLater();
+  }
+  // Follows the reading: the line at the top, the heading you are under, and how long is left. One frame at
+  // a time; the listener is the pane's own and goes with it.
+  function paperFollow(pane, body, words) {
+    const root = pane.closest('.paper-root'), line = el('div', 'paper-read'), mins = Paper.minutes(words());
+    line.setAttribute('aria-hidden', 'true');
+    pane.parentElement.before(line);
+    let frame = 0;
+    const step = () => {
+      frame = 0;
+      if (!pane.isConnected) return;
+      const max = pane.scrollHeight - pane.clientHeight, at = max > 4 ? Math.min(1, pane.scrollTop / max) : 0;
+      line.style.transform = `scaleX(${at.toFixed(4)})`;
+      const outs = [...root.querySelectorAll('.pg-outline .pg-out')], heads = paperHeads(body);
+      if (outs.length === heads.length) { const top = pane.getBoundingClientRect().top, k = Paper.current(heads.map((h) => h.getBoundingClientRect().top - top), 90); outs.forEach((b, i) => b.classList.toggle('on', i === k)); }
+      const left = root.querySelector('.paper-left');
+      if (left) { const m = Math.ceil(mins * (1 - at)); left.textContent = mins >= PAPER_LEFT_LEAST && at > 0.02 ? (at > 0.985 ? 'Read to the end' : `${m} min left`) : ''; }
+    };
+    pane.addEventListener('scroll', () => { if (!frame) frame = requestAnimationFrame(step); }, { passive: true });
+    frame = requestAnimationFrame(step);
+  }
+  const paperHeads = (body) => [...body.querySelectorAll('h1, h2, h3')].filter((h) => h.textContent.trim()).slice(0, 200);
+  const paperFact = (text, tip, cls = '') => { const s = el('span', `paper-fact ${cls}`.trim(), text); if (tip) s.title = tip; return s; };
+  const paperTime = (words) => { const m = Paper.minutes(words); return m ? `${m} min read` : 'Empty'; };
+
+  // ----- ribbons: bookmarks at a place in the text -----
+  // One is put at the paragraph you are reading (the button, or, where nothing is written, a right-click on a paragraph) and shows as a ribbon
+  // at the edge of the sheet, in the art of the covers, and in the list beside it. `o`: { get() the marks,
+  // set(marks), ch() the chapter open now, go(ch) opens another }
+  const RIBBON_W = 42;
+  const paperBlocksOf = (body) => [...body.children].flatMap((n) => (/^(UL|OL)$/.test(n.tagName) ? [...n.children] : [n])).filter((n) => n.nodeType === 1);
+  // how a block begins; a table by the names of its columns
+  const paperWords = (n) => (n.tagName === 'TABLE' && n.rows[0] ? [...n.rows[0].cells].map((c) => c.textContent.trim()).join(' · ') : n.textContent);
+  function paperMarks(pane, body, o) {
+    const root = pane.closest('.paper-root'), sheet = body.closest('.pg-paper'), layer = el('div', 'rb-layer'), list = root.querySelector('.pg-marks');
+    sheet.append(layer);
+    const ch = () => (o.ch ? o.ch() : 0), here = () => Paper.cleanMarks(o.get()), of = (m) => (m.ch || 0) === ch();
+    const place = (m, blocks = paperBlocksOf(body)) => blocks[Paper.findMark(blocks.map(paperWords), m)] || null;
+    const jump = (m) => {
+      const go = () => { const n = place(m); if (n) { pane.scrollTo({ top: pane.scrollTop + n.getBoundingClientRect().top - pane.getBoundingClientRect().top - 70, behavior: calmMotion() ? 'auto' : 'smooth' }); n.classList.add('rb-here'); setTimeout(() => { n.classList.remove('rb-here'); if (!n.className) n.removeAttribute('class'); }, 1400); } };
+      if (!of(m) && o.go) { o.go(m.ch || 0); requestAnimationFrame(go); } else go();
+    };
+    const change = (marks) => { o.set(marks); paint(); };
+    const edit = (m, anchor) => paperPop(anchor, 'Bookmark', (box) => {
+      box.classList.add('paper-covers');
+      const grid = el('div', 'cv-grid');
+      for (const [id, name] of [...Painted.SCENES, ...Paper.COVERS]) { const b = paperBtn('cv-one tall' + (m.cover === id ? ' on' : ''), '', name, () => { paperPopClose(); change(here().map((x) => (x.id === m.id ? { ...x, cover: id } : x))); }); b.style.backgroundImage = markCss(id, m.id); grid.append(b); }
+      const more = el('div', 'cv-more');
+      more.append(paperBtn('btn ghost', 'Move it here', 'To the part you are reading now', () => { paperPopClose(); put(null, m); }), paperBtn('btn ghost danger-text', 'Remove', 'Take the bookmark out', () => { paperPopClose(); change(here().filter((x) => x.id !== m.id)); }));
+      box.append(grid, more);
+    });
+    // the block at the top of what is seen, or the one given
+    const put = (node, moved) => {
+      const blocks = paperBlocksOf(body), top = pane.getBoundingClientRect().top + 60;
+      const n = node ? blocks.findIndex((x) => x === node || x.contains(node)) : blocks.findIndex((x) => x.getBoundingClientRect().bottom > top), marks = here();
+      if (n < 0) return toast('There is no text to put a bookmark in yet.');
+      if (!moved && marks.length >= Paper.MARKS_MAX) return toast(`A document holds ${Paper.MARKS_MAX} bookmarks. Remove one first.`);
+      const at = { n, words: Paper.flat(paperWords(blocks[n])), at: new Date().toISOString(), ...(ch() ? { ch: ch() } : {}) };
+      if (!moved && marks.some((m) => of(m) && place(m, blocks) === blocks[n])) return toast('There is a bookmark here already.');
+      change(moved ? marks.map((m) => (m.id === moved.id ? { id: m.id, cover: m.cover, ...at } : m)) : [...marks, { id: uid(), cover: Paper.nextCover(marks), ...at }]);
+      if (!moved) toast('Bookmark put here. Press the ribbon to change or remove it.', null, { safe: true });
+    };
+    const paint = () => {
+      if (!sheet.isConnected) return;
+      const marks = here(), blocks = paperBlocksOf(body), y0 = sheet.getBoundingClientRect().top;
+      const drawn = marks.filter(of).map((m) => [m, place(m, blocks)]).filter(([, n]) => n);
+      const used = [];
+      layer.replaceChildren(...drawn.map(([m, n]) => {
+        const b = paperBtn('rb-ribbon', '', `Bookmark: ${m.words || 'here'}`, (x) => edit(m, x));
+        b.dataset.mark = m.id;
+        const y = Math.round(n.getBoundingClientRect().top - y0), side = used.filter((u) => Math.abs(u - y) < 70).length;
+        used.push(y);
+        b.style.cssText = `top:${y}px;right:${22 + side * (RIBBON_W + 6)}px;`;
+        const art = el('span', 'rb-art'); art.style.backgroundImage = markCss(m.cover, m.id); b.append(art);
+        return b;
+      }));
+      if (list) {
+        const order = [...marks].sort((a, b) => (a.ch || 0) - (b.ch || 0) || a.n - b.n);
+        list.replaceChildren(...order.map((m) => { const b = el('button', 'pg-out rb-row'); b.type = 'button'; b.title = m.words; const art = el('span', 'rb-dot'); art.style.backgroundImage = markCss(m.cover, m.id); b.append(art, el('span', 'name', m.words || 'Here')); b.onclick = () => jump(m); return b; }));
+        list.closest('.pg-part').hidden = !order.length;
+      }
+    };
+    const watch = new ResizeObserver(() => { if (!layer.isConnected) return watch.disconnect(); paint(); }); // the text gets longer, a picture arrives, the letters change
+    watch.observe(body);
+    requestAnimationFrame(paint);
+    body.addEventListener('contextmenu', (e) => {
+      if (body.isContentEditable || e.defaultPrevented || e.target.closest('td, th, pre, a') || !e.target.closest('.lib-page > *')) return;
+      const n = paperBlocksOf(body).find((x) => x.contains(e.target));
+      if (!n || String(document.getSelection())) return; // with words selected the usual menu is wanted
+      e.preventDefault(); e.stopPropagation();
+      showMenu(e.clientX, e.clientY, [{ label: 'Put a bookmark here', fn: () => put(n) }]);
+    });
+    return { put, paint, jump };
+  }
+
+  // ----- callouts, and "/" -----
+  const CALLOUTS = [['tip', 'Tip', '✅'], ['note', 'Note', 'ℹ️'], ['idea', 'Important', '💡'], ['warn', 'Careful', '⚠️'], ['danger', 'Danger', '⛔']];
+  function paperCallout(body, kind) {
+    const old = new Set(body.querySelectorAll('blockquote'));
+    const inside = pgAt(body, 'blockquote');
+    if (inside) { if (kind) inside.dataset.kind = kind; else delete inside.dataset.kind; return pgChanged(body); } // the one you are in changes
+    rtApply(body, 'insertHTML', `<blockquote${kind ? ` data-kind="${kind}"` : ''}><p><br></p></blockquote><p><br></p>`);
+    const made = [...body.querySelectorAll('blockquote')].find((b) => !old.has(b));
+    if (made) { rtInto(made.querySelector('p') || made); pgChanged(body); }
+  }
+  const paperCalloutRows = (body) => [...CALLOUTS.map(([id, name, face]) => ({ label: `${face}  ${name}`, fn: () => paperCallout(body, id) })), null, { label: '❝  Plain quote', fn: () => paperCallout(body, '') }];
+  // What "/" offers. `more`: rows only this editor has, as [name, words to find it by, face, what it does].
+  function paperBlocks(body, more = []) {
+    const style = (tag) => () => rtApply(body, 'formatBlock', tag);
+    return [['Heading', 'h2 title', 'H', style('H2')], ['Subheading', 'h3 small', 'h', style('H3')], ['Large title', 'h1 heading', 'T', style('H1')], ['Bullet list', 'points unordered', '•', () => rtApply(body, 'insertUnorderedList', null)], ['Numbered list', 'ordered steps 1', '1.', () => rtApply(body, 'insertOrderedList', null)], ['Checklist', 'todo task tick box', '☑', () => pgChecklist(body)],
+      ['Table', 'grid rows columns', '▦', () => rtTable(body, 'new', [3, 3])], ['Code', 'program luau python', '{ }', () => codeInsert(body)], ...CALLOUTS.map(([id, name, face]) => [name, `callout box ${id}`, face, () => paperCallout(body, id)]), ['Quote', 'citation', '❝', () => paperCallout(body, '')], ['Dividing line', 'rule hr separator', '—', () => rtApply(body, 'insertHorizontalRule', null)],
+      ['Today’s date', 'day now', '◷', () => rtApply(body, 'insertText', new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }))], ...more];
+  }
+  // "/" at the start of an empty line opens the list; what you type after it narrows it. The list is part of
+  // the sheet, and goes when the line is something else.
+  function paperSlash(body, more) {
+    let box = null, on = 0, rows = [];
+    const lineOf = () => { const s = document.getSelection(); if (!s || !s.isCollapsed || !s.anchorNode || !body.contains(s.anchorNode)) return null; let n = s.anchorNode; while (n.parentNode !== body && !/^(P|DIV|H[1-4]|LI|TD|TH|BLOCKQUOTE)$/.test(n.nodeName) && n !== body) n = n.parentNode; return n; };
+    const close = () => { if (box) box.remove(); box = null; };
+    const take = (row) => {
+      const n = lineOf();
+      close();
+      if (!n) return;
+      const r = document.createRange(); r.selectNodeContents(n === body ? document.getSelection().anchorNode : n);
+      const s = document.getSelection(); s.removeAllRanges(); s.addRange(r);
+      document.execCommand('delete');
+      rtBody = body; rtRange = document.getSelection().rangeCount ? document.getSelection().getRangeAt(0).cloneRange() : null;
+      row[3]();
+    };
+    const paint = (q) => {
+      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      rows = paperBlocks(body, more).filter((r) => words.every((w) => `${r[0]} ${r[1]}`.toLowerCase().includes(w)));
+      if (!rows.length) return close();
+      on = Math.min(on, rows.length - 1);
+      if (!box) { box = el('div', 'paper-pop paper-slash'); box.setAttribute('role', 'listbox'); box.setAttribute('aria-label', 'Add to the page'); body.closest('.paper-root').append(box); }
+      box.replaceChildren(...rows.map((r, i) => { const b = el('button', 'sl-row' + (i === on ? ' on' : '')); b.type = 'button'; b.tabIndex = -1; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(i === on)); b.append(el('span', 'sl-face', r[2]), el('span', null, r[0])); b.onmousedown = (e) => { e.preventDefault(); take(r); }; return b; }));
+      const n = box.children[on]; if (n) n.scrollIntoView({ block: 'nearest' });
+    };
+    const place = () => {
+      const s = document.getSelection(), root = body.closest('.paper-root').getBoundingClientRect(), n = lineOf();
+      const c = (s.rangeCount && s.getRangeAt(0).getClientRects()[0]) || (n && n.nodeType === 1 ? n.getBoundingClientRect() : null);
+      if (!c || !box) return;
+      const h = box.offsetHeight, below = c.bottom - root.top + 6;
+      box.style.left = `${Math.max(8, Math.min(c.left - root.left, root.width - box.offsetWidth - 12))}px`;
+      box.style.top = `${below + h > root.height ? Math.max(8, c.top - root.top - h - 6) : below}px`;
+    };
+    body.addEventListener('input', (e) => {
+      const n = lineOf(), t = n ? (n === body ? document.getSelection().anchorNode.textContent : n.textContent).replace(/[\u200b\u00a0]/g, ' ').trimEnd() : '';
+      if (!/^\/[^/\n]{0,24}$/.test(t) || (!box && e.data !== '/')) return close();
+      if (!box) on = 0;
+      paint(t.slice(1)); place();
+    });
+    body.addEventListener('keydown', (e) => {
+      if (!box) {
+        // Enter on the empty last line of a callout or a quote leaves it
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+          const q = pgAt(body, 'blockquote'), p = q && pgAt(body, 'blockquote > p, blockquote > div');
+          if (p && !p.textContent.trim() && !p.querySelector('img') && p === q.lastElementChild && q.children.length > 1) { e.preventDefault(); p.remove(); const next = document.createElement('p'); next.append(document.createElement('br')); q.after(next); rtInto(next); pgChanged(body); }
+        }
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); on = (on + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; [...box.children].forEach((b, i) => { b.classList.toggle('on', i === on); b.setAttribute('aria-selected', String(i === on)); }); box.children[on].scrollIntoView({ block: 'nearest' }); } else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); take(rows[on]); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    }, true);
+    body.addEventListener('blur', close);
+  }
+
+  // ----- the same look in a file of its own -----
+  // o: { title, line, html (clean), cover (svg, picture tag or ''), icon, facts [words] }. No script, nothing from outside.
+  const PAPER_CSS = ':root{color-scheme:light dark;--t:#1d2130;--m:#626a80;--l:#e3e6ee;--p:#fff;--b:#eef0f6;--a:#5b6ee8}@media(prefers-color-scheme:dark){:root{--t:#e8eaf2;--m:#9aa3b8;--l:#2f3546;--p:#1a1e2a;--b:#10131c;--a:#9aa8ff}}*{box-sizing:border-box}body{margin:0;background:var(--b);color:var(--t);font:17px/1.7 system-ui,"Segoe UI",sans-serif;padding:32px 16px}main{max-width:820px;margin:auto;background:var(--p);border-radius:22px;overflow:hidden;box-shadow:0 20px 60px -30px #0008}.cover{height:200px;overflow:hidden}.cover>*{width:100%;height:100%;object-fit:cover;display:block}.in{padding:0 56px 64px}.icon{font-size:54px;line-height:1;margin:-30px 0 6px;position:relative}.none .icon{margin-top:44px}h1,h2,h3,h4{line-height:1.25;margin:1.6em 0 .5em;letter-spacing:-.01em}h1.top{font-size:2.3em;margin:.2em 0}.line{color:var(--m);font-size:1.1em;margin:0}.facts{color:var(--m);font-size:.82em;margin:1em 0 2em;padding-bottom:1.2em;border-bottom:1px solid var(--l)}a{color:var(--a)}img{max-width:100%;border-radius:12px}img[data-size=s]{width:35%}img[data-size=m]{width:65%}table{border-collapse:separate;border-spacing:0;width:100%;border:1px solid var(--l);border-radius:12px;overflow:hidden;margin:1.2em 0}td,th{padding:9px 14px;text-align:left;vertical-align:top;border-top:1px solid var(--l)}tr:first-child>*{border-top:0}th{background:color-mix(in srgb,var(--a) 9%,transparent)}pre,code{font-family:ui-monospace,Consolas,monospace;font-size:.88em}code{background:color-mix(in srgb,var(--t) 8%,transparent);padding:.15em .4em;border-radius:6px}pre{background:#171a24;color:#dfe3ee;padding:18px 20px;border-radius:14px;overflow:auto}blockquote{margin:1.2em 0;padding:.4em 20px;border-radius:14px;border-left:4px solid var(--a);background:color-mix(in srgb,var(--a) 8%,transparent)}blockquote[data-kind=tip]{--a:#2fa36b}blockquote[data-kind=warn]{--a:#d9902a}blockquote[data-kind=danger]{--a:#d9534f}blockquote[data-kind=idea]{--a:#9a6bdf}li[data-check]{list-style:"☐  "}li[data-check="1"]{list-style:"☑  ";color:var(--m)}hr{border:0;border-top:1px solid var(--l);margin:2.4em 0}@media(max-width:640px){.in{padding:0 24px 40px}}@media print{body{padding:0;background:none}main{box-shadow:none;max-width:none}}';
+  function paperFile(o) {
+    const title = escH(o.title || 'Untitled');
+    return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>\n<style>${PAPER_CSS}</style></head>\n<body><main${o.cover ? '' : ' class="none"'}>${o.cover ? `<div class="cover">${o.cover}</div>` : ''}<div class="in">${o.icon ? `<div class="icon">${escH(o.icon)}</div>` : ''}\n<h1 class="top">${title}</h1>\n${o.line ? `<p class="line">${escH(o.line)}</p>\n` : ''}${o.facts && o.facts.length ? `<p class="facts">${o.facts.map(escH).join(' · ')}</p>\n` : ''}${o.html}\n</div></main></body></html>\n`;
+  }
+  const paperCoverFile = (doc) => { const c = Paper.coverOf(doc); return !c ? '' : Painted.IDS.has(c) ? `<img alt="" src="${paintUrl(c, doc.id, ...COVER_PX)}">` : Paper.coverSvg(c, doc.id); };
+
+  // ----- a sheet for what is only read: a text file or a book of the Library -----
+  // Fills `pane` (it scrolls) and `mid` (what holds it), and returns { body, facts, outline(), side }. `it` keeps its
+  // icon, cover and bookmarks. o: { title, glyph, facts [[words, tip]], ch(), go(ch), tools(node...) }
+  function paperReader(it, mid, pane, o) {
+    const root = mid.closest('.lib-reader') || mid.parentElement;
+    root.classList.add('paper-root');
+    paperWear();
+    const redo = () => { const top = pane.scrollTop, fresh = paperTop(spec); banner.replaceWith(fresh.banner); icon.replaceWith(fresh.icon); banner = fresh.banner; icon = fresh.icon; pane.scrollTop = top; };
+    const spec = { doc: it, glyph: o.glyph, set: (change) => { Object.assign(it, change); save(); redo(); } };
+    let { banner, icon } = paperTop(spec), marks = null;
+    const sheet = el('article', 'pg-paper'), title = el('h1', 'pg-title', o.title), facts = el('div', 'paper-facts'), body = el('div', 'lib-page pg-body');
+    facts.append(...o.facts.filter(Boolean).map(([t, tip, cls]) => paperFact(t, tip, cls)), paperFact('', 'About how long it takes to read', 'pg-mins'));
+    sheet.append(banner, icon, title, facts, body);
+    const side = el('div', 'pg-side'), part = (name, cls) => { const s = el('section', 'pg-part'), box = el('div', cls); s.append(el('h3', null, name), box); side.append(s); return box; };
+    if (o.chapters) part('Chapters', 'pg-chapters');
+    part('On this page', 'pg-outline'); part('Bookmarks', 'pg-marks').parentElement.hidden = true;
+    pane.classList.add('pg-pane');
+    pane.append(sheet);
+    mid.append(side);
+    o.tools(el('span', 'set-hint paper-left'), ...paperTools(() => marks && marks.put()));
+    let follows = false;
+    const outline = () => { // after its text was put in, and for every chapter
+      codePaint(body);
+      queueMicrotask(() => {
+        if (!sheet.isConnected) return;
+        pgOutline(body);
+        if (!follows) { follows = true; paperFollow(pane, body, () => PG.countWords(body.innerText)); marks = paperMarks(pane, body, { get: () => it.marks, set: (m) => { it.marks = m; save(); }, ch: o.ch, go: o.go }); } else marks.paint();
+      });
+    };
+    // links: another item, or the browser
+    body.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[href]'); if (!a) return; e.preventDefault(); if (followItemLink(a)) return; const url = safeLink(a.getAttribute('href')); if (url && api) api.openExternal(url).catch(() => toast('Could not open the link.')); });
+    return { body, facts, side, banner: () => banner, title, icon: () => icon, outline };
+  }
+
+  window.heliumDiagnostics.paper = () => ({ look: docLook(), pop: !!paperPopNow, focus: document.body.classList.contains('doc-focus'), art: coverArt.size, roots: document.querySelectorAll('.paper-root').length });
+  // ---------- the small paintings on a canvas (3.7.0; web/painted.js) ----------
+  // Painted once for each picture and size, then kept as a picture (WebP where there is one). Paint is
+  // thick: every stroke has a light upper edge and a dark lower one.
+  const PAINT_KEPT = 60;
+  const paintArt = new Map(); // scene, seed, size -> its address; the newest PAINT_KEPT
+  // a painter: call it with a stroke of web/painted.js
+  function paintBrush(c) {
+    const rgb = (x, a = 1) => `rgba(${x[0] | 0}, ${x[1] | 0}, ${x[2] | 0}, ${a})`, shade = (x, k) => x.map((v) => Math.max(0, Math.min(255, v + k)));
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    const line = (p, dx, dy) => { c.beginPath(); c.moveTo(p[0][0] + dx, p[0][1] + dy); for (let i = 1; i < p.length - 1; i++) c.quadraticCurveTo(p[i][0] + dx, p[i][1] + dy, (p[i][0] + p[i + 1][0]) / 2 + dx, (p[i][1] + p[i + 1][1]) / 2 + dy); const e = p[p.length - 1]; c.lineTo(e[0] + dx, e[1] + dy); c.stroke(); };
+    return (s) => {
+      if (s.e) { c.fillStyle = rgb(s.c, s.a); c.beginPath(); c.ellipse(s.e[0], s.e[1], s.e[2], s.e[3], 0, 0, Math.PI * 2); c.fill(); return; }
+      if (s.g) { c.fillStyle = rgb(s.c, s.a); c.beginPath(); s.g.forEach((q, i) => (i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]))); c.closePath(); c.fill(); return; }
+      const o = s.w * 0.2;
+      if (s.w > 2.4) { c.lineWidth = s.w; c.strokeStyle = rgb(shade(s.c, -26), s.a * 0.55); line(s.p, o * 0.5, o); }
+      c.lineWidth = s.w * 0.92; c.strokeStyle = rgb(s.c, s.a); line(s.p, 0, 0);
+      if (s.w > 2.4) { c.lineWidth = Math.max(0.6, s.w * 0.2); c.strokeStyle = rgb(shade(s.c, 24), s.a * 0.6); line(s.p, -o * 0.4, -o * 1.2); }
+    };
+  }
+  function paintOn(c, w, h, id, seed, o) { const brush = paintBrush(c); for (const s of Painted.paint(id, w, h, seed, o)) brush(s); }
+  function paintUrl(id, seed, w, h) {
+    const key = `${id}|${seed}|${w}x${h}`;
+    let v = paintArt.get(key);
+    if (v) return v;
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    paintOn(cv.getContext('2d', { alpha: false }), w, h, id, seed);
+    v = cv.toDataURL('image/webp', 0.86); if (!v.startsWith('data:image/webp')) v = cv.toDataURL('image/jpeg', 0.88);
+    cv.width = cv.height = 0;
+    paintArt.set(key, v); if (paintArt.size > PAINT_KEPT) paintArt.delete(paintArt.keys().next().value);
+    return v;
+  }
+  // the art of a bookmark (tall) or a cover (wide), as CSS: drawn shapes, or a painting
+  const RIBBON_PX = [132, 384], COVER_PX = [1200, 320], COVER_SMALL = [300, 120];
+  const markCss = (cover, seed) => (Painted.IDS.has(cover) ? `url("${paintUrl(cover, seed, ...RIBBON_PX)}")` : Paper.coverUrl(cover, seed));
+  const artCss = (cover, seed, small) => (Painted.IDS.has(cover) ? `url("${paintUrl(cover, seed, ...(small ? COVER_SMALL : COVER_PX))}")` : Paper.coverUrl(cover, seed));
   // ---------- boards ----------
   function renderBoardsNow() {
     // while Private is on, a board on the streaming hide-list (or in a hidden workspace) is not
@@ -2633,6 +3039,7 @@
       ...prColumns(w).filter((c) => c.id !== p.column).slice(0, 8).map((c) => ({ label: `Move to ${c.name}`, fn: () => pgSet(PG.toColumn(state.pages, p.id, c.id, null)) })), null,
       { label: 'Move under another page…', fn: () => pgMoveUnder(p, x, y) },
       { label: 'Move up in the tree', fn: () => pgStepTree(p, -1) }, { label: 'Move down in the tree', fn: () => pgStepTree(p, 1) }, null,
+      !hidden && { label: 'Share…', fn: () => pgShare(p) },
       !hidden && { label: 'Export as Markdown (.md)', fn: () => pgExportMd(p) },
       !hidden && { label: 'Export as a web page (.html)', fn: () => pgExportHtml(p) },
       !hidden && { label: 'Save as a template…', fn: () => saveAsTemplate(p) },
@@ -2669,6 +3076,11 @@
     exp.disabled = !all.length;
     exp.onclick = () => pgExportAll(w);
     bar.append(add, from, find, el('span', 'set-hint', words.length ? `${shown.length} of ${plural(all.length, 'page')}` : plural(all.length, 'page')), el('div', 'spacer'), exp);
+    // columns, or all pages as large cards, the one changed last first
+    const views = el('div', 'views pg-views');
+    for (const [v, label] of [['columns', 'Columns'], ['gallery', 'Gallery']]) { const b = el('button', state.settings.docsView === v || (v === 'columns' && state.settings.docsView !== 'gallery') ? 'active' : '', label); b.type = 'button'; b.dataset.v = v; b.onclick = () => { state.settings.docsView = v === 'gallery' ? v : undefined; save({ quiet: true }); render(); }; views.append(b); }
+    exp.before(views);
+    if (state.settings.docsView === 'gallery' && all.length) { root.append(bar, pgGallery(w, shown, all)); return root; }
     const board = el('div', 'board pg-board');
     const by = new Map(prColumns(w).map((c) => [c.id, []]));
     for (const p of shown) if (by.has(p.column)) by.get(p.column).push(p);
@@ -2688,6 +3100,23 @@
     }
     root.append(board);
     return root;
+  }
+  function pgGallery(w, shown, all) {
+    const kids = new Map(), name = new Map(prColumns(w).map((c) => [c.id, c.name])), box = el('div', 'pg-gallery'), key = `gallery:${w.id}`;
+    for (const p of all) if (p.parent) kids.set(p.parent, (kids.get(p.parent) || 0) + 1);
+    const list = [...shown].sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || '')));
+    list.slice(0, prLimit(key)).forEach((p, i) => {
+      const card = pgCard(p, kids.get(p.id)), noBody = pvItemHidden(p) || pvItemHidden(p, 'body'), meta = card.querySelector('.meta') || card.appendChild(el('div', 'meta'));
+      card.classList.add('large');
+      if (!i && !pgUI.filter && list.length > 2) { card.classList.add('first'); if (!noBody && !p.summary) { const t = pvPlain(p).replace(/\s+/g, ' ').trim().slice(0, 220); if (t) meta.before(el('div', 'pg-sum', t)); } }
+      meta.prepend(el('span', 'pill', name.get(p.column) || ''));
+      if (!noBody) meta.append(el('span', null, paperTime(PG.countWords(pvPlain(p)))));
+      box.append(card);
+    });
+    const more = prMore(key, list.length);
+    if (more) box.append(more);
+    if (!list.length) box.append(el('p', 'set-hint', 'No page matches.'));
+    return box;
   }
   function pgColumn(w, c, pages, kids) {
     const col = el('div', 'bl pg-col');
@@ -2755,8 +3184,10 @@
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
     card.setAttribute('aria-label', pvAttr(p.title || 'Untitled page', hidden ? 'sensitive' : 'title'));
-    if (p.banner && !noBody && api) { const im = el('img', 'cover'); im.src = api.docMediaUrl(p.banner); im.alt = ''; im.draggable = false; im.loading = 'lazy'; im.onerror = () => im.remove(); card.append(im); }
-    card.append(el('div', 'n pg-n', pgTitle(p)));
+    if (p.banner && !noBody && api) { const im = el('img', 'cover'); im.src = api.docMediaUrl(p.banner); im.alt = ''; im.draggable = false; im.loading = 'lazy'; im.onerror = () => im.remove(); card.append(im); } else if (!noBody && Paper.coverOf(p)) { const art = el('div', 'cover art'); art.style.backgroundImage = coverCss(p); card.append(art); }
+    const name = el('div', 'n pg-n', pgTitle(p));
+    if (!hidden && Paper.cleanIcon(p.icon)) name.prepend(el('span', 'pg-face', Paper.cleanIcon(p.icon)));
+    card.append(name);
     if (p.summary && !noBody) card.append(el('div', 'pg-sum', p.summary));
     const meta = el('div', 'meta');
     const say = (text, tip) => { const s = el('span', null, text); s.title = tip; meta.append(s); };
@@ -2813,7 +3244,7 @@
         const fold = el('span', 'pg-fold', kids ? (open ? '▾' : '▸') : '');
         const flip = () => { if (open) pgUI.openNodes.delete(p.id); else pgUI.openNodes.add(p.id); renderWorkspaces(null); const again = $(`.pg-row[data-page="${p.id}"]`); if (again) again.focus(); };
         fold.onclick = (e) => { if (!kids) return; e.stopPropagation(); flip(); };
-        row.append(fold, el('span', 'name', pgTitle(p)));
+        if (!pvItemHidden(p) && Paper.cleanIcon(p.icon)) row.append(fold, el('span', 'pg-face', Paper.cleanIcon(p.icon)), el('span', 'name', pgTitle(p))); else row.append(fold, el('span', 'name', pgTitle(p)));
         row.onclick = () => pgOpen(p.id);
         row.oncontextmenu = (e) => { e.preventDefault(); const r = row.getBoundingClientRect(); pgMenu(p, e.clientX || r.left + 20, e.clientY || r.bottom); };
         row.onkeydown = (e) => {
@@ -2926,7 +3357,8 @@
   function pgEditor(w, p) {
     const now = () => pageById(p.id) || p; // undo puts new objects in place of the old
     const touch = () => { now().updated = new Date().toISOString(); save(); };
-    const root = el('div', 'pg-edit');
+    const root = el('div', 'pg-edit paper-root');
+    paperWear();
     root.dataset.page = p.id;
 
     // ---- where it is
@@ -2949,32 +3381,16 @@
     more.title = 'More: duplicate, move, export, template, delete';
     more.setAttribute('aria-label', more.title);
     more.onclick = () => { const r = more.getBoundingClientRect(); pgMenu(now(), r.left, r.bottom + 4); };
-    top.append(el('div', 'spacer'), el('span', 'set-hint pg-count'), col, more);
+    let marks = null; // the ribbons, once the page is on the screen
+    const send = el('button', 'btn ghost', 'Share…');
+    send.title = 'Send this page to someone, or save it as a file';
+    send.onclick = () => pgShare(now());
+    top.append(el('div', 'spacer'), el('span', 'set-hint paper-left'), el('span', 'set-hint pg-count'), col, ...paperTools(() => marks && marks.put()), send, more);
 
     // ---- the page itself
     const paper = el('div', 'pg-paper');
-    const banner = el('div', 'pg-banner' + (p.banner ? '' : ' none'));
-    const setBanner = async (files) => { const [name] = await pgKeepPictures(files.slice(0, 1)); if (!name) return; const before = snapshot(); now().banner = name; touch(); render(); undoable('Changed the banner', before); };
-    if (p.banner && api) {
-      const im = el('img');
-      im.src = api.docMediaUrl(p.banner);
-      im.alt = '';
-      im.draggable = false;
-      im.onerror = () => { im.remove(); banner.classList.add('gone'); };
-      banner.append(im);
-    }
-    const bAdd = el('button', 'btn ghost', p.banner ? 'Change banner' : '+ Add a banner');
-    bAdd.onclick = () => pgPick(setBanner);
-    banner.append(bAdd);
-    if (p.banner) {
-      const bOff = el('button', 'btn ghost', 'Remove');
-      bOff.setAttribute('aria-label', 'Remove the banner');
-      bOff.onclick = () => { const before = snapshot(); now().banner = null; touch(); render(); undoable('Removed the banner', before); };
-      banner.append(bOff);
-    }
-    banner.ondragover = (e) => { if (hasFiles(e)) { e.preventDefault(); banner.classList.add('drop'); } };
-    banner.ondragleave = () => banner.classList.remove('drop');
-    banner.ondrop = (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); banner.classList.remove('drop'); setBanner([...e.dataTransfer.files]); };
+    const setBanner = async (files) => { const [name] = await pgKeepPictures(files.slice(0, 1)); if (!name) return; const before = snapshot(); now().banner = name; touch(); render(); undoable('Changed the cover', before); };
+    const { banner, icon } = paperTop({ doc: p, picture: p.banner && api ? api.docMediaUrl(p.banner) : '', onPicture: setBanner, set: (change, words) => { const before = snapshot(); Object.assign(now(), change); touch(); render(); undoable(words, before); } });
 
     const grow = (t) => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; };
     const line = (cls, value, max, label, set) => {
@@ -2996,13 +3412,22 @@
     const side = el('div', 'pg-side');
     pgBody(body, p, now, touch);
     const tools = pgTools(body, now);
-    paper.append(banner, title, sum, body);
+    const facts = el('div', 'paper-facts');
+    const kids = PG.withChildren(state.pages, p.id).size - 1, col0 = prColumns(w).find((c) => c.id === p.column);
+    facts.append(paperFact(col0 ? col0.name : '', 'Column', 'pill'), paperFact('', 'About how long it takes to read', 'pg-mins'), paperFact(`Changed ${ago(p.updated)}`, p.updated ? new Date(p.updated).toLocaleString() : ''), ...(p.cards.length ? [paperFact(plural(p.cards.length, 'card'), 'Cards linked to this page')] : []), ...(kids ? [paperFact(`${plural(kids, 'page')} inside`, 'Pages inside this one')] : []));
+    paper.append(banner, icon, title, sum, facts, body);
     const pane = el('div', 'pg-pane');
     pane.append(paper);
     pgSide(side, w, p, now, touch, body);
     const mid = el('div', 'pg-mid');
     mid.append(pane, side);
     root.append(top, tools, mid);
+    paperSlash(body, [['Picture', 'image photo', '▧', () => pgPick((files) => body.pgPut(files), true)], ['Link to a page', 'internal', '↗', () => { const c = document.getSelection(), at = c.rangeCount ? c.getRangeAt(0).getBoundingClientRect() : body.getBoundingClientRect(); pgLinkPage(body, now(), at.left, at.bottom + 6); }]]);
+    queueMicrotask(() => { // it is on the page now
+      if (!root.isConnected) return;
+      paperFollow(pane, body, () => PG.countWords(body.innerText));
+      marks = paperMarks(pane, body, { get: () => now().marks, set: (m) => { now().marks = m; save(); } });
+    });
     // Esc while writing only steps out of the text; pressed again it goes back to the cards
     root.onkeydown = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { if (e.target !== back && e.target.closest('.pg-paper')) { e.preventDefault(); e.stopPropagation(); return back.focus(); } e.preventDefault(); e.stopPropagation(); prSection('docs'); const c = $(`.pg-card[data-page="${p.id}"]`); if (c) c.focus(); } };
     return root;
@@ -3020,7 +3445,7 @@
     body.setAttribute('role', 'textbox');
     body.setAttribute('aria-multiline', 'true');
     body.setAttribute('aria-label', 'Page text');
-    body.dataset.placeholder = 'Start writing, or paste from Google Docs, Word or Markdown notes…';
+    body.dataset.placeholder = 'Start writing, press / for blocks, or paste from Google Docs, Word or Markdown…';
     body.innerHTML = sanitize(p.html, { pages: true });
     pgHydrate(body);
     codeUpgrade(body);
@@ -3119,6 +3544,7 @@
     };
     tool('☑ Checklist', 'Checklist (Ctrl + Enter ticks a line)', () => pgChecklist(body));
     tool('Picture ▾', 'Add a picture, or change the one that is selected', (x, y) => showMenu(x, y, pgPicRows(body, now)));
+    tool('Callout ▾', 'A box for a tip, a note or a warning; or change the one you are in', (x, y) => showMenu(x, y, paperCalloutRows(body)));
     tool('Link', 'Turn the selected text into a web link', () => askName({ heading: 'Add a link', stay: true, name: '', maxLength: 500, placeholder: 'https://…', onSave: (text) => {
       const url = safeLink(text);
       if (!url) return toast('That doesn’t look like a web address.');
@@ -3165,9 +3591,11 @@
   // ---- beside the page: outline, cards, pages inside, linked from
   function pgOutline(body) {
     const box = $('.pg-outline'), count = $('.pg-count');
-    if (count) count.textContent = plural(PG.countWords(body.innerText), 'word');
+    const words = PG.countWords(body.innerText), mins = $('.pg-mins');
+    if (count) count.textContent = plural(words, 'word');
+    if (mins) mins.textContent = paperTime(words);
     if (!box) return;
-    const heads = [...body.querySelectorAll('h1, h2, h3')].filter((h) => h.textContent.trim()).slice(0, 200);
+    const heads = paperHeads(body);
     box.replaceChildren(...heads.map((h) => {
       const b = el('button', `pg-out ${h.tagName.toLowerCase()}`, h.textContent.trim().slice(0, 80));
       b.onclick = () => h.scrollIntoView({ block: 'start', behavior: document.body.classList.contains('calm') ? 'auto' : 'smooth' });
@@ -3177,7 +3605,9 @@
   }
   function pgSide(side, w, p, now, touch, body) {
     const part = (name, ...kids) => { const s = el('section', 'pg-part'); s.append(el('h3', null, name), ...kids); side.append(s); };
-    part('Outline', el('div', 'pg-outline'));
+    part('On this page', el('div', 'pg-outline'));
+    part('Bookmarks', el('div', 'pg-marks'));
+    side.lastElementChild.hidden = true;
     const cards = el('div', 'pg-cards');
     for (const id of p.cards) {
       const ev = byId(id);
@@ -3251,13 +3681,12 @@
       const blob = await r.blob();
       return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
     };
-    let lost = 0, banner = '';
+    let lost = 0, cover = '';
     if (api) {
       for (const im of t.content.querySelectorAll('img[data-file]')) { try { im.src = await data(im.dataset.file); } catch { lost++; im.remove(); } }
-      if (p.banner) { try { banner = `<img class="banner" alt="" src="${await data(p.banner)}">`; } catch { lost++; } }
+      if (p.banner) { try { cover = `<img alt="" src="${await data(p.banner)}">`; } catch { lost++; } }
     }
-    const title = escH(p.title || 'Untitled page');
-    await exportText(`${pgFileName(p.title)}.html`, () => `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>${title}</title>\n<style>body{max-width:780px;margin:40px auto;padding:0 16px;font:16px/1.65 system-ui,sans-serif}img{max-width:100%;border-radius:6px}img[data-size=s]{width:35%}img[data-size=m]{width:65%}.banner{width:100%;height:220px;object-fit:cover}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:6px 10px;vertical-align:top}li[data-check]{list-style:none}li[data-check]::before{content:"☐ "}li[data-check="1"]::before{content:"☑ "}pre{background:#f3f3f5;padding:12px;overflow:auto}</style></head>\n<body>${banner}<h1>${title}</h1>\n${p.summary ? `<p><em>${escH(p.summary)}</em></p>\n` : ''}${t.innerHTML}\n</body></html>\n`);
+    await exportText(`${pgFileName(p.title)}.html`, () => paperFile({ title: p.title || 'Untitled page', line: p.summary, icon: Paper.cleanIcon(p.icon), cover: cover || paperCoverFile(p), html: t.innerHTML }));
     if (lost) toast(`${plural(lost, 'picture')} could not be found and ${lost === 1 ? 'is' : 'are'} not in the file.`);
   }
   // ---------- Projects › Overview and Backlog ----------
@@ -3578,6 +4007,97 @@
     dataVersion++; memo.clear();
     return { side: t(() => renderWorkspaces(null)), rows: t(() => prRows(w)), docs: t(() => pgSection(w)), backlog: t(() => blSection(w)), overview: t(() => ovSection(w)), roadmap: t(() => rmSection(w)) };
   };
+  // ---------- Projects › Documentation: sending a page (3.7.0) ----------
+  // "Share…" on a page: its picture for a chat, its text, a Helium file a friend opens in their own Helium
+  // (with the pages inside it if you like), a web page, paper or PDF. What goes into the file is decided by
+  // web/pages.js (toShare, fromShare); 48-share.js writes and reads it.
+  const PG_PACK_MAX = 30 * 1024 * 1024; // as every share file: 30 MB of pictures
+
+  // pictures of pages are in doc-media, which the page reads by address: name -> { data, size }
+  async function pgPack(names) {
+    const files = {}, skipped = [];
+    let sum = 0;
+    for (const name of names) {
+      try {
+        const r = await fetch(api.docMediaUrl(name));
+        if (!r.ok) throw new Error('missing');
+        const blob = await r.blob();
+        if (sum + blob.size > PG_PACK_MAX) { skipped.push(name); continue; }
+        const url = await rDataUrl(blob);
+        files[name] = { data: url.slice(url.indexOf(',') + 1), size: blob.size };
+        sum += blob.size;
+      } catch (e) { console.warn('page picture', name, e); skipped.push(name); }
+    }
+    return { files, skipped };
+  }
+  // the other way: each is looked at by docmedia.rs, which keeps only real pictures, under a new name
+  async function pgUnpack(names, files) {
+    const map = new Map();
+    if (!api || !api.docMediaSave) return map;
+    for (const name of names) {
+      const f = files[name];
+      if (!PG.fileOk(name) || !f || typeof f.data !== 'string' || f.data.length > PG_PACK_MAX * 1.4) continue;
+      try {
+        const bytes = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
+        map.set(name, { file: await api.docMediaSave(new Blob([bytes])), kind: 'image' });
+      } catch (e) { console.warn('share file', name, e); }
+    }
+    return map;
+  }
+
+  function pgShare(p) {
+    if (pvItemHidden(p) || pvItemHidden(p, 'body')) return toast('That is hidden while Private is on.', undefined, { safe: true });
+    const { box } = shWindow('Share this page', 'pf-win pf-share'), over = box.closest('.overlay'), close = () => over.remove();
+    const cv = el('canvas'); cv.width = 1200; cv.height = 630; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `Picture of ${p.title || 'the page'}`);
+    const ready = pgCardDraw(cv, p), acts = el('div', 'share-actions'), kids = PG.withChildren(vPages(), p.id).size - 1;
+    const tick = el('input'); tick.type = 'checkbox'; tick.id = 'pg-inside'; tick.checked = kids > 0;
+    const lab = el('label', 'lock-tick'); lab.htmlFor = 'pg-inside'; lab.append(tick, document.createTextNode(` The Helium file also has the ${plural(kids, 'page')} inside this one`)); lab.hidden = !kids;
+    const act = (id, label, cls, tip, fn) => { const b = el('button', `btn ${cls}`, label); b.type = 'button'; b.title = tip; b.dataset.pgshare = id; b.onclick = async () => { if (id !== 'text' && !api) return toast('This needs the desktop app.'); b.disabled = true; try { await ready; await fn(); } catch (e) { toast(`Could not share: ${e && e.message || e}`); } b.disabled = false; return undefined; }; acts.append(b); };
+    act('img', 'Copy image', 'primary', '', async () => { await api.copyImage(cv.toDataURL('image/png')); toast('Image copied. Paste it into iMessage, Discord or any chat.'); });
+    act('text', 'Copy text', '', 'As Markdown', async () => { const t = pgMd(p); if (api) await api.copyText(t); else await navigator.clipboard.writeText(t); toast('Copied as text. Paste it into any chat.'); });
+    act('helium', 'Helium file…', '', 'A file a friend opens in Helium, with or without a password. It lands in the project they have open.', async () => { close(); shareAsFile('page', { ...p, title: p.title || 'Untitled page', inside: kids > 0 && tick.checked }); });
+    act('web', 'Web page…', '', 'One file for any browser, pictures included', async () => { close(); await pgExportHtml(p); });
+    act('pdf', 'Print or PDF…', '', '', async () => { close(); await pgPrint(p); });
+    act('png', 'Save image', 'ghost', '', async () => { if (await api.saveFile({ name: `${pgFileName(p.title)}.png`, dataUrl: cv.toDataURL('image/png') })) toast('Image saved.'); });
+    box.append(cv, lab, el('p', 'series-note', 'Paste the image or text into iMessage, Discord or any chat. A Helium file opens in a friend’s Helium with its pictures; a web page opens for anyone. The cards it is linked to stay here.'), acts);
+  }
+
+  // the picture: the cover above, icon, title and the first words below
+  async function pgCardDraw(cv, p) {
+    const c = cv.getContext('2d'), W = cv.width, H = cv.height, font = '"Segoe UI", system-ui, -apple-system, sans-serif', top = 250;
+    c.fillStyle = '#171b27'; c.fillRect(0, 0, W, H);
+    try {
+      const i = new Image();
+      if (p.banner && api) { const r = await fetch(api.docMediaUrl(p.banner)); if (!r.ok) throw new Error('missing'); i.src = await rDataUrl(await r.blob()); } else if (Painted.IDS.has(p.cover)) i.src = paintUrl(p.cover, p.id, ...COVER_PX); else { const svg = Paper.coverSvg(Paper.coverOf(p) || 'ink', p.id); i.src = `data:image/svg+xml,${encodeURIComponent(svg.replace('<svg ', '<svg width="1200" height="320" '))}`; }
+      await i.decode();
+      const k = Math.max(W / i.naturalWidth, top / i.naturalHeight), w = i.naturalWidth * k, h = i.naturalHeight * k;
+      c.save(); c.beginPath(); c.rect(0, 0, W, top); c.clip(); c.drawImage(i, (W - w) / 2, (top - h) / 2, w, h); c.restore();
+    } catch (e) { console.warn('page cover', e); }
+    const wrap = (t, n) => { const out = []; let line = ''; for (const word of String(t).split(/\s+/)) { const next = line ? `${line} ${word}` : word; if (c.measureText(next).width <= W - 128 || !line) line = next; else { out.push(line); line = word; } } if (line) out.push(line); const cut = out.slice(0, n); if (out.length > n) cut[n - 1] = `${cut[n - 1].replace(/[\s.,;:]+$/, '')}…`; return cut; };
+    c.font = '84px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'; c.fillStyle = '#fff'; c.fillText(Paper.cleanIcon(p.icon) || DOC_ICON, 60, top + 34);
+    let y = top + 62;
+    const title = p.title || 'Untitled page', big = title.length > 34 ? 46 : 56;
+    c.font = `700 ${big}px ${font}`; for (const l of wrap(title, 2)) { y += big + 8; c.fillText(l, 64, y); }
+    const words = p.summary || pvPlain(p).replace(/\s+/g, ' ').trim();
+    c.font = `400 27px ${font}`; c.fillStyle = 'rgba(255, 255, 255, .76)'; y += 12;
+    if (words) for (const l of wrap(words.slice(0, 500), Math.max(1, Math.min(3, Math.floor((H - 92 - y) / 38))))) { y += 38; c.fillText(l, 64, y); }
+    c.fillStyle = 'rgba(255, 255, 255, .6)'; c.font = `600 21px ${font}`;
+    const mark = logo.complete && logo.naturalWidth; if (mark) c.drawImage(logo, 64, H - 66, 32, 32);
+    c.fillText(['Helium Workspace', paperTime(PG.countWords(pvPlain(p)))].join('  ·  '), mark ? 108 : 64, H - 42);
+  }
+
+  // on paper: the words, black on white, with the pictures
+  async function pgPrint(p) {
+    const node = el('div', 'pg-print'), body = el('div', 'pg-body');
+    body.innerHTML = sanitize(p.html, { pages: true });
+    pgHydrate(body);
+    const face = Paper.cleanIcon(p.icon);
+    node.append(el('h1', null, `${face ? `${face} ` : ''}${p.title || 'Untitled page'}`), ...(p.summary ? [el('p', 'line', p.summary)] : []), body);
+    document.body.append(node);
+    await Promise.all([...node.querySelectorAll('img')].map((i) => { i.loading = 'eager'; return i.decode().catch(() => { /* a picture that is gone leaves its place empty */ }); }));
+    printOnly(node, () => node.remove());
+  }
+  window.heliumDiagnostics.sharePack = (names) => pgPack(names);
   // ---------- small name dialog ----------
   let nameCtx = null;
   function paintNameColors() {
@@ -4619,7 +5139,7 @@
         { key: 'theme', label: 'Theme', options: [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match my computer']] },
         { key: 'look', label: 'Look', hint: state.settings.contrast === 'high' ? 'High contrast is on, so the Helium look is used' : seeThroughMQ.matches ? 'This computer asks for less transparency, so the Helium look is used' : 'Glass: frosted sheets and controls like a Mac. Water: clear droplets that bend the background, and controls like an iPhone. Both reach every section', type: 'look', options: LOOKS },
         ...(lookSet() !== 'current' ? [{ key: 'lookClear', label: 'How clear', hint: 'Frosted is the easiest to read over a busy picture', options: LOOK_CLEAR }] : []),
-        { label: 'Your name', type: 'text', hint: 'For the greeting on the Desktop: “Good evening, …”. Leave it empty and it only greets. Kept on this computer', placeholder: 'Not set', max: DESK_NAME_MAX, get: () => deskLook().name, set: (v) => setDeskLook({ name: v }) },
+        !PV.on && { label: 'Your name', type: 'text', hint: 'For the greeting on the Desktop: “Good evening, …”. Leave it empty and it only greets. Kept on this computer', placeholder: 'Not set', max: DESK_NAME_MAX, get: () => deskLook().name, set: (v) => setDeskLook({ name: v }) },
         { key: 'accent', label: 'Accent colour', type: 'color', hint: 'Buttons, today’s date and highlights' },
         { key: 'notesBg', label: 'Notes background', hint: 'The colour behind your sticky notes and drawing', type: 'anycolor' },
         { key: 'zoom', label: 'Size', hint: 'Text and layout', options: [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Extra large']] },
@@ -7972,7 +8492,9 @@
         const card = el('div', 'lib-item' + (libSel.has(x.id) ? ' picked' : ''));
         card.dataset.lib = x.id;
         const badge = el('div', 'lib-badge', x.written ? 'DOC' : (x.ext || '?').slice(0, 5).toUpperCase());
-        badge.style.background = KIND_COLOR[k];
+        badge.style.backgroundColor = KIND_COLOR[k];
+        if (['written', 'md', 'text', 'epub'].includes(k) && !pvItemHidden(x) && Paper.coverOf(x)) { badge.style.backgroundImage = coverCss(x, true); badge.classList.add('art'); }
+        if (!pvItemHidden(x) && Paper.cleanIcon(x.icon)) badge.append(el('span', 'lib-face', Paper.cleanIcon(x.icon)));
         const info = el('div', 'lib-info');
         info.append(el('div', 'lib-title', pvItem(x, x.title)));
         const hit = !pvItemHidden(x) && libUI.hits && libUI.hits.get(x.file); // a snippet would show a hidden item's text
@@ -7993,23 +8515,7 @@
   }
 
   // ----- viewers
-  function mdToHtml(src) {
-    const inline = (t) => escH(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>').replace(/`([^`]+)`/g, '<code>$1</code>');
-    const out = [];
-    let list = null, para = [];
-    const flush = () => { if (para.length) { out.push(`<p>${para.join('<br>')}</p>`); para = []; } if (list) { out.push(`</${list}>`); list = null; } };
-    for (const line of String(src).split(/\r?\n/)) {
-      const h = line.match(/^(#{1,4})\s+(.*)$/), ul = line.match(/^\s*[-*+]\s+(.*)$/), ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
-      if (h) { flush(); out.push(`<h${Math.min(4, h[1].length)}>${inline(h[2])}</h${Math.min(4, h[1].length)}>`); }
-      else if (ul || ol) { const tag = ul ? 'ul' : 'ol'; if (para.length) { out.push(`<p>${para.join('<br>')}</p>`); para = []; } if (list !== tag) { if (list) out.push(`</${list}>`); out.push(`<${tag}>`); list = tag; } out.push(`<li>${inline((ul || ol)[1])}</li>`); }
-      else if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) { flush(); out.push('<hr>'); }
-      else if (/^\s*>/.test(line)) { flush(); out.push(`<blockquote>${inline(line.replace(/^\s*>\s?/, ''))}</blockquote>`); }
-      else if (!line.trim()) flush();
-      else { if (list) { out.push(`</${list}>`); list = null; } para.push(inline(line)); }
-    }
-    flush();
-    return out.join('');
-  }
+  const mdToHtml = (src) => Markdown.toHtml(src); // web/markdown.js (3.7.0); what it gives still goes through sanitize()
   // 3.0.1 test 4: the records come from seqformats.js (any format); this adds what the view shows
   function seqRecStats(parsed) {
     const recs = parsed.records.map((r) => ({ name: r.name, seq: String(r.seq).replace(/[-.~*\s]/g, '') }));
@@ -8055,8 +8561,12 @@
     const where = el('button', 'btn ghost', 'Show in folder');
     where.onclick = () => api && api.libraryReveal(it.file).catch((e) => toast('Could not show it: ' + (e.message || e)));
     head.append(back, el('div', 'lib-reader-title', pvItem(it, it.title)), el('span', 'set-hint', `${KIND_LABEL[k]} · ${fmtSize(it.size)}`), ext, where);
-    const body = el('div', 'lib-body');
-    wrap.append(head, body, backlinksPanel(it), itemNotesPanel(it));
+    const body = el('div', 'lib-body'), mid = el('div', 'lib-mid');
+    mid.append(body);
+    wrap.append(head, mid, backlinksPanel(it), itemNotesPanel(it));
+    // books and text files lie on a sheet like the documents written here (05c-paper.js)
+    const sheet = (o) => paperReader(it, mid, body, { ...o, facts: [[it.shelf, 'Shelf', 'pill'], [`${KIND_LABEL[k]} · ${fmtSize(it.size)}`, 'What it is, and its size'], (it.tags || []).length ? [it.tags.map((t) => `#${t}`).join(' '), 'Tags'] : null], tools: (...n) => { ext.before(...n); ext.textContent = 'Open outside'; ext.title = 'Open in its usual program'; } });
+    const editable = (title, html) => { const b = el('button', 'btn ghost', 'Edit a copy'); b.title = 'Makes a document of it that you can write in. The file stays as it is'; b.onclick = () => newDocument({ title, html }); ext.before(b); };
     const url = api ? api.libraryUrl(it.file) : '';
     const fail = (msg) => body.replaceChildren(el('div', 'lib-empty', msg));
     const loadText = async (fn) => {
@@ -8095,28 +8605,35 @@
       body.append(el('p', 'set-hint', 'Opening…'));
       api.libraryEpub(it.file).then((chs) => {
         let i = Math.min(chs.length - 1, (it.pos && it.pos.chapter) || 0);
+        body.replaceChildren();
+        const name = (c, j) => c.title || `Section ${j + 1}`;
+        const s = sheet({ title: pvItem(it, it.title), glyph: '📖', chapters: true, ch: () => i, go: (j) => show(j) });
         const nav = el('div', 'lib-chapters');
-        const sel = el('select', 'lib-sort');
-        chs.forEach((c, j) => sel.append(new Option(`${j + 1}. ${c.title || 'Section ' + (j + 1)}`.slice(0, 70), String(j))));
+        const sel = el('select', 'lib-sort'); sel.setAttribute('aria-label', 'Chapter');
+        chs.forEach((c, j) => sel.append(new Option(`${j + 1}. ${name(c, j)}`.slice(0, 70), String(j))));
         const prev = el('button', 'btn ghost', '← Previous'), next = el('button', 'btn ghost', 'Next →');
-        const page = el('div', 'lib-page');
+        const list = s.side.querySelector('.pg-chapters');
+        list.append(...chs.map((c, j) => { const b = el('button', 'pg-out', name(c, j).slice(0, 80)); b.type = 'button'; b.onclick = () => show(j); return b; }));
+        const next2 = el('button', 'btn', 'Next chapter →');
         const show = (j, top) => {
           i = Math.max(0, Math.min(chs.length - 1, j));
           sel.value = String(i);
-          page.innerHTML = sanitize(chs[i].html);
-          prev.disabled = i === 0; next.disabled = i === chs.length - 1;
+          s.body.innerHTML = sanitize(chs[i].html);
+          for (const n of [s.banner(), s.icon(), s.title, s.facts]) n.hidden = i > 0; // the front of the book is on its first page
+          [...list.children].forEach((b, n) => b.classList.toggle('on', n === i));
+          if (list.children[i]) list.children[i].scrollIntoView({ block: 'nearest' });
+          prev.disabled = i === 0; next.disabled = i === chs.length - 1; next2.hidden = next.disabled;
           body.scrollTop = top || 0;
+          s.outline();
           savePos(it, { chapter: i, pct: chs.length > 1 ? i / (chs.length - 1) : 1 });
         };
         sel.onchange = () => show(Number(sel.value));
         prev.onclick = () => show(i - 1);
-        next.onclick = () => show(i + 1);
+        next.onclick = next2.onclick = () => show(i + 1);
         nav.append(prev, sel, next);
         const foot = el('div', 'lib-chapters');
-        const next2 = el('button', 'btn', 'Next section →');
-        next2.onclick = () => show(i + 1);
         foot.append(next2);
-        body.replaceChildren(nav, page, foot);
+        s.body.before(nav); s.body.after(foot);
         show(i);
       }).catch((e) => fail('Could not open this book: ' + (e.message || e)));
     } else if (k === 'seq') {
@@ -8199,10 +8716,17 @@
       });
     } else if (k === 'md' || k === 'text') {
       loadText((text) => {
-        const page = el('div', 'lib-page');
-        if (k === 'md') page.innerHTML = sanitize(mdToHtml(text));
-        else { page.classList.add('plain'); page.textContent = text; }
-        body.append(page);
+        const t = document.createElement('template');
+        let title = pvItem(it, it.title);
+        if (k === 'md') {
+          t.innerHTML = sanitize(mdToHtml(text));
+          const first = t.content.firstElementChild; // its own title is the sheet's
+          if (first && first.tagName === 'H1' && first.textContent.trim()) { title = first.textContent.trim(); first.remove(); }
+        }
+        const s = sheet({ title, glyph: k === 'md' ? '📝' : '📄' });
+        if (k === 'md') s.body.append(t.content); else { s.body.classList.add('plain'); s.body.textContent = text; }
+        editable(title, k === 'md' ? s.body.innerHTML : text.split(/\n{2,}/).map((x) => `<p>${escH(x).replace(/\n/g, '<br>')}</p>`).join(''));
+        s.outline();
         trackScroll(it, body);
       });
     } else if (k === 'code') {
@@ -8400,6 +8924,9 @@
   function wireLibrary() {
     $('#lib-tabs').addEventListener('scroll', libTabsEdges, { passive: true });
     window.addEventListener('resize', libTabsEdges); // both live as long as the page
+    // the hint at the end of a section's bar is shown whole or not at all, never as one letter (3.7.0)
+    const hints = new ResizeObserver((all) => { for (const { target: h } of all) h.classList.toggle('cut', h.scrollWidth > h.clientWidth + 1); });
+    document.querySelectorAll('.nav > .hint').forEach((h) => hints.observe(h));
     document.querySelectorAll('#lib-tabs button').forEach((b) => (b.onclick = () => { libUI.tab = b.dataset.libTab; libUI.open = null; if (libUI.tab === 'code') cl.stale = true; renderLibrary(); }));
     // the wheel steps through the tabs as the strip shows them, so a new tab (Browser, 3.0.1) is never
     // left out of the loop; the tab it lands on is scrolled into view by renderLibrary
@@ -9551,7 +10078,7 @@
         case 'LI': return `${node.parentElement && node.parentElement.tagName === 'OL' ? '1.' : '-'} ${inner().trim()}\n`;
         case 'UL': case 'OL': return `\n${inner()}\n`;
         case 'H1': case 'H2': case 'H3': case 'H4': return `\n\n#### ${inner().trim()}\n\n`;
-        case 'BLOCKQUOTE': return `\n\n> ${inner().trim().replace(/\n/g, '\n> ')}\n\n`;
+        case 'BLOCKQUOTE': return `\n\n> ${node.dataset.kind ? `[!${{ tip: 'TIP', idea: 'IMPORTANT', warn: 'WARNING', danger: 'CAUTION' }[node.dataset.kind] || 'NOTE'}]\n> ` : ''}${inner().trim().replace(/\n/g, '\n> ')}\n\n`;
         case 'P': case 'DIV': return `\n${inner()}\n`;
         default: return inner();
       }
@@ -10184,31 +10711,30 @@
   }
 
   function renderDocEditor(it) {
-    const wrap = el('div', 'lib-reader doc-editor');
+    const wrap = el('div', 'lib-reader doc-editor paper-root');
+    paperWear();
     const head = el('div', 'lib-bar');
     const back = el('button', 'btn ghost', '← Library');
     back.onclick = () => { libUI.open = null; renderLibrary(); };
-    const title = el('input', 'plain-input doc-title');
+    const title = el('textarea', 'pg-title doc-title');
+    title.rows = 1;
     title.placeholder = 'Document title';
     title.maxLength = 200;
     title.value = it.title;
     title.setAttribute('aria-label', 'Document title');
+    const grow = () => { title.style.height = 'auto'; title.style.height = `${title.scrollHeight}px`; };
     const touch = () => { it.updated = new Date().toISOString(); it.size = (it.html || '').length; save(); };
-    title.addEventListener('input', () => { it.title = title.value; touch(); });
+    title.addEventListener('input', () => { const v = title.value.replace(/\n/g, ' '); if (v !== title.value) title.value = v; grow(); it.title = v; touch(); });
     const fileName = () => (it.title.trim() || 'Untitled document').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80);
-    const md = el('button', 'btn ghost', 'Export .md');
-    md.title = 'Save a copy as Markdown';
-    md.onclick = () => exportText(`${fileName()}.md`, () => `# ${mdLine(it.title) || 'Untitled document'}\n\n${htmlToMd(it.html)}\n`);
-    const html = el('button', 'btn ghost', 'Export .html');
-    html.title = 'Save a copy as a web page that opens in any browser, pictures included';
-    html.onclick = () => exportText(`${fileName()}.html`, () => `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>${escH(it.title || 'Untitled document')}</title>\n<style>body{max-width:760px;margin:40px auto;padding:0 16px;font:16px/1.65 system-ui,sans-serif}img{max-width:100%}</style></head>\n<body><h1>${escH(it.title || 'Untitled document')}</h1>\n${sanitize(it.html)}\n</body></html>\n`);
-    const asTpl = el('button', 'btn ghost', 'Save as template');
-    asTpl.title = 'Keep this layout to start new documents from';
-    asTpl.onclick = () => saveAsTemplate(it);
-    head.append(back, title, asTpl, md, html);
+    const saveMd = () => exportText(`${fileName()}.md`, () => `# ${mdLine(it.title) || 'Untitled document'}\n\n${htmlToMd(it.html)}\n`);
+    const saveHtml = () => exportText(`${fileName()}.html`, () => paperFile({ title: it.title || 'Untitled document', icon: Paper.cleanIcon(it.icon), cover: paperCoverFile(it), html: sanitize(it.html) }));
+    let marks = null;
+    const more = paperBtn('btn ghost', '⋯', 'More: save as Markdown, a web page or a template, print', (b) => { const r = b.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, [{ label: 'Export .md', fn: saveMd }, { label: 'Export .html', fn: saveHtml }, { label: 'Save as template', fn: () => saveAsTemplate(it) }]); });
+    more.setAttribute('aria-haspopup', 'menu');
+    head.append(back, el('span', 'pg-where', it.shelf), el('div', 'spacer'), el('span', 'set-hint paper-left'), el('span', 'set-hint pg-count'), ...paperTools(() => marks && marks.put()), more);
 
     const tools = el('div', 'rt-bar doc-tools');
-    const body = el('div', 'lib-page doc-body');
+    const body = el('div', 'lib-page doc-body pg-body');
     tools.append(...rtControls(() => body), dictateButton(() => body));
     const tool = (label, tip, fn) => {
       const b = el('button', 'rt-btn', label);
@@ -10245,12 +10771,15 @@
     }));
     tool('Link to item', 'Link to another item in your Library', () => linkToItem(it, body));
     tool('Unlink', 'Remove the link from the selected text', () => rtApply(body, 'unlink', null));
+    tool('☑ Checklist', 'Checklist (press a box to tick it)', () => pgChecklist(body));
+    tool('Callout ▾', 'A box for a tip, a note or a warning; or change the one you are in', (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, paperCalloutRows(body)); });
 
     body.contentEditable = 'true';
-    body.dataset.placeholder = 'Start writing…';
+    body.dataset.placeholder = 'Start writing, or press / for blocks…';
     body.innerHTML = sanitize(it.html);
     codeUpgrade(body);
-    body.addEventListener('input', () => { it.html = sanitize(body.innerHTML); touch(); });
+    let outT = 0;
+    body.addEventListener('input', () => { it.html = sanitize(body.innerHTML); touch(); clearTimeout(outT); outT = setTimeout(() => { if (body.isConnected) pgOutline(body); }, PAGE_OUT_MS); });
     body.addEventListener('paste', (e) => {
       e.preventDefault(); // never take outside HTML: pictures come in as pictures, the rest as plain text
       const files = [...e.clipboardData.files];
@@ -10261,6 +10790,8 @@
     body.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); body.focus(); addPictures([...e.dataTransfer.files]); });
     // links open in the browser with Ctrl / Cmd + click; a plain click just puts the caret there
     body.addEventListener('click', (e) => {
+      const li = e.target.closest && e.target.closest('li[data-check]');
+      if (li && e.target === li && e.clientX < li.getBoundingClientRect().left + 24) return pgTick(li, body);
       const a = e.target.closest && e.target.closest('a[href]');
       if (!a) return;
       e.preventDefault();
@@ -10270,9 +10801,25 @@
       if (url && api) api.openExternal(url).catch(() => toast('Could not open the link.'));
     });
     title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); body.focus(); } });
-    const pane = el('div', 'lib-body');
-    pane.append(body);
-    wrap.append(head, tools, picker, pane, backlinksPanel(it));
+    const pane = el('div', 'lib-body pg-pane'), paper = el('div', 'pg-paper'), mid = el('div', 'lib-mid');
+    const spec = { doc: it, glyph: '📄', set: (change, words) => { const before = snapshot(); Object.assign(it, change); touch(); redo(); undoable(words, before); } };
+    let { banner, icon } = paperTop(spec);
+    const redo = () => { const fresh = paperTop(spec); banner.replaceWith(fresh.banner); icon.replaceWith(fresh.icon); ({ banner, icon } = fresh); };
+    const facts = el('div', 'paper-facts');
+    facts.append(paperFact(it.shelf, 'Shelf', 'pill'), paperFact('', 'About how long it takes to read', 'pg-mins'), ...(it.updated ? [paperFact(`Changed ${ago(it.updated)}`, new Date(it.updated).toLocaleString())] : []), ...((it.tags || []).length ? [paperFact(it.tags.map((t) => `#${t}`).join(' '), 'Tags')] : []));
+    paper.append(banner, icon, title, facts, body);
+    pane.append(paper);
+    const side = el('div', 'pg-side'), part = (name, cls) => { const s = el('section', 'pg-part'); s.append(el('h3', null, name), el('div', cls)); side.append(s); return s; };
+    part('On this page', 'pg-outline'); part('Bookmarks', 'pg-marks').hidden = true;
+    mid.append(pane, side);
+    wrap.append(head, tools, picker, mid, backlinksPanel(it));
+    paperSlash(body, [['Picture', 'image photo', '▧', () => picker.click()], ['Link to an item', 'library internal', '↗', () => linkToItem(it, body)]]);
+    queueMicrotask(() => { // it is on the page now
+      if (!wrap.isConnected) return;
+      grow(); pgOutline(body);
+      paperFollow(pane, body, () => PG.countWords(body.innerText));
+      marks = paperMarks(pane, body, { get: () => it.marks, set: (m) => { it.marks = m; save(); } });
+    });
     return wrap;
   }
 
@@ -11156,7 +11703,7 @@
     return sanitize(`<p>${escH(line)}</p>${it.doi ? `<p>DOI: ${escH(it.doi)}</p>` : ''}${link}<h3>Summary</h3><p>${escH(it.summary || 'No summary was given.')}</p><h3>My notes</h3><p><br></p>`);
   }
   const litOrigin = (it) => ({ key: litKey(it), source: it.source, authors: it.authors, year: it.year, venue: it.venue, doi: it.doi, url: it.pageUrl || '' });
-  const litShelf = (it) => (it.source === 'gutenberg' ? 'Books' : 'Journals & papers');
+  const litShelf = (it) => (BOOK_IDS.includes(it.source) ? 'Books' : 'Journals & papers');
   function litSaveCitation(it) {
     if (litInLibrary(it)) return toast('That is already in your Library.');
     const now = new Date().toISOString();
@@ -11283,8 +11830,9 @@
   }
 
   function litSide(side) {
-    side.append(el('h3', 'lib-h', 'Sources'));
+    if (!litOn() || !litBooks()) side.append(el('h3', 'lib-h', 'Sources'));
     if (!litOn()) { side.append(el('p', 'set-hint lib-side-note', 'The online library is off. Nothing is fetched from the internet.')); return; }
+    if (litBooks()) { bookSide(side); return litSideEnd(side); }
     for (const [id, name, what] of LIT_SOURCES) {
       const lab = el('label', 'lit-source');
       const cb = el('input');
@@ -11315,6 +11863,9 @@
     check.title = 'Runs one small search on each ticked source and says which answered';
     check.onclick = litCheckSources;
     side.append(check);
+    litSideEnd(side);
+  }
+  function litSideEnd(side) {
     const off = el('button', 'add-task', 'Turn the online library off');
     off.onclick = () => { state.settings.onlineLibrary = false; litUI.results = null; save(); renderLibrary(); };
     side.append(off, el('p', 'set-hint lib-side-note', 'Needs internet. Only your search words are sent. What you download is kept on this computer.'));
@@ -11327,11 +11878,12 @@
       const box = el('div', 'lib-empty lit-off');
       const on = el('button', 'btn primary', 'Turn on the online library');
       on.onclick = () => { state.settings.onlineLibrary = true; save(); renderLibrary(); };
-      box.append(el('h2', null, 'Find papers and books online'), el('p', null, 'Search PubMed and PubMed Central, arXiv, Crossref, open-access journals, Project Gutenberg and Open Library. See what is free to download, free to read on the web, or only on a publisher’s page, and save the free ones into your Library to read offline.'),
+      box.append(el('h2', null, 'Find papers and books online'), el('p', null, 'Search PubMed and PubMed Central, arXiv, Crossref, open-access journals and more, and look through free books from Project Gutenberg, the Internet Archive, Open Library, OAPEN and Wikisource. See what is free to download, free to read on the web, or only on a publisher’s page, and save the free ones into your Library to read offline.'),
         el('p', 'set-hint', 'This part needs internet and is off until you turn it on. Only the words you search for are sent. The rest of Helium Workspace keeps working offline either way.'), on);
       main.append(box);
       return main;
     }
+    if (litBooks()) return renderBooks();
     const bar = el('form', 'lib-bar');
     const input = el('input', 'plain-input lib-search');
     input.type = 'search';
@@ -11346,7 +11898,7 @@
     go.disabled = litUI.busy;
     bar.onsubmit = (e) => { e.preventDefault(); litSearch(); };
     const dls = el('button', 'tab-btn'); dls.type = 'button'; dls.id = 'lit-downloads'; dls.setAttribute('aria-label', 'Downloads'); dls.append(tabIcon('down')); dls.onclick = () => dlOpen();
-    bar.append(input, el('span', 'lit-net', 'needs internet'), go, dls);
+    bar.append(litSwitch(), input, el('span', 'lit-net', 'needs internet'), go, dls);
     main.append(bar);
     const subjects = el('div', 'lit-subjects');
     subjects.setAttribute('role', 'group');
@@ -11590,6 +12142,7 @@
       if (focus) $('#dl-close').focus();
     }
     for (const n of document.querySelectorAll('.lit-dl[data-lit-dl]')) { const d = dlFor(n.dataset.litDl); if (d) litDlFill(n, d); }
+    bookProgress();
     dlBadge();
   }
   function dlBadge() {
@@ -11607,6 +12160,242 @@
     box.append(dlActs(d, true));
   }
   window.heliumDiagnostics.downloads = () => state.downloads.map((d) => ({ ...d }));
+  // ---------- books (3.7.0): Library › Online › Books. Needs internet, off until turned on ----------
+  // Free books from public collections, as a shelf of covers. The searching is Rust's
+  // (src-tauri/src/books.rs); downloads go through the one Downloads list (28b-downloads.js) and end
+  // up in the Library, where they open like any other book and work offline.
+  // The covers are drawn here from the title: no picture is fetched, so no other site is told what
+  // was looked for.
+  const BOOK_SOURCES = [['gutenberg', 'Project Gutenberg', 'Books out of copyright, typed and proofread. EPUB'],
+    ['archive', 'Internet Archive', 'Scans that libraries made of books printed before 1930. PDF, often large'],
+    ['openlibrary', 'Open Library', 'Its records that have a scan anyone may keep. PDF'],
+    ['oapen', 'OAPEN Library', 'University books their publishers have made free. PDF or EPUB'],
+    ['wikisource', 'Wikisource', 'Books typed by volunteers, in English. Found by title. EPUB']];
+  const BOOK_SUBJECTS = [['Adventure', 'adventure'], ['Mystery', 'detective'], ['Science fiction', 'science fiction'], ['Fantasy', 'fantasy'], ['Ghosts', 'ghost stories'], ['Classics', 'classic'], ['Poetry', 'poetry'], ['Plays', 'drama'],
+    ['Children', 'children'], ['Fairy tales', 'fairy tales'], ['Myths', 'mythology'], ['History', 'history'], ['Philosophy', 'philosophy'], ['Psychology', 'psychology'], ['Biology', 'biology'], ['Medicine', 'medicine'], ['Botany', 'botany'],
+    ['Astronomy', 'astronomy'], ['Physics', 'physics'], ['Mathematics', 'mathematics'], ['Art', 'art'], ['Music', 'music'], ['Travel', 'travel'], ['Sea', 'sea stories'], ['Cooking', 'cooking'], ['Gardening', 'gardening']];
+  // cloth and gold: [cloth, darker cloth, lettering]
+  const BOOK_CLOTHS = [['#274b45', '#17322e', '#e6cf96'], ['#6b2a2d', '#46181b', '#f0d3a1'], ['#26385f', '#172440', '#dfd3b0'], ['#7a5327', '#523515', '#f6e3b8'], ['#4b3560', '#2f1f40', '#e7cfe0'], ['#34502b', '#20351a', '#ecdca4'],
+    ['#8a4630', '#5e2c1c', '#f8dfbd'], ['#1f4d63', '#123344', '#cfe3dc'], ['#3a3a40', '#232328', '#d9c79a'], ['#c9b48a', '#a08a60', '#3d2c18'], ['#a9bdb1', '#7f978b', '#1f3a31'], ['#b56b6b', '#8a4949', '#fff0dc']];
+  const BOOK_TOOLS = 5; // the kinds of stamped pattern in books.css
+  const BOOKS_MAX = 400; // books kept from one search, however many more pages are asked for
+  const bookUI = { q: '', subject: '', for: '', items: [], notes: [], more: {}, page: 0, busy: false, seq: 0, top: 0 };
+  const BOOK_IDS = BOOK_SOURCES.map((x) => x[0]);
+  const bookOn = (id) => (state.settings.bookSources || {})[id] !== false;
+  const bookName = (id) => (BOOK_SOURCES.find((x) => x[0] === id) || [id, id])[1];
+  const litBooks = () => state.settings.onlineView === 'books';
+  const bookHash = (text) => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.codePointAt(0), 16777619); return h >>> 0; };
+
+  // the names as they are said: "Darwin, Charles, 1809-1882" → "Charles Darwin"
+  const bookPeople = (text) => String(text || '').split(/;\s*/).filter(Boolean).slice(0, 3).map((n) => {
+    const bits = n.replace(/\([^)]*\)/g, '').split(',').map((x) => x.trim()).filter((x) => x && !/\d/.test(x));
+    return bits.length === 2 ? `${bits[1]} ${bits[0]}` : bits.join(', ');
+  }).filter(Boolean).join(', ');
+
+  function bookCover(it, cls = '') {
+    const h = bookHash(it.title.toLowerCase()), [cloth, dark, gold] = BOOK_CLOTHS[h % BOOK_CLOTHS.length];
+    const c = el('div', `bw-cover bw-tool${(h >>> 8) % BOOK_TOOLS} ${cls}`);
+    c.style.setProperty('--cloth', cloth); c.style.setProperty('--cloth2', dark); c.style.setProperty('--gold', gold);
+    const [head, ...rest] = it.title.split(/[:;]\s+| or, /i);
+    // small enough for its longest word: a word is never broken over two lines
+    const t = el('strong', null, head), long = Math.max(...head.split(/[\s-]+/).map((w) => w.length));
+    t.style.fontSize = `${Math.min(head.length > 60 ? 11.5 : head.length > 28 ? 13.5 : 16, Math.max(7.5, 160 / long))}px`;
+    c.append(t);
+    if (rest.length && head.length < 40) c.append(el('em', null, rest.join(': ').slice(0, 90)));
+    c.append(el('i', 'bw-orn'), el('span', null, bookPeople(it.authors)));
+    c.setAttribute('aria-hidden', 'true'); // the title and author are written under it too
+    return c;
+  }
+  const bookState = (it) => {
+    if (litInLibrary(it)) return 'have';
+    const d = dlFor(litKey(it));
+    return d && d.state !== 'done' ? d.state : '';
+  };
+  const booksShown = () => state.mode === 'library' && libUI.tab === 'online' && litBooks();
+
+  // ----- asking -----
+  async function bookFind(more) {
+    const words = bookUI.q.trim(), subject = words ? '' : bookUI.subject;
+    if (!words && !subject) { Object.assign(bookUI, { items: [], notes: [], more: {}, page: 0, for: '' }); return renderLibrary(); }
+    const srcs = BOOK_IDS.filter((id) => bookOn(id) && (!more || bookUI.more[id]));
+    if (!srcs.length) return toast('Turn on at least one collection.');
+    const seq = ++bookUI.seq, page = more ? bookUI.page + 1 : 1;
+    if (!more) bookUI.top = 0;
+    Object.assign(bookUI, { busy: true, page, for: words ? `“${words}”` : (BOOK_SUBJECTS.find((x) => x[1] === subject) || [subject])[0], ...(more ? {} : { items: [], notes: [], more: {} }) });
+    renderLibrary();
+    // each collection's books are put up as they come: a slow one keeps nobody waiting
+    let left = srcs.length;
+    await Promise.all(srcs.map(async (source) => {
+      let got = [], why = '';
+      try { const r = await api.onlineBooks({ source, words, subject, page }); got = (r.items || []).map(litClean).filter((x) => x && x.fileUrl); if (seq === bookUI.seq) bookUI.more[source] = !!r.more; }
+      catch (e) { why = litError(e); if (seq === bookUI.seq) bookUI.more[source] = false; }
+      if (seq !== bookUI.seq) return; // something else was asked for meanwhile
+      left--;
+      if (why) bookUI.notes.push(why.includes(bookName(source)) ? why : `${bookName(source)}: ${why}`);
+      bookUI.items = bookMix(bookUI.items, got).slice(0, BOOKS_MAX);
+      bookUI.busy = left > 0;
+      if (booksShown()) bookPaint();
+    }));
+  }
+  // The same book from two collections is one book: the first one stays, the other becomes its
+  // second place to download from when it is the same kind of file.
+  function bookMix(had, got) {
+    const plain = (x) => `${x.title.toLowerCase().split(/[:;(]/)[0].replace(/^(the|a|an) /, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}|${bookPeople(x.authors).toLowerCase().split(/[ ,]+/).pop()}`;
+    const seen = new Map(had.map((x) => [plain(x), x])), out = [...had];
+    for (const it of got) {
+      const k = plain(it), same = seen.get(k);
+      if (!same) { seen.set(k, it); out.push(it); continue; }
+      if (same.fileExt === it.fileExt && same.source !== it.source) same.otherUrls = [...new Set([...(same.otherUrls || []), it.fileUrl])].filter((u) => u !== same.fileUrl).slice(0, 5);
+      if (!same.summary) same.summary = it.summary;
+      if (!same.year) same.year = it.year;
+    }
+    return out;
+  }
+
+  // ----- one book -----
+  function bookPop(anchor, it) {
+    paperPop(anchor, it.title, (box) => {
+      box.classList.add('bw-pop');
+      const mine = litInLibrary(it), st = bookState(it);
+      const facts = el('div', 'bw-facts');
+      const line = (cls, text) => { if (text) facts.append(el('div', cls, text)); };
+      line('bw-t', it.title); line('bw-a', bookPeople(it.authors)); line('set-hint', [it.year, bookName(it.source), it.fileExt.toUpperCase()].filter(Boolean).join(' · '));
+      const top = el('div', 'bw-top'); top.append(bookCover(it, 'mini'), facts);
+      box.append(top);
+      if (it.summary) box.append(el('p', 'bw-about', it.summary));
+      const acts = el('div', 'bw-acts');
+      const act = (label, cls, fn, tip) => { const b = el('button', `btn ${cls}`, label); b.type = 'button'; if (tip) b.title = tip; b.onclick = fn; acts.append(b); return b; };
+      if (mine) act('Read', 'primary', () => { paperPopClose(); openLibrary(mine.id); }, 'It is in your Library');
+      else if (st === 'running' || st === 'waiting') act('Downloading…', 'ghost', () => { paperPopClose(); dlOpen(); }, 'Shows your downloads');
+      else act(st === 'failed' || st === 'stopped' ? 'Try again' : 'Download', 'primary', () => { paperPopClose(true); litDownload(it); }, 'Puts it in your Library, to read without internet');
+      if (it.pageUrl) {
+        act('See its page', 'ghost', () => { paperPopClose(); browseHere(it.pageUrl, 'library', it.title); }, 'Shows the collection’s page for it in Library › Browser');
+        if (!mine) act('Save for later', 'ghost', () => { paperPopClose(); litSaveCitation(it); }, 'Keeps the title and link in your Library');
+      }
+      const d = !mine && dlFor(litKey(it));
+      if (d && d.state === 'failed') box.append(el('p', 'bw-why', `Could not download it: ${d.error}`));
+      box.append(acts);
+    });
+    const go = document.querySelector('.bw-pop .btn.primary');
+    if (go) go.focus({ preventScroll: true });
+  }
+  function bookCard(it) {
+    const b = el('button', 'bw'), st = bookState(it), who = bookPeople(it.authors);
+    b.type = 'button';
+    b.dataset.book = litKey(it);
+    b.setAttribute('aria-haspopup', 'dialog');
+    b.setAttribute('aria-label', [it.title, who && `by ${who}`, it.year, st === 'have' ? 'in your Library' : ''].filter(Boolean).join(', '));
+    const wrap = el('div', 'bw-wrap'); wrap.append(bookCover(it));
+    b.dataset.st = st;
+    if (st) { const s = el('span', `bw-st bw-${st}`, { have: '✓ In Library', running: 'Downloading…', waiting: 'Waiting…', failed: 'Did not download', stopped: 'Stopped' }[st]); wrap.append(s); }
+    const d = st === 'running' && dlFor(litKey(it));
+    if (d) { const box = el('div', 'bw-dl'); box.dataset.bookDl = litKey(it); wrap.append(box); }
+    b.append(wrap, el('span', 'bw-name', it.title), el('span', 'bw-who', [who, it.year].filter(Boolean).join(' · ')), el('span', 'bw-src', `${bookName(it.source)} · ${it.fileExt.toUpperCase()}`));
+    b.onclick = () => { const have = litInLibrary(it); if (have) return openLibrary(have.id); bookPop(b, it); };
+    b.oncontextmenu = (e) => { e.preventDefault(); bookPop(b, it); };
+    return b;
+  }
+
+  // ----- the page -----
+  function bookPaint() {
+    const body = document.querySelector('#bw-body');
+    if (!body) return;
+    const top = bookUI.top, kids = [];
+    if (!bookUI.for) {
+      // nothing asked for yet: the subjects, and what is already here
+      const mine = LIB().items.filter((x) => x.origin && BOOK_IDS.includes(x.origin.source) && x.file).slice(-12).reverse();
+      kids.push(el('h3', 'bw-h', 'Look through a subject'));
+      const grid = el('div', 'bw-subjects');
+      for (const [name, key] of BOOK_SUBJECTS) {
+        const b = el('button', 'bw-sub', name), [cloth, dark, gold] = BOOK_CLOTHS[bookHash(name) % BOOK_CLOTHS.length];
+        b.type = 'button'; b.dataset.subject = key;
+        b.style.setProperty('--cloth', cloth); b.style.setProperty('--cloth2', dark); b.style.setProperty('--gold', gold);
+        b.onclick = () => { Object.assign(bookUI, { q: '', subject: key }); bookFind(); };
+        grid.append(b);
+      }
+      kids.push(grid);
+      if (mine.length) {
+        kids.push(el('h3', 'bw-h', 'Books you have downloaded'));
+        const row = el('div', 'bw-grid');
+        for (const x of mine) row.append(bookCard({ id: x.origin.key.split('|').slice(1).join('|'), source: x.origin.source, title: x.title, authors: x.origin.authors || '', year: x.origin.year || '', fileExt: x.ext, fileUrl: '', pageUrl: safeLink(x.origin.url), summary: '' }));
+        kids.push(row);
+      }
+      kids.push(el('p', 'set-hint bw-note', 'Every book here is free to keep: out of copyright in the USA, or made free by its publisher. In another country an old book may still be in copyright; the collection’s page for it says more.'));
+    } else {
+      const head = el('div', 'lit-head bw-head');
+      const back = el('button', 'btn ghost', '← Subjects');
+      back.type = 'button';
+      back.onclick = () => { bookUI.seq++; Object.assign(bookUI, { q: '', subject: '', for: '', items: [], notes: [], more: {}, busy: false, page: 0, top: 0 }); renderLibrary(); };
+      const n = bookUI.items.length;
+      head.append(back, el('strong', null, bookUI.for), el('span', 'set-hint', `${n} ${n === 1 ? 'book' : 'books'}${bookUI.busy ? ' so far…' : ''}`));
+      kids.push(head);
+      for (const x of bookUI.notes) kids.push(el('div', 'wx-offline', x));
+      const grid = el('div', 'bw-grid'); grid.id = 'bw-grid';
+      for (const it of bookUI.items) grid.append(bookCard(it));
+      if (bookUI.busy) for (let i = 0; i < (n ? 3 : 10); i++) { const g = el('div', 'bw bw-ghost'); g.append(el('div', 'bw-cover')); g.setAttribute('aria-hidden', 'true'); grid.append(g); }
+      kids.push(grid);
+      if (!n && !bookUI.busy) kids.push(el('p', 'lib-empty', bookUI.notes.length ? 'None of the collections could be reached.' : 'No free book was found for that. Try the author’s last name, or fewer words.'));
+      if (!bookUI.busy && n && n < BOOKS_MAX && Object.values(bookUI.more).some(Boolean)) {
+        const m = el('button', 'btn ghost bw-more', 'More books'); m.type = 'button'; m.id = 'bw-more'; m.onclick = () => bookFind(true);
+        kids.push(m);
+      }
+    }
+    // the same book keeps the keyboard's place while more come in
+    const at = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.book;
+    body.replaceChildren(...kids);
+    body.scrollTop = top;
+    if (at) { const again = [...body.querySelectorAll('.bw')].find((x) => x.dataset.book === at); if (again) again.focus({ preventScroll: true }); }
+    bookProgress();
+  }
+  // called for every change to a download: the bar moves, and a card whose state changed is drawn again
+  function bookProgress() {
+    if ([...document.querySelectorAll('.bw[data-book]')].some((b) => { const d = dlFor(b.dataset.book); return d && d.state !== 'done' && d.state !== b.dataset.st; }) && !bookUI.drawing) {
+      bookUI.drawing = true;
+      try { bookPaint(); } finally { bookUI.drawing = false; }
+    }
+    for (const box of document.querySelectorAll('[data-book-dl]')) {
+      const d = dlFor(box.dataset.bookDl), p = d && dlUI.got[d.id];
+      box.style.setProperty('--done', p && p.total ? String(Math.min(1, p.got / p.total)) : '0');
+    }
+  }
+  function litSwitch() {
+    const g = el('div', 'lit-switch');
+    g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'What to look for');
+    for (const [id, name] of [['papers', 'Papers'], ['books', 'Books']]) {
+      const on = litBooks() === (id === 'books'), b = el('button', on ? 'on' : '', name);
+      b.type = 'button'; b.dataset.lit = id; b.setAttribute('aria-pressed', String(on));
+      b.onclick = () => { if (on) return; state.settings.onlineView = id; save({ quiet: true }); renderLibrary(); const again = document.querySelector(`.lit-switch [data-lit=${id}]`); if (again) again.focus(); };
+      g.append(b);
+    }
+    return g;
+  }
+  function renderBooks() {
+    const main = el('div', 'lib-main lit-main-view bw-root');
+    const bar = el('form', 'lib-bar'), input = el('input', 'plain-input lib-search');
+    input.type = 'search'; input.id = 'bw-q'; input.maxLength = 200; input.value = bookUI.q;
+    input.placeholder = 'Title or author'; input.setAttribute('aria-label', 'Search for free books');
+    input.oninput = () => { bookUI.q = input.value; };
+    const go = el('button', 'btn primary', 'Search'); go.type = 'submit';
+    bar.onsubmit = (e) => { e.preventDefault(); if (bookUI.q.trim()) { bookUI.subject = ''; bookFind(); } };
+    const dls = el('button', 'tab-btn'); dls.type = 'button'; dls.id = 'lit-downloads'; dls.setAttribute('aria-label', 'Downloads'); dls.append(tabIcon('down')); dls.onclick = () => dlOpen();
+    bar.append(litSwitch(), input, el('span', 'lit-net', 'needs internet'), go, dls);
+    const body = el('div', 'lit-body bw-body'); body.id = 'bw-body';
+    body.onscroll = () => { if (body.isConnected) bookUI.top = body.scrollTop; };
+    main.append(bar, body);
+    queueMicrotask(bookPaint); // it looks the body up in the page
+    return main;
+  }
+  function bookSide(side) {
+    side.append(el('h3', 'lib-h', 'Collections'));
+    for (const [id, name, what] of BOOK_SOURCES) {
+      const lab = el('label', 'lit-source'), cb = el('input');
+      cb.type = 'checkbox'; cb.checked = bookOn(id); cb.dataset.bookSource = id;
+      cb.onchange = () => { state.settings.bookSources = { ...(state.settings.bookSources || {}), [id]: cb.checked }; save(); };
+      const t = el('span'); t.append(name, el('small', 'bw-what', what));
+      lab.append(cb, t); side.append(lab);
+    }
+  }
+  window.heliumDiagnostics.books = () => ({ on: litBooks(), for: bookUI.for, busy: bookUI.busy, page: bookUI.page, notes: [...bookUI.notes], items: bookUI.items.map((x) => ({ source: x.source, title: x.title, ext: x.fileExt, others: (x.otherUrls || []).length, state: bookState(x) })) });
   // ---------- Library: templates, links between items, notes on items, citation export ----------
   // The pure parts (citation text, finding links) live in refs.js. This part is the buttons and panels.
   const TEMPLATE_MAX = 50; // saved templates; the built-in ones do not count
@@ -12495,8 +13284,54 @@
     gamePaint();
     if (!wasWon && G2048.won(g.board)) petReact('2048!');
   }
+  // is this game on the screen now: in Widgets, or large. What runs by a clock stops when it is not
+  const gameSeen = (tab) => !!game.card && game.card.isConnected && (!$('#widgets').hidden || !!game.big) && !document.hidden && gameState().tab === tab;
+  // ----- large (3.7.0) -----
+  // The card itself moves into a window over the page, so a game goes on where it was; closing puts it back.
+  // Every board grows as a whole (CSS zoom) until it fills the room there is. In a widget that was pulled wide it grows too.
+  const GAME_ROOM = 330, GAME_ZOOM = [1, 3.4]; // the width the boards were made for; how much smaller or larger they may get
+  function gameFit() {
+    const card = game.card, p = card && card.querySelector('.g-pane:not([hidden])');
+    if (!p || !card.isConnected) return;
+    p.style.zoom = '';
+    const box = game.big ? game.big.querySelector('.gb-room') : card, wide = (box.clientWidth - (game.big ? 24 : 32)) / GAME_ROOM;
+    let k = wide;
+    if (game.big) { p.style.width = `${GAME_ROOM}px`; k = Math.min(wide, (box.clientHeight - card.querySelector('.wg-head').offsetHeight - 56) / Math.max(120, p.offsetHeight)); } else p.style.width = '';
+    k = Math.max(GAME_ZOOM[0], Math.min(GAME_ZOOM[1], k)); if (game.big && Math.min(wide, k) < 1) k = Math.max(0.6, Math.min(wide, k));
+    p.style.zoom = k > 1.04 || k < 0.98 ? k.toFixed(3) : '';
+  }
+  function gameLarge() {
+    if (game.big) return gameSmall();
+    const card = game.card, over = el('div', 'overlay game-big'), box = el('div', 'modal gb-box'), room = el('div', 'gb-room'), was = document.activeElement;
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Games');
+    game.hold = el('section', 'wg gb-hold'); game.hold.append(el('h3', null, 'Games'), el('p', 'set-hint', 'Playing in the large window.'));
+    const back = el('button', 'btn ghost wg-mini', 'Bring it back'); back.type = 'button'; back.onclick = gameSmall; game.hold.append(back);
+    game.hold.style.cssText = card.style.cssText; if (card.dataset.wg) game.hold.dataset.wg = card.dataset.wg; // the same room in the panel, so nothing there moves
+    card.replaceWith(game.hold);
+    game.big = over; game.was = was;
+    room.append(card); box.append(room); over.append(box); document.body.append(over);
+    over.addEventListener('pointerdown', (e) => { if (e.target === over) gameSmall(); });
+    game.esc = (e) => { if (e.key === 'Escape' && !(gz.solSel || cz2.sel >= 0 || cz2.promo)) { // what is picked up in a game is put down first
+      e.preventDefault(); e.stopImmediatePropagation(); gameSmall(); } };
+    window.addEventListener('keydown', game.esc, true);
+    game.watch = new ResizeObserver(() => gameFit()); game.watch.observe(room);
+    game.largeBtn.textContent = '⤡'; game.largeBtn.title = 'Back to Widgets (Esc)'; game.largeBtn.setAttribute('aria-label', game.largeBtn.title);
+    gameFit();
+    const first = card.querySelector('.g-pane:not([hidden]) [tabindex="0"], .g-pane:not([hidden]) button:not(:disabled)'); if (first) first.focus();
+    return undefined;
+  }
+  function gameSmall() {
+    if (!game.big) return;
+    const over = game.big; game.watch.disconnect(); window.removeEventListener('keydown', game.esc, true); game.big = game.watch = game.esc = null;
+    if (game.hold.isConnected) game.hold.replaceWith(game.card);
+    game.hold = null; over.remove();
+    game.largeBtn.textContent = '⤢'; game.largeBtn.title = 'Play large'; game.largeBtn.setAttribute('aria-label', 'Play large');
+    gameFit(); gamesShow(game.card, gameState().tab);
+    if (game.was && game.was.isConnected) game.was.focus();
+    game.was = null;
+  }
   function gamesCard() {
-    if (game.card) { gamePaint(); gamesShow(game.card, gameState().tab); return game.card; }
+    if (game.card) { gamePaint(); if (game.big) return game.hold; gamesShow(game.card, gameState().tab); return game.card; }
     const card = el('section', 'wg');
     game.card = card;
     const head = el('div', 'wg-head');
@@ -12510,7 +13345,8 @@
     undo.onclick = undoMove;
     const tools = el('div', 'g-tools');
     tools.append(undo, fresh);
-    head.append(el('h3', null, 'Games'), gamesTabs(card));
+    const large = el('button', 'icon-btn g-large', '⤢'); large.type = 'button'; large.title = 'Play large'; large.setAttribute('aria-label', 'Play large'); large.onclick = gameLarge; game.largeBtn = large;
+    head.append(el('h3', null, 'Games'), large, gamesTabs(card));
     const board = el('div', 'g-board');
     board.tabIndex = 0;
     board.setAttribute('role', 'application');
@@ -13090,7 +13926,7 @@
   }
 
   // ---- Snake ----
-  const snakeSeen = () => !!game.card && game.card.isConnected && !$('#widgets').hidden && !document.hidden && gameState().tab === 'snake';
+  const snakeSeen = () => gameSeen('snake');
   function snakePaint(pane) {
     const s = gx.snake, body = new Set(s.body);
     pane.querySelectorAll('.s-cell').forEach((c, i) => { c.className = 's-cell' + (i === s.body[0] ? ' head' : body.has(i) ? ' body' : i === s.food ? ' food' : ''); });
@@ -13190,7 +14026,7 @@
   // ---- the tabs across the Games card ----
   // sixteen games in four groups (2.7; Chess 3.0.1 test 3): a row of groups, then the games of the group shown
   const GAME_TABS = [['2048', '2048', 'puzzles'], ['mines', 'Mines', 'puzzles'], ['sudoku', 'Sudoku', 'puzzles'], ['words', 'Words', 'puzzles'], ['pairs', 'Pairs', 'puzzles'], ['spot', 'Spot it', 'puzzles'], ['quiz', 'Quiz', 'puzzles'],
-    ['xo', 'X and O', 'board'], ['four', 'Four in a row', 'board'], ['chess', 'Chess', 'board'], ['dice', 'Dice', 'board'],
+    ['xo', 'Tic-tac-toe', 'board'], ['four', 'Four in a row', 'board'], ['chess', 'Chess', 'board'], ['dice', 'Dice', 'board'],
     ['sol', 'Solitaire', 'cards'], ['snap', 'Snap', 'cards'], ['hearts', 'Hearts', 'cards'],
     ['snake', 'Snake', 'arcade'], ['blocks', 'Blocks', 'arcade']];
   const GAME_GROUPS = [['puzzles', 'Puzzles'], ['board', 'Board'], ['cards', 'Cards'], ['arcade', 'Arcade']];
@@ -13208,6 +14044,7 @@
     moreTabShown(card, g.tab);
     cardsTabShown(card, g.tab);
     chessTabShown(card, g.tab);
+    gameFit();
   }
   function gamesTabs(card) {
     const wrap = el('div', 'g-nav');
@@ -13724,6 +14561,7 @@
     const x = el('button', 'icon-btn', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close');
     head.append(h, x);
     const body = el('div', 'dbg-body');
+    let drawing = false; // the small pictures of the living ones
     const close = () => { over.remove(); deskBgBox = null; };
     x.onclick = close;
     over.addEventListener('mousedown', (e) => { if (e.target === over) close(); });
@@ -13732,10 +14570,10 @@
       const bg = cleanDeskBg(state.settings.deskBg);
       body.replaceChildren();
       const swatches = el('div', 'dbg-swatches');
-      const sw = (label, css, on, fn) => {
+      const sw = (label, css, on, fn, live) => {
         const b = el('button', 'dbg-sw' + (on ? ' on' : ''));
         b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', String(on));
-        b.style.background = css;
+        b.style.background = css; if (live) b.dataset.live = live;
         b.append(el('span', null, label));
         b.onclick = () => { fn(); paint(); };
         swatches.append(b);
@@ -13745,7 +14583,8 @@
       // living wallpapers: drawn by Helium, so they need no internet (76-looks.js)
       const living = el('div', 'dbg-swatches');
       const still = swatches.children.length;
-      for (const [id] of Wall.LIVE) sw(Wall.nameOf(id, wallLight()), wallThumb(id) ? `url("${wallThumb(id)}") center / cover` : Wall.css(id, 22), bg.kind === 'live' && bg.live === id, () => setDeskBg({ kind: 'live', live: id }));
+      for (const [id] of Wall.LIVE) sw(Wall.nameOf(id, wallLight()), wallThumb(id) ? `url("${wallThumb(id)}") center / cover` : Wall.css(id, 22), bg.kind === 'live' && bg.live === id, () => setDeskBg({ kind: 'live', live: id }), id);
+      if (!drawing) { drawing = true; const light = wallLight(); wallThumbsDraw((id, url) => { const b = body.querySelector(`.dbg-sw[data-live="${id}"]`); if (b && light === wallLight()) b.style.background = `url("${url}") center / cover`; }, () => over.isConnected); }
       living.append(...[...swatches.children].slice(still));
       const liveHead = el('h3', 'dcu-h', 'Living');
       const dayRow = el('div', 'dbg-own');
@@ -17695,7 +18534,7 @@
   const FOUR_THINK_MS = 250;
   const SPOT_LIVES = 3;
   const WORD_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-  const blSeen = () => !!game.card && game.card.isConnected && !$('#widgets').hidden && !document.hidden && gameState().tab === 'blocks';
+  const blSeen = () => gameSeen('blocks');
   const pane = (id) => { const p = el('div', 'g-pane'); p.dataset.game = id; return p; };
   const fresh = (fn) => { const b = el('button', 'btn ghost wg-mini', 'New game'); b.onclick = fn; return b; };
 
@@ -17844,36 +18683,39 @@
   }
 
   // ---- Four in a row ----
-  function foScore() { const g = gBest(); g.four = g.four && typeof g.four === 'object' ? g.four : { w: 0, l: 0, d: 0 }; return g.four; }
+  // Against the computer (easy or good), or two people taking turns at one board (3.7.0)
+  const foTwo = () => gBest().fourLevel === 'two';
+  function foScore() { const g = gBest(), k = foTwo() ? 'four2' : 'four'; g[k] = g[k] && typeof g[k] === 'object' ? g[k] : { w: 0, l: 0, d: 0 }; return g[k]; }
   function foPaint(p) {
-    const s = gy.fo, wins = new Set(s.win ? s.win.cells : []);
+    const s = gy.fo, two = foTwo(), wins = new Set(s.win ? s.win.cells : []);
+    p.dataset.turn = s.win ? '' : String(s.turn);
     p.querySelectorAll('.fo-cell').forEach((c, i) => { c.className = 'fo-cell' + (s.b[i] ? ` p${s.b[i]}` : '') + (wins.has(i) ? ' win' : '') + (i === s.last ? ' last' : ''); });
-    p.querySelectorAll('.fo-col').forEach((b, c) => { b.disabled = !Games2.four.open(s, c) || s.turn !== 1; });
+    p.querySelectorAll('.fo-col').forEach((b, c) => { b.disabled = !Games2.four.open(s, c) || (s.turn !== 1 && !two); });
     const sc = foScore();
-    p.querySelector('.fo-note').textContent = s.win ? (s.win.who === 1 ? 'You win!' : s.win.who === 2 ? 'The computer wins.' : 'A draw.') : s.turn === 1 ? 'Your turn (you are yellow): click a column or press 1–7' : 'Thinking…';
-    p.querySelector('.fo-best').textContent = `You ${sc.w} · Computer ${sc.l} · Draws ${sc.d}`;
+    p.querySelector('.fo-note').textContent = two ? (s.win ? (s.win.who ? `${s.win.who === 1 ? 'Yellow' : 'Red'} wins!` : 'A draw.') : `${s.turn === 1 ? 'Yellow' : 'Red'} to play`) : s.win ? (s.win.who === 1 ? 'You win!' : s.win.who === 2 ? 'The computer wins.' : 'A draw.') : s.turn === 1 ? 'Your turn (you are yellow): click a column or press 1–7' : 'Thinking…';
+    p.querySelector('.fo-best').textContent = two ? `Yellow ${sc.w} · Red ${sc.l} · Draws ${sc.d}` : `You ${sc.w} · Computer ${sc.l} · Draws ${sc.d}`;
   }
   function foEnd(p) {
     const s = gy.fo;
     if (!s.win) return;
     const sc = foScore();
-    if (s.win.who === 1) { sc.w++; petReact('Four in a row!'); } else if (s.win.who === 2) sc.l++; else sc.d++;
+    if (s.win.who === 1) { sc.w++; if (!foTwo()) petReact('Four in a row!'); } else if (s.win.who === 2) sc.l++; else sc.d++;
     save();
   }
   function foPlay(p, c) {
     const s = gy.fo;
-    if (s.turn !== 1 || !Games2.four.open(s, c)) return;
+    if ((s.turn !== 1 && !foTwo()) || !Games2.four.open(s, c)) return;
     gy.fo = Games2.four.play(s, c);
     foEnd(p);
     foPaint(p);
-    if (!gy.fo.win) foReply(p);
+    if (!gy.fo.win && !foTwo()) foReply(p);
   }
   function foReply(p) {
     clearTimeout(gy.foTimer);
     gy.foTimer = setTimeout(() => {
       gy.foTimer = 0;
-      if (!gy.fo || gy.fo.win || gy.fo.turn !== 2) return;
-      gy.fo = Games2.four.play(gy.fo, Games2.four.best(gy.fo, 5, Math.random));
+      if (!gy.fo || gy.fo.win || gy.fo.turn !== 2 || foTwo()) return;
+      gy.fo = Games2.four.play(gy.fo, Games2.four.best(gy.fo, gBest().fourLevel === 'easy' ? 2 : 5, Math.random));
       foEnd(p);
       if (p.isConnected) foPaint(p);
     }, FOUR_THINK_MS);
@@ -17885,10 +18727,15 @@
     gy.fo = Games2.four.start(g.fourFirst);
     save();
     foPaint(p);
-    if (gy.fo.turn === 2) foReply(p);
+    if (gy.fo.turn === 2 && !foTwo()) foReply(p);
   }
   function fourPane() {
-    const p = pane('four');
+    const p = pane('four'), top = el('div', 'g-top'), level = el('select', 'input wg-mini g-level');
+    level.setAttribute('aria-label', 'Who plays');
+    for (const [v, t] of [['good', 'Computer: good'], ['easy', 'Computer: easy'], ['two', 'Two players']]) { const o = el('option', null, t); o.value = v; level.append(o); }
+    level.value = ['easy', 'two'].includes(gBest().fourLevel) ? gBest().fourLevel : 'good';
+    level.onchange = () => { gBest().fourLevel = level.value; save(); foNew(p); };
+    top.append(el('span', 'set-hint fo-note'), level);
     const cols = el('div', 'fo-cols');
     for (let c = 0; c < 7; c++) {
       const b = el('button', 'fo-col', '▼');
@@ -17903,8 +18750,8 @@
     for (let i = 0; i < 42; i++) { const c = el('div', 'fo-cell'); c.onclick = () => foPlay(p, i % 7); grid.append(c); }
     p.addEventListener('keydown', (e) => { if (/^[1-7]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); foPlay(p, Number(e.key) - 1); } });
     const foot = el('div', 'fg-foot');
-    foot.append(el('span', 'set-hint fo-note'), el('span', 'set-hint fo-best'), fresh(() => foNew(p)));
-    p.append(cols, grid, foot);
+    foot.append(el('span', 'set-hint fo-best'), fresh(() => foNew(p)));
+    p.append(top, cols, grid, foot);
     gy.fo = Games2.four.start(1);
     foPaint(p);
     return p;
@@ -18072,7 +18919,10 @@
       b.onclick = open[1];
       head.append(b);
     }
-    c.append(head, ...body.filter(Boolean));
+    // only this part scrolls: the line to drag the card by and its corner stay where they are
+    const inner = el('div', 'hd-body');
+    inner.append(...body.filter(Boolean));
+    c.append(head, inner);
     return c;
   }
   // the clock from Widgets, and the places of the world clock beside it
@@ -18116,7 +18966,7 @@
     clock.setAttribute('aria-label', `The time is ${tm(now)}`);
     const look = deskLook();
     hero.dataset.clock = look.clock;
-    left.append(...[look.greet ? el('div', 'hd-greet', look.name ? `${greeting(now)}, ${pvText(look.name)}` : greeting(now)) : null, look.clock === 'off' ? null : clock].filter(Boolean), el('div', 'hd-date', now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })));
+    left.append(...[look.greet ? el('div', 'hd-greet', look.name && !PV.on ? `${greeting(now)}, ${look.name}` : greeting(now)) : null, look.clock === 'off' ? null : clock].filter(Boolean), el('div', 'hd-date', now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })));
     if (look.quote) left.append(quoteLine(now));
     const self = vPosts().filter((p) => p.pinned && textOf(p.html));
     if (self.length) {
@@ -18330,6 +19180,7 @@
       grid.append(c);
     }
     if (places) freePut(grid, places);
+    freeEdges(grid);
     dash.append(hdHero(), grid, projectsStrip(), el('h2', 'hd-apps-h', 'Your programs'));
     return dash;
   }
@@ -18798,7 +19649,7 @@
   const SEATS = ['You', 'Left', 'Across', 'Right'];
   const czPane = (id) => { const p = el('div', 'g-pane'); p.dataset.game = id; return p; };
   const czFresh = (fn, label = 'New game') => { const b = el('button', 'btn ghost wg-mini', label); b.type = 'button'; b.onclick = fn; return b; };
-  const czSeen = (tab) => !!game.card && game.card.isConnected && !$('#widgets').hidden && !document.hidden && gameState().tab === tab;
+  const czSeen = (tab) => gameSeen(tab);
   const czRec = (key, init) => { const g = gBest(); g[key] = g[key] && typeof g[key] === 'object' ? g[key] : init; return g[key]; };
   // one playing card as a button: rank and suit, red or black, or its back
   function pcard(c, opts = {}) {
@@ -18815,27 +19666,30 @@
   }
   const slot = (label) => { const s = el('button', 'pc slot'); s.type = 'button'; s.setAttribute('aria-label', label); return s; };
 
-  // ---- X and O ----
+  // ---- Tic-tac-toe (called X and O until 3.7.0) ----
+  // Against the computer, or two people taking turns at one board (xoLevel: 'two')
+  const xoTwo = () => gBest().xoLevel === 'two';
   function xoPaint(p) {
-    const s = gz.xo, line = new Set(s.win ? s.win.line : []), rec = czRec('xo', { w: 0, l: 0, d: 0 });
+    const s = gz.xo, two = xoTwo(), line = new Set(s.win ? s.win.line : []), rec = czRec(two ? 'xo2' : 'xo', { w: 0, l: 0, d: 0 });
+    p.dataset.turn = s.win ? '' : String(s.turn);
     p.querySelectorAll('.xo-cell').forEach((b, i) => {
       b.textContent = s.b[i] === 1 ? '✕' : s.b[i] === 2 ? '○' : '';
       b.className = 'xo-cell' + (s.b[i] ? ` p${s.b[i]}` : '') + (line.has(i) ? ' win' : '');
-      b.disabled = !!s.b[i] || !!s.win || s.turn !== 1;
-      b.setAttribute('aria-label', `Square ${i + 1}: ${s.b[i] === 1 ? 'yours' : s.b[i] === 2 ? 'the computer’s' : 'empty'}`);
+      b.disabled = !!s.b[i] || !!s.win || (s.turn !== 1 && !two);
+      b.setAttribute('aria-label', `Square ${i + 1}: ${s.b[i] ? (two ? (s.b[i] === 1 ? 'cross' : 'nought') : s.b[i] === 1 ? 'yours' : 'the computer’s') : 'empty'}`);
     });
-    p.querySelector('.xo-note').textContent = s.win ? (s.win.who === 1 ? 'You win!' : s.win.who === 2 ? 'The computer wins.' : 'A draw.') : s.turn === 1 ? 'Your turn (you are ✕): click a square or press 1–9' : 'Thinking…';
-    p.querySelector('.xo-best').textContent = `You ${rec.w} · Computer ${rec.l} · Draws ${rec.d}`;
+    p.querySelector('.xo-note').textContent = two ? (s.win ? (s.win.who ? `${s.win.who === 1 ? '✕' : '○'} wins!` : 'A draw.') : `${s.turn === 1 ? '✕' : '○'} to play`) : s.win ? (s.win.who === 1 ? 'You win!' : s.win.who === 2 ? 'The computer wins.' : 'A draw.') : s.turn === 1 ? 'Your turn (you are ✕): click a square or press 1–9' : 'Thinking…';
+    p.querySelector('.xo-best').textContent = two ? `✕ ${rec.w} · ○ ${rec.l} · Draws ${rec.d}` : `You ${rec.w} · Computer ${rec.l} · Draws ${rec.d}`;
   }
   function xoAfter(p) {
-    const s = gz.xo;
+    const s = gz.xo, two = xoTwo();
     if (s.win) {
-      const rec = czRec('xo', { w: 0, l: 0, d: 0 });
-      if (s.win.who === 1) { rec.w++; sfx('win'); petReact('Three in a row!'); } else if (s.win.who === 2) { rec.l++; sfx('lose'); } else rec.d++;
+      const rec = czRec(two ? 'xo2' : 'xo', { w: 0, l: 0, d: 0 });
+      if (two) { if (s.win.who === 1) rec.w++; else if (s.win.who === 2) rec.l++; else rec.d++; sfx('win'); } else if (s.win.who === 1) { rec.w++; sfx('win'); petReact('Three in a row!'); } else if (s.win.who === 2) { rec.l++; sfx('lose'); } else rec.d++;
       save();
     }
     xoPaint(p);
-    if (!s.win && s.turn === 2) {
+    if (!s.win && s.turn === 2 && !two) {
       clearTimeout(gz.xoTimer);
       gz.xoTimer = setTimeout(() => {
         gz.xoTimer = 0;
@@ -18857,14 +19711,14 @@
   function xoPane() {
     const p = czPane('xo');
     const grid = el('div', 'xo-grid');
-    const play = (i) => { if (gz.xo.turn !== 1 || gz.xo.win || gz.xo.b[i]) return; gz.xo = Games3.xo.play(gz.xo, i); sfx('click'); xoAfter(p); };
+    const play = (i) => { if ((gz.xo.turn !== 1 && !xoTwo()) || gz.xo.win || gz.xo.b[i]) return; gz.xo = Games3.xo.play(gz.xo, i); sfx('click'); xoAfter(p); };
     for (let i = 0; i < 9; i++) { const b = el('button', 'xo-cell'); b.type = 'button'; b.onclick = () => play(i); grid.append(b); }
     p.addEventListener('keydown', (e) => { if (/^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); play(Number(e.key) - 1); } });
     const level = el('select', 'input wg-mini g-level');
-    level.setAttribute('aria-label', 'How well the computer plays');
-    for (const [v, t] of [['hard', 'Never loses'], ['easy', 'Easy']]) { const o = el('option', null, t); o.value = v; level.append(o); }
-    level.value = gBest().xoLevel === 'easy' ? 'easy' : 'hard';
-    level.onchange = () => { gBest().xoLevel = level.value; save(); };
+    level.setAttribute('aria-label', 'Who plays');
+    for (const [v, t] of [['hard', 'Computer: never loses'], ['easy', 'Computer: easy'], ['two', 'Two players']]) { const o = el('option', null, t); o.value = v; level.append(o); }
+    level.value = ['easy', 'two'].includes(gBest().xoLevel) ? gBest().xoLevel : 'hard';
+    level.onchange = () => { gBest().xoLevel = level.value; save(); xoNew(p); };
     const top = el('div', 'g-top');
     top.append(el('span', 'set-hint xo-note'), level);
     const foot = el('div', 'fg-foot');
@@ -19382,7 +20236,7 @@
     const p = card.querySelector(`.g-pane[data-game="${tab}"]`);
     if (!p) return;
     if (tab === 'sol') { if (!gz.sol) solNew(p); else { solPaint(p); if (gz.solAt && !gz.solEnd) solClock(p); } }
-    if (tab === 'xo' && gz.xo && !gz.xo.win && gz.xo.turn === 2) xoAfter(p);
+    if (tab === 'xo' && gz.xo && !gz.xo.win && gz.xo.turn === 2 && !xoTwo()) xoAfter(p);
     if (tab === 'dice' && gz.pig && !gz.pig.win && gz.pig.turn === 2) pigAi(p);
     if (tab === 'hearts') { heartsPaint(p); heartsAi(p); }
     if (tab === 'quiz') quizPaint(p);
@@ -21646,8 +22500,8 @@
     screen: () => { lockScreen([{ at: Date.now() + 60000, title: 'x' }]); const ok = !!document.querySelector('.lock-screen input[type=password]') && document.body.classList.contains('is-locked'); document.querySelector('.lock-screen').remove(); document.body.classList.remove('is-locked'); return ok; },
   };
   // ---------- share files (2.7): .helium, and .helium-enc with a password (share.rs) ----------
-  // One item (an event or task, a board with its cards, a flashcard deck, a Life Note or a Lab
-  // notebook entry) saved as a file a friend with Helium can open. Ids are made fresh on the way
+  // One item (an event or task, a board with its cards, a flashcard deck, a Life Note, a Lab
+  // notebook entry, a portfolio or a project page) saved as a file a friend with Helium can open. Ids are made fresh on the way
   // in, and everything read from a file is checked like the data file is.
   // Version 2 (2.7 test 2) can carry the item's pictures, videos and sounds: `files` holds them in
   // base64 (share.rs packs them, 30 MB in all at most), and attachments refer to them by name.
@@ -21656,7 +22510,7 @@
   const SHARE_FORMAT = 'helium-share';
   const SHARE_VERSION = 2;
   const SHARE_ATTACH_MAX = 20; // on one event, card or Life Note
-  const SHARE_KINDS = { event: 'event or task', board: 'board', deck: 'flashcard deck', life: 'Life Note', notebook: 'notebook entry' };
+  const SHARE_KINDS = { event: 'event or task', board: 'board', deck: 'flashcard deck', life: 'Life Note', notebook: 'notebook entry', folio: 'portfolio', page: 'page' };
   const SHARE_MAX_ITEMS = 5000;
   const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
   const dateLike = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(v) ? v : '');
@@ -21670,13 +22524,17 @@
     const add = (o) => { for (const a of (o && o.attach) || []) out.push(a.file); };
     add(it.event); add(it.life);
     for (const c of Array.isArray(it.cards) ? it.cards : []) { add(c); if (c.frontImg) out.push(c.frontImg); if (c.backImg) out.push(c.backImg); }
-    return [...new Set(out.filter((x) => typeof x === 'string'))];
+    if (it.folio) { out.push(it.folio.cover); for (const x of Array.isArray(it.folio.items) ? it.folio.items : []) for (const m of (x && Array.isArray(x.media) && x.media) || []) out.push(m && m.file); }
+    for (const p of Array.isArray(it.pages) ? it.pages : []) if (p) out.push(...PG.filesIn(p));
+    return [...new Set(out.filter((x) => typeof x === 'string' && x))];
   }
   // the same document with the references left out (sharing without attachments)
   function shareDropFiles(doc) {
     const d = JSON.parse(JSON.stringify(doc));
     const it = d.items || {};
     for (const o of [it.event, it.life, ...(Array.isArray(it.cards) ? it.cards : [])]) if (o) { delete o.attach; delete o.frontImg; delete o.backImg; }
+    if (it.folio) { it.folio.cover = ''; for (const x of it.folio.items) x.media = []; }
+    if (it.pages) for (const p of it.pages) { delete p.banner; p.html = p.html.replace(/<img\b[^>]*\bdata-file=[^>]*>/g, ''); }
     delete d.files;
     d.version = 1; // nothing in it needs version 2
     return d;
@@ -21685,6 +22543,7 @@
   async function shareUnpackFiles(doc) {
     const map = new Map();
     const files = doc && doc.files && typeof doc.files === 'object' ? doc.files : {};
+    if (doc && doc.kind === 'page') return pgUnpack(shareFileNames(doc), files);
     if (!api || !api.shareUnpack) return map;
     for (const name of shareFileNames(doc)) {
       const f = files[name];
@@ -21704,10 +22563,12 @@
       items = { board: { name: item.name, lists: item.lists.map((l) => ({ id: l.id, name: l.name })) }, cards: cards.map((c) => ({ ...shareEvent(c), list: c.list })) };
     } else if (kind === 'deck') items = { deck: { name: item.name }, cards: FLASH().cards.filter((c) => c.deck === item.id).map((c) => ({ front: c.front, back: c.back, ...(c.frontImg ? { frontImg: c.frontImg } : {}), ...(c.backImg ? { backImg: c.backImg } : {}) })) };
     else if (kind === 'life') items = { life: withAttach({ title: item.title, html: item.html, tags: item.tags || [] }, item.attach) };
+    else if (kind === 'folio') items = { folio: Folio.toShare(item) };
+    else if (kind === 'page') items = { pages: PG.toShare(vPages().filter((p) => p.id === item.id || (!pvItemHidden(p) && !pvItemHidden(p, 'body') && !p.sensitive)), item.id, item.inside) }; // a Sensitive page inside does not leave with it
     else if (kind === 'notebook') items = { entry: { title: item.title, date: item.date, tags: item.tags, body: item.body } };
     return { format: SHARE_FORMAT, version: SHARE_VERSION, app: 'Helium Workspace', publisher: 'Helium U Studios', kind, created: new Date().toISOString(), items };
   }
-  const shareTitle = (kind, item) => (kind === 'event' || kind === 'life' || kind === 'notebook' ? item.title : item.name) || 'Shared';
+  const shareTitle = (kind, item) => (kind === 'event' || kind === 'life' || kind === 'notebook' || kind === 'page' ? item.title : item.name) || 'Shared';
 
   // "Share as a file…": a plain .helium, or a .helium-enc with a password of its own
   function shareAsFile(kind, item) {
@@ -21730,16 +22591,18 @@
       const fLab = el('label', 'lock-tick'); fLab.htmlFor = 'share-files';
       fLab.append(fTick, document.createTextNode(` Include its pictures, videos and sounds (${plural(names.length, 'file')}, up to 30 MB in all)`));
       fLab.hidden = !names.length;
-      box.append(el('p', null, `A file your friend opens in Helium (Import › Helium share file). It holds this ${SHARE_KINDS[kind]} only.`), fLab, lab, pws, msg, foot);
+      box.append(el('p', null, `A file your friend opens in Helium (Import › Helium share file). It holds this ${SHARE_KINDS[kind]} only.${kind === 'folio' ? ' Entries marked “Only for you” and files from your Library are not in it.' : kind === 'page' ? ' The cards it is linked to, and your bookmarks, are not in it.' : ''}`), fLab, lab, pws, msg, foot);
       box.onsubmit = async (e) => {
         e.preventDefault();
         let doc, skipped = 0;
         if (names.length && fTick.checked) {
           go.disabled = true; msg.textContent = 'Packing the files…';
           try {
-            const packed = await api.sharePack(names);
+            const packed = kind === 'page' ? await pgPack(names) : await api.sharePack(names);
             doc = { ...doc0, files: packed.files || {} };
-            skipped = (packed.skipped || []).length;
+            // pictures of a portfolio that did not fit go in smaller, as they do on its web page
+            const left = kind === 'folio' ? await pfPackSmall(item, packed) : packed.skipped || [];
+            skipped = left.length;
           } catch (err) { msg.textContent = String(err && err.message || err); go.disabled = false; return; }
           go.disabled = false; msg.textContent = '';
         } else doc = shareDropFiles(doc0);
@@ -21885,9 +22748,30 @@
       save(); undoable(`Added “${n.title}” to the Lab notebook.`, before);
       return { done: `Added “${n.title}” to the Lab notebook.` };
     }
+    if (doc.kind === 'folio') {
+      if (state.folios.length >= Folio.MAX.folios) return { error: `there is room for ${Folio.MAX.folios} portfolios.` };
+      const p = Folio.fromShare(it.folio, { id: uid, html: (h) => sanitize(str(h, Folio.MAX.html)), file: (n) => files.get(n), now: new Date().toISOString() });
+      if (!p) return { error: 'the portfolio in it is damaged.' };
+      state.folios.push(p); pfUI.id = p.id; pfUI.words = pfUI.skill = '';
+      if (state.mode !== 'portfolio') setMode('portfolio');
+      save(); render(); undoable(`Added the portfolio “${p.name}” with ${pfCount(p.items.length)}.`, before);
+      return { done: `Added the portfolio “${p.name}”.` };
+    }
+    if (doc.kind === 'page') {
+      if (!state.workspaces.length) state.workspaces.push({ id: uid(), name: 'Shared', boards: [] });
+      const w = prNow() || state.workspaces[0], got = PG.fromShare(it.pages, { id: uid, html: (h) => sanitize(h, { pages: true }), file: (n) => (files.has(n) ? files.get(n).file : ''), ws: w.id, column: prColumns(w)[0].id, now: new Date().toISOString() });
+      if (!got) return { error: 'the page in it is damaged.' };
+      const pos = state.pages.reduce((m, p) => (p.ws === w.id ? Math.max(m, p.pos + 1, p.order + 1) : m), 0);
+      for (const p of got) { p.pos += pos; p.order += pos; if (Paper.cleanIcon(p.icon)) p.icon = Paper.cleanIcon(p.icon); else delete p.icon; }
+      state.pages.push(...got);
+      const first = got.find((p) => !p.parent);
+      save(); undoable(`Added the page “${first.title || 'Untitled page'}” to “${w.name}”.`, before);
+      pgOpen(first.id);
+      return { done: `Added the page “${first.title || 'Untitled page'}” to “${w.name}”.` };
+    }
     return { error: 'it holds something this version does not know.' };
   }
-  window.heliumDiagnostics.share = { doc: (kind, i) => shareDoc(kind, kind === 'event' ? state.events[i] : kind === 'deck' ? FLASH().decks[i] : kind === 'life' ? LIFE().posts[i] : kind === 'notebook' ? state.lab.notebook[i] : allBoards()[i].b), add: (doc) => shareAdd(doc), import: () => importShare(), names: (doc) => shareFileNames(doc), addWithFiles: async (doc) => shareAdd(doc, await shareUnpackFiles(doc)) };
+  window.heliumDiagnostics.share = { doc: (kind, i) => shareDoc(kind, kind === 'event' ? state.events[i] : kind === 'deck' ? FLASH().decks[i] : kind === 'life' ? LIFE().posts[i] : kind === 'notebook' ? state.lab.notebook[i] : kind === 'folio' ? state.folios[i] : kind === 'page' ? { ...state.pages[i], inside: true } : allBoards()[i].b), add: (doc) => shareAdd(doc), import: () => importShare(), names: (doc) => shareFileNames(doc), addWithFiles: async (doc) => shareAdd(doc, await shareUnpackFiles(doc)) };
   // for the scripted tests: open the Share as a file dialog for an event id or a deck, and make a deck
   window.shareAsFileForTest = (kind, x) => shareAsFile(kind, kind === 'event' ? state.events.find((e) => e.id === x) : x);
   window.shareDeckForTest = (name, pairs) => { const d = { id: uid(), name }; FLASH().decks.push(d); for (const [f, b] of pairs) addFlashCard(d.id, f, b); save(); return d; };
@@ -21916,7 +22800,8 @@
   }
   function repaintHabits() {
     const desk = document.querySelector('.hd-card.hd-habits');
-    if (desk) desk.replaceWith(hdHabits()); // its "2 of 3 today" line too
+    // its "2 of 3 today" line too; the card itself stays, with its place and its handles
+    if (desk) desk.querySelector('.hd-body').replaceChildren(...hdHabits().querySelector('.hd-body').childNodes);
     document.querySelectorAll('.hb-list.hb-compact').forEach((n) => n.replaceWith(habitList(true)));
   }
   function habitList(compact) {
@@ -22296,12 +23181,25 @@
       pre.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); codeEdit(pre, body); } };
     }
     loadMonaco().then((monaco) => {
+      monaco.editor.setTheme(codeTheme()); // else the first block of a dark page has the colours of a light one
       for (const pre of blocks) {
         if (!pre.isConnected) continue;
         const text = codeTextOf(pre);
         monaco.editor.colorize(text, codeLang(pre.dataset.lang)[2], { tabSize: 4 }).then((html) => { if (pre.isConnected) pre.innerHTML = html; }).catch(() => {});
       }
     }).catch(() => { /* shown as plain text */ });
+  }
+  // code that is only read: coloured, and with a button to copy it
+  function codePaint(body) {
+    for (const pre of body.querySelectorAll('pre')) {
+      const text = codeTextOf(pre), copy = el('button', 'code-copy', 'Copy');
+      copy.type = 'button';
+      copy.onclick = () => navigator.clipboard.writeText(text).then(() => { copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1200); }, () => toast('Could not copy it.'));
+      const box = el('div', 'code-box');
+      pre.replaceWith(box); box.append(pre, copy);
+      if (!pre.dataset.lang || pre.dataset.lang === 'plaintext' || text.length > CODE_MAX / 4) continue;
+      loadMonaco().then((monaco) => { if (!pre.isConnected) return null; monaco.editor.setTheme(codeTheme()); return monaco.editor.colorize(text, codeLang(pre.dataset.lang)[2], { tabSize: 4 }); }).then((html) => { if (html && pre.isConnected) pre.innerHTML = html; }).catch(() => { /* shown as plain text */ });
+    }
   }
   // a new block at the caret, then straight into the editor
   function codeInsert(body) {
@@ -22928,9 +23826,19 @@
       dock: o.dock !== false, dockSections: o.dockSections !== false, dockGrow: o.dockGrow !== false, dockSet: o.dockSet === true,
       // 3.3.2: the Dock in every section, hiding, badges, its order; and cards placed by hand (78-free-cards.js)
       dockAll: o.dockAll !== false, dockHide: o.dockHide === true, dockBadges: o.dockBadges !== false,
-      dockSecs: Array.isArray(o.dockSecs) ? [...new Set(o.dockSecs.filter((x) => DOCK_SECTIONS.includes(x)))] : [...DOCK_SECTIONS],
+      dockSecs: dockSecsOf(o), dockHas: [...DOCK_SECTIONS],
       dockOrder: [...new Set((Array.isArray(o.dockOrder) ? o.dockOrder : []).filter((x) => typeof x === 'string' && x.length <= 64))].slice(0, 60),
       free: o.free === true, place: CardGrid.clean(o.place, [...known]), v: DESK_LOOK_VERSION };
+  }
+  // The sections in the Dock. One that did not exist when the look was saved (dockHas; Portfolio before
+  // 3.7.0) is added once, before Settings; what was taken off on purpose stays off.
+  function dockSecsOf(o) {
+    if (!Array.isArray(o.dockSecs)) return [...DOCK_SECTIONS];
+    const has = Array.isArray(o.dockHas) ? o.dockHas : DOCK_SECTIONS.filter((x) => x !== 'portfolio');
+    const secs = [...new Set(o.dockSecs.filter((x) => DOCK_SECTIONS.includes(x)))];
+    const add = DOCK_SECTIONS.filter((x) => !has.includes(x) && !secs.includes(x)), at = secs.indexOf('settings');
+    if (secs.length) secs.splice(at < 0 ? secs.length : at, 0, ...add);
+    return secs;
   }
   function cleanDeskPins(p) {
     const out = [], seen = new Set();
@@ -23135,7 +24043,7 @@
       const greet = switchCtl(look.greet, (v) => setDeskLook({ greet: v }));
       const name = el('input', 'dcu-nameinput'); name.maxLength = DESK_NAME_MAX; name.placeholder = 'Your name (optional)'; name.value = look.name; name.setAttribute('aria-label', 'Name in the greeting');
       name.onchange = () => setDeskLook({ name: name.value });
-      const g = el('div', 'dcu-greet'); g.append(greet, name);
+      const g = el('div', 'dcu-greet'); g.append(greet, ...(PV.on ? [] : [name])); // your name is not in the page while Private is on
       body.append(line('Greeting', g, 'Good morning, and your name if you like. Kept on this computer only'),
         line('Quote', switchCtl(look.quote, (v) => setDeskLook({ quote: v })), 'A line from history under the greeting. Click it for another'),
         line('Quick actions', switchCtl(look.acts, (v) => setDeskLook({ acts: v })), '+ Event, + Task and the rest'),
@@ -24193,7 +25101,7 @@ boxplot(len ~ dose, data = ToothGrowth)
   // be shown full screen, and saved as one web page, as a PDF or as a document. What one may hold and
   // the web page are in web/folio.js (pure, tested); pictures are in the media folder with the rest.
   // Ownership: `pfUI` only holds what is chosen. A dialog's players end with the dialog.
-  const PF_PIC_PX = 1600, PF_PIC_KEEP = 600 * 1024, PF_CLIP_MAX = 20 * 1024 * 1024, PF_PAGE_MAX = 80 * 1024 * 1024;
+  const PF_PIC_PX = 1600, PF_PIC_KEEP = 600 * 1024, PF_CLIP_MAX = 20 * 1024 * 1024, PF_PAGE_MAX = 80 * 1024 * 1024, PF_FILE_MAX = 46 * 1024 * 1024;
   const pfUI = { id: null, words: '', skill: '', drag: null, show: null };
   const vFolios = () => (PV.on ? state.folios.filter((p) => !p.hide) : state.folios);
   const pfNow = () => vFolios().find((p) => p.id === pfUI.id) || vFolios()[0] || null;
@@ -24213,7 +25121,7 @@ boxplot(len ~ dose, data = ToothGrowth)
     const t = $('#view .pf-name'); if (t) { t.focus(); t.select(); }
     return undefined;
   }
-  const pfKindMenu = (x, y) => showMenu(x, y, Folio.KINDS.map(([id, name, tip]) => ({ label: `${name}: ${tip.toLowerCase()}`, fn: () => pfNew(id) })));
+  const pfKindMenu = (x, y) => showMenu(x, y, [...Folio.KINDS.map(([id, name, tip]) => ({ label: `${name}: ${tip.toLowerCase()}`, fn: () => pfNew(id) })), null, { label: 'Open one that was sent to you…', fn: () => importShare() }]);
   function pfCopy(p) { const before = snapshot(), c = Folio.clean([{ ...structuredClone(p), id: uid(), name: `${p.name} (copy)` }])[0]; c.items.forEach((x) => { x.id = uid(); }); state.folios.splice(state.folios.indexOf(p) + 1, 0, c); pfUI.id = c.id; pfTouch(c, `Copied “${p.name}”`, before); render(); }
   function pfDelete(p) { const before = snapshot(); state.folios = state.folios.filter((x) => x.id !== p.id); pfUI.id = null; save(); undoable(`Deleted the portfolio “${p.name}”`, before); render(); }
   function pfShift(p, by) { const i = state.folios.indexOf(p), j = i + by; if (j < 0 || j >= state.folios.length) return; [state.folios[i], state.folios[j]] = [state.folios[j], state.folios[i]]; save(); render(); }
@@ -24233,7 +25141,7 @@ boxplot(len ~ dose, data = ToothGrowth)
   function pfWelcome() {
     const w = el('div', 'pf-none'); w.append(el('h2', null, 'Portfolios'), el('p', 'set-hint', 'Collect what you have made and done, and show it as a page of its own. Make as many as you need: one for each job, course or client.'));
     const row = el('div', 'pf-kinds'); for (const [id, name, tip] of Folio.KINDS) { const b = pfBtn('pf-kind', '', '', () => pfNew(id)); b.dataset.kind = id; b.append(el('b', null, name), el('span', null, tip)); row.append(b); }
-    w.append(row); return w;
+    w.append(row, pfBtn('btn ghost pf-got', 'Open one that was sent to you…', 'A .helium or .helium-enc file', () => importShare())); return w;
   }
   function pfSide(now) {
     const side = $('#side-portfolio'); if (!side) return;
@@ -24245,13 +25153,12 @@ boxplot(len ~ dose, data = ToothGrowth)
     }
   }
   function pfMenu(p, x, y) {
-    showMenu(x, y, [{ label: 'Make a copy', fn: () => pfCopy(p) }, { label: 'Move up', fn: () => pfShift(p, -1) }, { label: 'Move down', fn: () => pfShift(p, 1) }, { label: `${p.hide ? '✓ ' : ''}Hide while Private is on`, fn: () => { if (p.hide) delete p.hide; else p.hide = true; save(); render(); } }, null, { label: 'Delete', fn: () => (p.items.length ? askConfirm(`Delete “${p.name}” with its ${pfCount(p.items.length)}?`, 'Delete', () => pfDelete(pfGet(p.id))) : pfDelete(p)) }]);
+    showMenu(x, y, [{ label: 'Share…', fn: () => pfShare(p) }, { label: 'Make a copy', fn: () => pfCopy(p) }, { label: 'Move up', fn: () => pfShift(p, -1) }, { label: 'Move down', fn: () => pfShift(p, 1) }, { label: `${p.hide ? '✓ ' : ''}Hide while Private is on`, fn: () => { if (p.hide) delete p.hide; else p.hide = true; save(); render(); } }, null, { label: 'Delete', fn: () => (p.items.length ? askConfirm(`Delete “${p.name}” with its ${pfCount(p.items.length)}?`, 'Delete', () => pfDelete(pfGet(p.id))) : pfDelete(p)) }]);
   }
   function pfBar(p) {
     const bar = el('div', 'pf-bar'), find = el('input', 'plain-input'); find.type = 'search'; find.placeholder = 'Find an entry'; find.setAttribute('aria-label', 'Find an entry'); find.value = pfUI.words; find.dataset.key = 'pf-find'; find.oninput = () => { pfUI.words = find.value; pfPaintParts(p); }; find.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape' && find.value) { e.preventDefault(); find.value = ''; find.oninput(); } };
     const seg = el('div', 'views pf-layout'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Layout'); for (const [id, name] of Folio.LAYOUTS) { const b = pfBtn(p.layout === id ? 'active' : '', name, '', () => { p.layout = id; pfTouch(p); renderPortfolio(); }); b.setAttribute('aria-pressed', String(p.layout === id)); seg.append(b); }
-    const at = (e) => { const r = e.currentTarget.getBoundingClientRect(); return [r.left, r.bottom + 4]; };
-    const share = pfBtn('btn', 'Share ▾', '', (e) => { const [x, y] = at(e); showMenu(x, y, [{ label: 'Save as a web page…', fn: () => pfSaveWeb(p) }, { label: 'Print or PDF…', fn: () => pfPrint(p) }, { label: 'Save as a document in the Library', fn: () => pfDocument(p) }]); }); share.setAttribute('aria-haspopup', 'menu');
+    const at = (e) => { const r = e.currentTarget.getBoundingClientRect(); return [r.left, r.bottom + 4]; }, share = pfBtn('btn', 'Share…', 'As a picture, text, a Helium file, a web page or a PDF', () => pfShare(p));
     bar.append(pfBtn('btn primary', '+ Entry', 'Something you made or did', () => pfEdit(p, null)), find, el('div', 'spacer'), seg, pfBtn('btn ghost', 'Look…', 'Colour and picture', () => pfLook(p)), pfBtn('btn ghost', 'Show', 'Full window, one entry at a time', () => pfShow(p, 0)), share, pfBtn('btn ghost wg-mini', '⋯', 'More', (e) => pfMenu(p, ...at(e))));
     return bar;
   }
@@ -24306,7 +25213,7 @@ boxplot(len ~ dose, data = ToothGrowth)
   function pfItemMenu(p, x, x0, y0) {
     const same = p.items.filter((i) => i.part === x.part), i = same.indexOf(x), change = (fn, msg) => () => { const before = snapshot(); fn(); pfTouch(p, msg, before); renderPortfolio(); };
     const go = (part, to) => change(() => { p.items = Folio.move(p.items, x.id, part, to); }, 'Moved an entry');
-    showMenu(x0, y0, [{ label: 'Open', fn: () => pfOpen(p, x.id) }, { label: 'Change…', fn: () => pfEdit(p, x) }, { label: x.star ? 'Take the star off' : 'Star it', fn: change(() => { if (x.star) delete x.star; else x.star = true; }) }, { label: `${x.own ? '✓ ' : ''}Only for you (not on the shared page)`, fn: change(() => { if (x.own) delete x.own; else x.own = true; }) }, null,
+    showMenu(x0, y0, [{ label: 'Open', fn: () => pfOpen(p, x.id) }, { label: 'Change…', fn: () => pfEdit(p, x) }, !x.own && { label: 'Share…', fn: () => pfShare(p, x) }, { label: x.star ? 'Take the star off' : 'Star it', fn: change(() => { if (x.star) delete x.star; else x.star = true; }) }, { label: `${x.own ? '✓ ' : ''}Only for you (not on the shared page)`, fn: change(() => { if (x.own) delete x.own; else x.own = true; }) }, null,
       i > 0 && { label: 'Move before', fn: go(x.part, same[i - 1].id) }, i < same.length - 1 && { label: 'Move after', fn: go(x.part, same[i + 2] ? same[i + 2].id : null) }, ...p.parts.filter((s) => s.id !== x.part).slice(0, 8).map((s) => ({ label: `Move to ${s.name}`, fn: go(s.id, null) })), null,
       { label: 'Make a copy', fn: change(() => { p.items.splice(p.items.indexOf(x) + 1, 0, { ...structuredClone(x), id: uid(), title: `${x.title} (copy)`.slice(0, 200) }); }, 'Copied an entry') }, { label: 'Delete', fn: change(() => { p.items = p.items.filter((q) => q !== x); }, `Deleted “${x.title || 'Untitled'}”`) }].filter((q) => q !== false));
   }
@@ -24332,7 +25239,7 @@ boxplot(len ~ dose, data = ToothGrowth)
   }
   function pfOpen(p, id) {
     const x = p.items.find((i) => i.id === id); if (!x) return; const order = p.parts.flatMap((s) => Folio.shown(p, s.id, pfUI.words, pfUI.skill)), i = order.indexOf(x), w = pfWindow(x.title || 'Untitled', 'pf-open'), go = (d) => { const n = order[i + d]; if (n) { w.close(); pfOpen(p, n.id); } };
-    const body = el('div', 'pf-openb'); if (x.media.length) body.append(pfMedia(x)); body.append(pfInside(p, x)); const foot = el('div', 'modal-foot'), a = pfBtn('btn ghost', '← Before', '', () => go(-1)), b = pfBtn('btn ghost', 'Next →', '', () => go(1)); a.disabled = i <= 0; b.disabled = i >= order.length - 1; foot.append(a, b, el('div', 'spacer'), pfBtn('btn primary', 'Change…', '', () => { w.close(); pfEdit(p, x); }));
+    const body = el('div', 'pf-openb'); if (x.media.length) body.append(pfMedia(x)); body.append(pfInside(p, x)); const foot = el('div', 'modal-foot'), a = pfBtn('btn ghost', '← Before', '', () => go(-1)), b = pfBtn('btn ghost', 'Next →', '', () => go(1)); a.disabled = i <= 0; b.disabled = i >= order.length - 1; foot.append(a, b, el('div', 'spacer'), ...(x.own ? [] : [pfBtn('btn ghost', 'Share…', '', () => { w.close(); pfShare(p, x); })]), pfBtn('btn primary', 'Change…', '', () => { w.close(); pfEdit(p, x); }));
     w.box.append(body, foot); w.over.addEventListener('keydown', (e) => { if (e.target.closest('video, audio, input')) return; if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); }); w.box.tabIndex = -1; w.box.focus();
   }
   function pfRows(links, max) { // web addresses, one below the other
@@ -24392,6 +25299,43 @@ boxplot(len ~ dose, data = ToothGrowth)
   }
 
   // ----- sharing it -----
+  // The same window an event has: a picture to paste into a chat, text, and files. `x`: only that entry
+  function pfShare(p, x = null) {
+    const what = x ? Folio.only(p, x) : p, w = pfWindow(x ? 'Share this entry' : 'Share this portfolio', 'pf-share'), cv = el('canvas'); cv.width = 1200; cv.height = 630; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `Picture of ${what.name}`);
+    const ready = pfCardDraw(cv, what, x), acts = el('div', 'share-actions'), left = p.items.filter((i) => i.own).length;
+    const act = (id, label, cls, tip, fn) => { const b = pfBtn(`btn ${cls}`, label, tip, async () => { if (id !== 'text' && !api) { toast('This needs the desktop app.'); return; } b.disabled = true; try { await ready; await fn(); } catch (e) { toast(`Could not share: ${e && e.message || e}`); } b.disabled = false; }); b.dataset.pfshare = id; acts.append(b); };
+    act('img', 'Copy image', 'primary', '', async () => { await api.copyImage(cv.toDataURL('image/png')); toast('Image copied. Paste it into iMessage, Discord or any chat.'); });
+    act('text', 'Copy text', '', '', async () => { const t = Folio.plain(what); if (api) await api.copyText(t); else await navigator.clipboard.writeText(t); toast('Copied as text. Paste it into any chat.'); });
+    act('helium', 'Helium file…', '', 'A file a friend opens in Helium, with or without a password. It lands in their Portfolio section.', async () => { w.close(); shareAsFile('folio', what); });
+    act('web', 'Web page…', '', 'One file for any browser', async () => { w.close(); await pfSaveWeb(what); });
+    act('pdf', 'Print or PDF…', '', '', async () => { w.close(); await pfPrint(what); });
+    act('png', 'Save image', 'ghost', '', async () => { if (await api.saveFile({ name: `${pfFile(what)}.png`, dataUrl: cv.toDataURL('image/png') })) toast('Image saved.'); });
+    act('doc', 'Document', 'ghost', 'A copy you can edit in the Library', async () => { w.close(); await pfDocument(what); });
+    w.box.append(cv, el('p', 'series-note', `Paste the image or text into iMessage, Discord or any chat. A Helium file opens in a friend’s Helium with its pictures; a web page opens for anyone.${!x && left ? ` ${left === 1 ? 'One entry is' : `${left} entries are`} marked “Only for you” and stay${left === 1 ? 's' : ''} out.` : ''}`), acts); acts.firstChild.focus();
+  }
+  // the picture: name and words on the left, up to four of its pictures on the right
+  async function pfCardDraw(cv, p, x) {
+    const c = cv.getContext('2d'), W = cv.width, H = cv.height, font = '"Segoe UI", system-ui, -apple-system, sans-serif', dark = '#12141b', items = p.items.filter((i) => !i.own);
+    const files = [...new Set([...(x || !p.cover ? [] : [p.cover]), ...items.flatMap((i) => i.media.filter((m) => m.kind === 'image').map((m) => m.file))])].slice(0, 4), pics = [];
+    for (const file of files) { try { const i = new Image(); i.src = await pfInline({ file, kind: 'image' }, 1200); await i.decode(); if (i.naturalWidth) pics.push(i); } catch (e) { console.warn('portfolio picture', e); } }
+    const g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, p.colour); g.addColorStop(1, dark); c.fillStyle = dark; c.fillRect(0, 0, W, H); c.globalAlpha = 0.62; c.fillStyle = g; c.fillRect(0, 0, W, H); c.globalAlpha = 1;
+    const box = (l, t, w, h, i) => { c.save(); c.beginPath(); c.roundRect(l, t, w, h, 20); c.clip(); const k = Math.max(w / i.naturalWidth, h / i.naturalHeight); c.drawImage(i, l + (w - i.naturalWidth * k) / 2, t + (h - i.naturalHeight * k) / 2, i.naturalWidth * k, i.naturalHeight * k); c.restore(); };
+    const L = 640, S = 510, gap = 14, half = (S - gap) / 2; // the pictures' place: a square at the right
+    if (pics.length === 1) box(L, 60, S, S, pics[0]); else if (pics.length === 2) { box(L, 60, S, half, pics[0]); box(L, 60 + half + gap, S, half, pics[1]); } else if (pics.length > 2) { box(L, 60, S, half, pics[0]); const n = pics.length - 1, w = (S - gap * (n - 1)) / n; pics.slice(1).forEach((i, k) => box(L + k * (w + gap), 60 + half + gap, w, half, i)); }
+    const wide = pics.length ? L - 60 - 44 : W - 120, wrap = (t, n) => { const out = []; let line = ''; for (const word of String(t).split(/\s+/)) { const next = line ? `${line} ${word}` : word; if (c.measureText(next).width <= wide || !line) line = next; else { out.push(line); line = word; } } if (line) out.push(line); const cut = out.length > n; return out.slice(0, n).map((l, i) => { let s = cut && i === n - 1 ? `${l}…` : l; while (c.measureText(s).width > wide && s.length > 2) s = `${s.slice(0, -2)}…`; return s; }); };
+    let y = 104; c.fillStyle = 'rgba(255, 255, 255, .78)'; c.font = `600 24px ${font}`; c.fillText(x ? (p.parts[0] ? p.parts[0].name : 'Entry').toUpperCase().slice(0, 34) : 'PORTFOLIO', 60, y);
+    c.fillStyle = '#fff'; c.font = `700 ${p.name.length > 26 ? 50 : 60}px ${font}`; for (const l of wrap(p.name, 3)) { y += p.name.length > 26 ? 60 : 70; c.fillText(l, 60, y); }
+    const sub = x ? [x.sub, Folio.dates(x), x.hours ? `${x.hours} hours` : ''].filter(Boolean).join(' · ') : p.line; c.font = `500 29px ${font}`; c.fillStyle = 'rgba(255, 255, 255, .92)'; if (sub) { y += 16; for (const l of wrap(sub, 2)) { y += 38; c.fillText(l, 60, y); } }
+    c.font = `400 25px ${font}`; c.fillStyle = 'rgba(255, 255, 255, .78)'; const more = x ? htmlLines(sanitize(x.html)).replace(/\s+/g, ' ').trim() : items.slice(0, 6).map((i) => i.title).filter(Boolean).join(' · '); if (more && y < H - 210) { y += 14; for (const l of wrap(more, Math.max(1, Math.min(4, Math.floor((H - 190 - y) / 34))))) { y += 34; c.fillText(l, 60, y); } }
+    let at = 60; c.font = `600 22px ${font}`; for (const [t] of Folio.skills({ items }).slice(0, 6)) { const w = c.measureText(t).width + 32; if (at + w > 60 + wide) break; c.fillStyle = 'rgba(255, 255, 255, .17)'; c.beginPath(); c.roundRect(at, H - 146, w, 40, 20); c.fill(); c.fillStyle = '#fff'; c.fillText(t, at + 16, H - 118); at += w + 10; }
+    c.fillStyle = 'rgba(255, 255, 255, .66)'; c.font = `600 22px ${font}`; const mark = logo.complete && logo.naturalWidth; if (mark) c.drawImage(logo, 60, H - 76, 34, 34); c.fillText(['Helium Workspace', x ? '' : pfCount(items.length)].filter(Boolean).join('  ·  '), mark ? 106 : 60, H - 51);
+  }
+  // The pictures a share file had no room for (30 MB), made smaller. Puts them into packed.files; gives back the names still left out
+  async function pfPackSmall(p, packed) {
+    const skipped = packed.skipped || [], left = []; if (!skipped.length) return left; const kinds = new Map([[p.cover, 'image'], ...p.items.flatMap((x) => x.media.map((m) => [m.file, m.kind]))]); let sum = Object.values(packed.files || {}).reduce((n, f) => n + f.data.length, 0);
+    for (const file of skipped) { let d = ''; if (kinds.get(file) === 'image') { try { d = await pfInline({ file, kind: 'image' }, PF_PIC_PX - 1); } catch (e) { console.warn('portfolio picture', e); } } const data = d.slice(d.indexOf(',') + 1); if (!data || sum + data.length > PF_FILE_MAX) { left.push(file); continue; } sum += data.length; packed.files[file] = { data, size: Math.floor(data.length * 0.75) }; }
+    return left;
+  }
   // a picture as text for a page of its own: small ones as they are, large ones made smaller
   async function pfInline(m, px_) {
     const r = await fetch(pfUrl(m)); if (!r.ok) throw new Error('missing'); const blob = await r.blob();
@@ -27071,7 +28015,8 @@ boxplot(len ~ dose, data = ToothGrowth)
   }
   window.heliumDiagnostics.importers = { trello: importTrello, markdown: importMarkdown };
   // ---------- graph view (2.8c item 13): Library › Graph ----------
-  // Dots for Library items that link to each other (the #lib: links in documents), lines for the
+  // Dots for Library items that link to each other (the #lib: links in documents), and since 3.7.0
+  // squares for project pages (#page: links, and a dashed line to the page one is inside of), lines for the
   // links. Laid out once by web/graph.js, in slices so the page never freezes, then drawn still.
   // Press a dot (or Tab to it and press Enter) to open the item.
   const GR_W = 1000, GR_H = 700; // the drawing's own units; it scales to the space it has
@@ -27084,9 +28029,12 @@ boxplot(len ~ dose, data = ToothGrowth)
     const bar = el('div', 'lib-bar');
     const find = el('input', 'plain-input lib-search');
     find.type = 'search'; find.placeholder = 'Filter by title'; find.value = grUI.q; find.setAttribute('aria-label', 'Filter the graph by title');
-    const shelf = el('select', 'lib-sort'); shelf.setAttribute('aria-label', 'Shelf');
-    shelf.append(new Option('All shelves', ''));
-    for (const s of allShelves()) if (!pvGoneShelf(s)) shelf.append(new Option(s, s));
+    const shelf = el('select', 'lib-sort'); shelf.setAttribute('aria-label', 'What to show: everything, one shelf, or the pages of one project');
+    shelf.append(new Option('Everything', ''));
+    const shelves = document.createElement('optgroup'), projects = document.createElement('optgroup'); shelves.label = 'Shelves'; projects.label = 'Project pages';
+    for (const s of allShelves()) if (!pvGoneShelf(s)) shelves.append(new Option(s, `s:${s}`));
+    for (const w of state.workspaces) if (grPages().some((p) => p.ws === w.id)) projects.append(new Option(w.name, `w:${w.id}`));
+    shelf.append(...[shelves, projects].filter((n) => n.children.length));
     shelf.value = grUI.shelf;
     const note = el('span', 'set-hint gr-note');
     note.setAttribute('aria-live', 'polite');
@@ -27100,14 +28048,16 @@ boxplot(len ~ dose, data = ToothGrowth)
     return wrap;
   }
 
+  const grPages = () => vPages().filter((p) => !pvItemHidden(p) && !pvItemHidden(p, 'body') && !pvGonePage(p));
+  const grColour = (doc) => { const c = Paper.COVERS.find((x) => x[0] === Paper.coverOf(doc)); return c ? c[3][c[0] === 'sky' ? 0 : 2] : { cat: '#2f5fb0', sunflower: '#efaa28', river: '#e2a08c', meadow: '#7fb84a', harbour: '#274f9c', lavender: '#8a63c4', autumn: '#d8702a', wave: '#2c9ba0' }[doc.cover] || 'var(--accent)'; };
   async function grDraw(stage, note) {
     const run = ++grUI.run;
-    const g = Graph.build(vLibItems(), { shelf: grUI.shelf, q: grUI.q });
+    const g = Graph.build(vLibItems(), { shelf: grUI.shelf.startsWith('s:') ? grUI.shelf.slice(2) : '', ws: grUI.shelf.startsWith('w:') ? grUI.shelf.slice(2) : '', q: grUI.q, pages: grPages() });
     const key = g.nodes.map((n) => n.id).join(',') + '|' + g.edges.map((e) => e.join('-')).join(',');
     stage.replaceChildren();
     if (!g.nodes.length) {
       note.textContent = '';
-      stage.append(el('p', 'gr-empty', grUI.q || grUI.shelf ? 'No linked items match.' : 'No links yet. In a document, select some text and use Link to an item; linked items appear here.'));
+      stage.append(el('p', 'gr-empty', grUI.q || grUI.shelf ? 'No linked items match.' : 'No links yet. In a document, select some text and use Link to an item; linked items appear here. Project pages that link to each other, or hold other pages, do too.'));
       return;
     }
     let pos = grUI.cache.get(key);
@@ -27124,19 +28074,20 @@ boxplot(len ~ dose, data = ToothGrowth)
       grUI.cache.set(key, pos);
       if (grUI.cache.size > GR_CACHE_MAX) grUI.cache.delete(grUI.cache.keys().next().value);
     }
-    note.textContent = `${plural(g.nodes.length, 'linked item')}, ${plural(g.edges.length, 'link')}${g.alone ? ` · ${g.alone} with no links not shown` : ''}${g.capped ? ` · the ${Graph.MAX_NODES} most linked are shown` : ''}`;
+    note.textContent = `${plural(g.nodes.length, 'linked item')}, ${plural(g.edges.length, 'link')}${g.nodes.some((n) => n.page) ? ` · squares are pages${g.under.size ? ', dashed: inside another' : ''}` : ''}${g.alone ? ` · ${g.alone} with no links not shown` : ''}${g.capped ? ` · the ${Graph.MAX_NODES} most linked are shown` : ''}`;
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('viewBox', `0 0 ${GR_W} ${GR_H}`);
+    svg.setAttribute('viewBox', `-60 -30 ${GR_W + 120} ${GR_H + 80}`); // room for a square and its name at the very edge
     svg.setAttribute('class', 'gr-svg');
     svg.setAttribute('role', 'group');
-    svg.setAttribute('aria-label', `Graph of ${g.nodes.length} linked Library items`);
+    svg.setAttribute('aria-label', `Graph of ${g.nodes.length} linked items and pages`);
     const lines = document.createElementNS(NS, 'g');
     lines.setAttribute('class', 'gr-lines');
     lines.setAttribute('aria-hidden', 'true');
-    for (const [a, b] of g.edges) {
+    for (const [k, [a, b]] of g.edges.entries()) {
       const l = document.createElementNS(NS, 'line');
       l.setAttribute('x1', pos[a].x); l.setAttribute('y1', pos[a].y); l.setAttribute('x2', pos[b].x); l.setAttribute('y2', pos[b].y);
+      if (g.under.has(k)) l.setAttribute('class', 'under');
       lines.append(l);
     }
     svg.append(lines);
@@ -27151,22 +28102,28 @@ boxplot(len ~ dose, data = ToothGrowth)
       a.setAttribute('role', 'link');
       a.setAttribute('aria-label', `${n.title}, ${plural(n.degree, 'link')}`);
       a.dataset.id = n.id;
-      const r = 5 + 9 * Math.sqrt(n.degree / maxDeg);
-      const c = document.createElementNS(NS, 'circle');
-      c.setAttribute('cx', pos[i].x); c.setAttribute('cy', pos[i].y); c.setAttribute('r', r.toFixed(1));
+      const r = 7 + 12 * Math.sqrt(n.degree / maxDeg);
+      const doc = n.page ? pageById(n.page) : libItem(n.id), c = document.createElementNS(NS, n.page ? 'rect' : 'circle');
+      if (n.page) { for (const [key, v] of [['x', pos[i].x - r], ['y', pos[i].y - r], ['width', r * 2], ['height', r * 2], ['rx', r * 0.42]]) c.setAttribute(key, v.toFixed(1)); a.dataset.page = n.page; } else { c.setAttribute('cx', pos[i].x); c.setAttribute('cy', pos[i].y); c.setAttribute('r', r.toFixed(1)); }
+      if (doc) c.style.fill = grColour(doc);
       const tip = document.createElementNS(NS, 'title'); tip.textContent = n.title;
       const label = document.createElementNS(NS, 'text');
       label.setAttribute('x', pos[i].x); label.setAttribute('y', (pos[i].y + r + 13).toFixed(1));
       label.textContent = n.title.length > 28 ? n.title.slice(0, 27) + '…' : n.title;
       a.append(c, tip, label);
-      const open = () => { libUI.tab = 'shelves'; libUI.open = n.id; renderLibrary(); };
+      const face = doc && Paper.cleanIcon(doc.icon);
+      if (face) { const f = document.createElementNS(NS, 'text'); f.setAttribute('class', 'gr-face'); f.setAttribute('x', pos[i].x); f.setAttribute('y', (pos[i].y + r * 0.42).toFixed(1)); f.style.fontSize = `${(r * 1.2).toFixed(1)}px`; f.textContent = face; c.after(f); }
+      const mine = g.edges.flatMap((e, k) => (e.includes(i) ? [k] : []));
+      const light = (on) => { svg.classList.toggle('near', on); mine.forEach((k) => lines.children[k].classList.toggle('on', on)); };
+      a.addEventListener('pointerenter', () => light(true)); a.addEventListener('pointerleave', () => light(false)); a.addEventListener('focus', () => light(true)); a.addEventListener('blur', () => light(false));
+      const open = () => { if (n.page) { pgOpen(n.page); return; } libUI.tab = 'shelves'; libUI.open = n.id; renderLibrary(); };
       a.addEventListener('click', open);
       a.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
       svg.append(a);
     }
     stage.append(svg);
   }
-  window.heliumDiagnostics.graph = () => ({ nodes: document.querySelectorAll('.gr-node').length, lines: document.querySelectorAll('.gr-lines line').length, note: (document.querySelector('.gr-note') || {}).textContent || '' });
+  window.heliumDiagnostics.graph = () => ({ nodes: document.querySelectorAll('.gr-node').length, pages: document.querySelectorAll('.gr-node[data-page]').length, under: document.querySelectorAll('.gr-lines .under').length, lines: document.querySelectorAll('.gr-lines line').length, note: (document.querySelector('.gr-note') || {}).textContent || '' });
   // ---------- ambient sound mixer (2.8c item 17): Widgets › Ambient ----------
   // Rain, wind, waves, fire and three noises, made by web/ambient.js and played through Web Audio:
   // no sound files and no downloads. The mix is remembered; playing is not (it never starts on its
@@ -27455,6 +28412,7 @@ boxplot(len ~ dose, data = ToothGrowth)
     if (!PANE) missionForget(); // its pictures were drawn before the switch
     pvAlertsRedraw();
     paintPvButton();
+    if (PV.on) for (const n of document.querySelectorAll('.dcu-nameinput')) n.remove(); // Customise may be open
     memo.clear(); // cached lists of what the calendar draws depend on Private (00-core.js)
     try { mcpPaint(); } catch (e) { console.error(e); } // the MCP panel shows paths: redrawn covered or not
     // panels of other sections stay in the page while hidden: empty them, so nothing drawn
@@ -29434,7 +30392,8 @@ boxplot(len ~ dose, data = ToothGrowth)
   // judged: a late drawing then says nothing about the computer
   const WALL_BUSY_MS = 160;
   const WALL_PRESS_MS = 450;
-  const WALL_FULL_W = 2560; // living wallpapers are drawn at the screen's own size, up to this
+  const WALL_FULL_W = 3840; // living wallpapers are drawn at the screen's own size, up to this…
+  const WALL_LESS_W = 2560; // …or up to this once the graphics card had to be asked for less
   const WALL_BEHIND_W = 480; // what is only seen softly, through a card
   const WALL_PIC_W = 2048; // your own picture, at most this wide on the graphics card
   const WALL_GAS = 0.7; // the night sky's gas has no hard edges, so it is kept a little smaller
@@ -29574,13 +30533,12 @@ vec3 sheet(vec2 p, float g, float many, float k){ vec2 s = p * g, id = floor(s);
   if (z > many) return vec3(0.); float big_ = pow(h(id + k * 5.3 + 2.), 7.); vec2 at = vec2(h(id + 3.1 + k), h(id + 7.7 + k)) * .7 + .15; float d = length(fract(s) - at), in_ = inside(at, d); d /= g * px;
   if (d > 24.) return vec3(0.); float size = .62 + 1.15 * big_, light = (.22 + .95 * big_) * (.86 + .14 * sin(t * (.7 + 2.3 * h(id + 9.)) + z * 400.));
   return mix(vec3(.72, .83, 1.), vec3(1., .90, .76), h(id + 11.3)) * light * in_ * (exp(-d * d / (size * size)) + big_ * .16 * exp(-d / 3.6)); }
-// Snowfall: where the hut stands (its middle, on the ground), and how large it is
-const float HUT = .070; vec2 hut(){ return vec2(.665 * asp, .800); }
-// the lake (kind 11): where its water begins
-const float LAKE = .655;
 vec3 sky(vec2 p, float extra){ return sheet(p, 9., .55, 1.) + sheet(p, 19., .34 + extra * .3, 2.) + sheet(p, 37., .24 + extra * .5, 3.) + sheet(p, 71., .10 + extra * .55, 4.) * .8; }
 `;
-  const WALL_BASE = `${WALL_HEAD}
+  const WALL_HEAP = `// heaped clouds: lit from the lamp's side, flat and grey below. returns light and how thick
+vec2 heap(vec2 p, vec2 lamp){ vec2 q = p * vec2(2.3, 4.4) + 3.; float d = fbm(q + .55 * fbm(q * 2.3)), e = fbm(q + normalize(lamp - p) * vec2(.11, .21) + .55 * fbm(q * 2.3)); return vec2(clamp(.62 + (d - e) * 3.4, 0., 1.), smoothstep(.50, .72, d)); }
+`;
+  const WALL_BASE = `${WALL_HEAD}${WALL_HEAP}
 // hills against the sky: the further, the paler. a: how much sky there is
 float ridge(float x, float k){ return .55 * n(vec2(x * 1.7 + k * 13., k)) + .28 * n(vec2(x * 4.1 + k * 7., k + 3.)) + .12 * tn(vec2(x * 11. + k, k + 5.)) + .05 * tn(vec2(x * 37., k + 9.)); }
 vec4 hills(vec4 c, float x, vec3 near_, vec3 far_, float at, float tall){ for (int i = 0; i < 3; i++) { float k = float(i), y = at + .055 * k - tall * (1. - .25 * k) * ridge(x * (1. - .18 * k), k + 1.);
@@ -29610,8 +30568,6 @@ vec4 stars(){ if (day > .5) return morning(); vec2 p = vec2(v.x * asp, v.y); ret
 vec4 twinkle(){ vec2 p = vec2(v.x * asp, v.y); vec3 c = mix(mix(c0, c2, smoothstep(.10, .70, v.y)), c1, smoothstep(.50, 1., v.y)); float air = fbm(p * vec2(.9, 1.6) + 11.);
   c = mix(c, c3, .34 * smoothstep(.40, .75, air) * smoothstep(.95, .35, v.y)); float up = smoothstep(day > .5 ? .74 : .98, .30, v.y);
   c += (sheet(p, 61., .30, 4.) * .55 + sheet(p, 97., .34, 5.) * .36) * up; return hills(vec4(c, up), p.x + 3.7, day > .5 ? mix(c0, vec3(.16, .14, .38), .4) : c0 * .30, day > .5 ? mix(c1, c0, .48) : mix(c0, c1, .5) * .60, 1.0, .19); }
-// heaped clouds: lit from the lamp's side, flat and grey below. returns light and how thick
-vec2 heap(vec2 p, vec2 lamp){ vec2 q = p * vec2(2.3, 4.4) + 3.; float d = fbm(q + .55 * fbm(q * 2.3)), e = fbm(q + normalize(lamp - p) * vec2(.11, .21) + .55 * fbm(q * 2.3)); return vec2(clamp(.62 + (d - e) * 3.4, 0., 1.), smoothstep(.50, .72, d)); }
 // a wood's edge: round crowns side by side, each lit from above. x: how far below the top, y: light
 vec2 crowns(vec2 p, float w, float k){ vec2 best = vec2(-1., 0.); float c = floor(p.x / w);
   for (int j = -2; j <= 2; j++) { float id = c + float(j), r = w * (.62 + .62 * h(vec2(id, k))), top = w * 1.3 * h(vec2(id, k + 4.)); vec2 e = vec2(p.x - (id + .5 + .5 * (h(vec2(id, k + 8.)) - .5)) * w, p.y + top); e += r * .20 * (vec2(tn(p * 5.2 / w + id), tn(p * 5.2 / w + id + 40.)) - .5) + r * .12 * (tn(p * 13. / w + id * 3.) - .5);
@@ -29626,76 +30582,7 @@ vec4 meadow(){ vec2 p = vec2(v.x * asp, v.y); float low = smoothstep(.02, .62, v
     vec3 leaf = mix(c2 * mix(.30, .62, light), mix(c2, lamp, .30) * mix(.55, 1.06, light), a.y * a.y); leaf = mix(leaf, mix(c1, lamp, .15), .52 - .24 * k); c = mix(c, leaf, in_); open_ = mix(open_, .5, in_); }
   float in_ = smoothstep(-.003, .008, v.y - (.665 + .020 * n(vec2(p.x * 1.1, 9.)))); vec3 ground = mix(mix(c2, c1, .42), c2 * mix(.34, .62, light), smoothstep(.66, .92, v.y)); float near_ = smoothstep(.66, .84, v.y);
   ground *= .86 + .20 * tn(vec2(p.x * mix(420., 230., near_), v.y * mix(260., 90., near_))) + .16 * fbm(vec2(p.x * 3.1, v.y * 26. + 5.)); ground += lamp * light * .10 * exp(-abs(p.x - at.x) * 1.6) * smoothstep(.80, .67, v.y); return vec4(mix(c, ground, in_), mix(open_, 0., in_)); }
-// a fir as in a picture book: five skirts of boughs, one over the other, each with rounded corners, a soft shade on
-// the one below and a smooth cap of snow. e: from its foot, up is positive, in tree heights; one: a pixel in them
-float soft_(float a, float b, float k){ float q = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, q) - k * q * (1. - q); }
-vec4 fir(vec2 e, float k, float one, vec3 deep, vec3 leaf, vec3 shade, vec3 white){ vec4 c = vec4(deep * .8, smoothstep(-one, one, min(.020 - abs(e.x), min(e.y + .02, .14 - e.y)))); float full = .92 + .22 * h(vec2(k, 5.)); if (e.y < -.05 || e.y > 1.03 || abs(e.x) > .34) return vec4(0.);
-  for (int i = 0; i < 5; i++) { float q = float(i), foot = .055 + .172 * q, tall = .375 - .032 * q, w = (.250 - .040 * q) * full; vec2 m = vec2(e.x, e.y - foot); float a = m.x / w, u = m.y / tall; if (u < -.35 || u > 1.03 || abs(a) > 1.2) continue;
-    float hem = -.034 * a * a + .0065 * sin(a * 8.5 + k * 2.3 + q * 1.9), side = w * (1. - pow(clamp(u, 0., 1.), .88)) - abs(m.x), d = soft_(side, m.y - hem, .020) - .002, in_ = smoothstep(-one, one, d);
-    c.rgb *= 1. - .34 * smoothstep(-.050, .002, d) * (1. - in_) * step(.5, q); // its shade on the skirt below
-    vec3 bough = mix(deep, leaf, clamp(.18 + .62 * u - .26 * a, 0., 1.)); bough = mix(bough, deep, .35 * smoothstep(.030, .0, m.y - hem));
-    float cap = (.31 + .085 * sin(a * 5.2 + q * 2.1 + k) + .05 * sin(a * 11. + k * 3. + q)) * w * (.80 + .55 * u), snow_ = max(smoothstep(one * 1.6, -one * 1.6, side - cap), smoothstep(.70, .76, u + .03 * sin(a * 9. + k))) * smoothstep(.02, .10, u + .035 * sin(a * 7. + q)); vec3 pile = mix(shade, white, clamp(.66 - .52 * a + .18 * u - .35 * smoothstep(cap * .45, cap, side), 0., 1.));
-    bough = mix(bough, pile, snow_); c = vec4(mix(mix(bough, c.rgb, c.a), bough, in_), max(c.a, in_)); }
-  return c; }
-vec4 snow(){ vec2 p = vec2(v.x * asp, v.y); float light = max(day, 1. - night); vec3 c = mix(c0, c1, pow(smoothstep(.0, .66, v.y), 1.25)), lamp = mix(vec3(1., .95, .86), vec3(.72, .82, 1.), night); vec2 at = vec2(.24 * asp, day > .5 ? .22 : .30); float far = length(p - at);
-  c += sky(p, .4) * night * smoothstep(.60, .10, v.y); c = mix(c, mix(c3, vec3(1.), .5), light * (.55 * exp(-far * 3.1) + .45 * exp(-far * 11.))); c = mix(c, vec3(1., .99, .95), light * smoothstep(px * 1.5, -px * 1.5, far - .030));
-  vec2 cloud = heap(p * vec2(.8, 1.25) + 7., at + 7.); c = mix(c, mix(mix(c0, c1, .6), mix(c1, vec3(1.), .45 * light), cloud.x), cloud.y * smoothstep(.58, .30, v.y) * (day > .5 ? .72 : mix(.55, .26, night)));
-  // two ranges, their snow lit from the left, the further paler
-  for (int i = 0; i < 2; i++) { float k = float(i), x = p.x * (1.15 + .20 * k) + k * 7.3 + .9, a = 1. - abs(2. * n(vec2(x, 5. + k)) - 1.), b = 1. - abs(2. * n(vec2(x * 3.1 + 2., 9. + k)) - 1.), top = .60 + .035 * k - (.27 - .10 * k) * a * a - .060 * b * a - .016 * tn(vec2(p.x * 31., k + 4.)) - .006 * tn(vec2(p.x * 90., k + 6.)), up = v.y - top;
-    float fold = tn(vec2(p.x * 13. + up * 22. * (.4 + b), up * 9. + k * 4.)) * .6 + tn(vec2(p.x * 34. - up * 46., up * 24.)) * .4, side = smoothstep(.36, .64, fold); vec3 bright = mix(c2, lamp, .35) * mix(.62, 1., light), dim_ = mix(c0, c2, .42) * mix(.62, .92, light), rock = mix(dim_, bright, side);
-    rock = mix(rock, mix(c0, c1, .35) * mix(.5, .8, light), smoothstep(.60, .80, tn(vec2(p.x * 52., up * 34. + 9.)) * .6 + fold * .4) * smoothstep(.005, .07, up) * .75); c = mix(c, mix(rock, c1, (.44 - .18 * k) + .45 * smoothstep(.02, .20, up)), smoothstep(-px, px, up)); }
-  // firs, row by row down to the clearing: the further, the paler
-  for (int i = 0; i < 3; i++) { float k = float(i), w = .021 + .022 * k + .021 * k * k, ground = .655 + .040 * k + .020 * k * k + (k > 1.5 ? .0 : .012) * n(vec2(p.x * 2.2, k + 2.)); float cell = floor(p.x / w);
-    float hill = smoothstep(-px, px, v.y - ground); vec3 field = mix(mix(c2, c1, .40 - .16 * k), c2 * mix(.60, .97, light), .5); c = mix(c, mix(field, mix(c0, c2, .55) * mix(.6, 1., light), .16 * smoothstep(.0, .07, v.y - ground)), hill);
-    vec3 away = c1, white = mix(mix(c2, lamp, .34) * mix(.80, 1.02, light), away, .30 - .13 * k), shade = mix(mix(c0, c2, .62) * mix(.62, .96, light), away, .30 - .13 * k), deep = mix(mix(c0, vec3(.07, .20, .16), .84) * mix(.62, 1.15, light), away, .40 - .18 * k), leaf = mix(mix(c0, vec3(.22, .46, .33), .86) * mix(.60, 1.18, light), away, .36 - .16 * k);
-    for (int j = -2; j <= 2; j++) { float id = cell + float(j), r = h(vec2(id, k + 11.)), foot = (id + .5 + .62 * (h(vec2(id, k + 21.)) - .5)) * w, tall = w * (k > 1.5 ? 1.75 + 1.15 * r : 2.1 + 1.6 * r); if (r < (k > 1.5 ? .30 : .08) || (k > .5 && abs(foot - hut().x + .012) < .105 + .07 * (k - 1.))) continue;
-      vec4 tree = fir(vec2(p.x - foot, ground + .010 * k - v.y) / tall, id + k * 9., px / tall, deep, leaf, shade, white); c = mix(c, tree.rgb, tree.a); } }
-  // the snow in front, in long soft waves with blue hollows
-  float wave = .775 + .020 * sin(p.x * 2.1 + .6) + .014 * n(vec2(p.x * 3.4, 4.)), front = v.y - wave, in_ = smoothstep(-px, px * 2., front), fine = tn(p * 260.) * .6 + tn(p * 130. + 7.) * .4; vec3 shade = mix(c0, c2, mix(.50, .70, light)) * mix(.80, 1., light), top_ = mix(c2, lamp, .32); vec3 white = mix(top_, shade, .10 + .35 * smoothstep(.06, .0, front));
-  for (int i = 0; i < 3; i++) { float k = float(i), y = wave + .030 + .050 * k + .028 * (n(vec2(p.x * (2.0 - .3 * k) + k * 4.7, k + 14.)) - .5) + .016 * sin(p.x * (2.8 - .5 * k) + k * 2.3), up = v.y - y; white = mix(white, mix(top_, shade, clamp(.02 + .95 * smoothstep(.0, .075, up) * (.55 + .65 * tn(vec2(p.x * 3.3 + k * 5., v.y * 9.))), 0., 1.)), smoothstep(-px, px * 3., up)); white *= 1. - .10 * smoothstep(-.014, 0., up) * step(up, 0.); }
-  float path = abs(p.x - hut().x - .004 - .9 * (v.y - .80) * (v.y - .80) * 6. + .010 * sin(v.y * 60.)) - (.007 + .11 * (v.y - .80)); white = mix(white, shade * .93, smoothstep(.012, -.006, path + .010 * (fine - .5)) * smoothstep(.79, .82, v.y) * (.42 + .3 * tn(vec2(p.x * 60., v.y * 95.)))); white *= mix(.68, 1., light) * (.965 + .06 * fine); c = mix(c, white, in_);
-  // the hut: boards, a roof heavy with snow, a chimney. Its lamps are lit in WALL_PAPER
-  vec2 e = (p - hut()) / HUT; e.y = -e.y; if (abs(e.x) < 2.6 && e.y > -.4 && e.y < 2.4) { float wall_ = min(1. - abs(e.x), min(e.y + .12, 1.75 - e.y - abs(e.x) * .82)); vec3 wood = mix(vec3(.20, .12, .09), vec3(.50, .31, .20), light) * (.78 + .30 * step(.16, fract(e.y * 6.5)) + .16 * tn(vec2(e.x * 6., floor(e.y * 6.5) * 3.))); wood *= .72 + .28 * smoothstep(1., -.6, e.x);
-    float pipe = min(.13 - abs(e.x - .52), min(e.y - .9, 1.86 - e.y)); c = mix(c, wood * .8, smoothstep(-.02, .02, pipe)); c = mix(c, mix(c2, lamp, .3) * mix(.72, 1., light), smoothstep(-.02, .02, min(.17 - abs(e.x - .52), .07 - abs(e.y - 1.88)))); c = mix(c, wood, smoothstep(-.02, .02, wall_));
-    float slope = 1.72 - abs(e.x) * .82, roof = min(1.28 - abs(e.x), min(e.y - slope + .13, slope + .17 + .05 * n(vec2(e.x * 3., 2.)) - e.y)); vec3 pile = mix(c2, lamp, .35) * mix(.66, 1.02, light) * (.86 + .14 * smoothstep(-1., 1., e.y - slope + e.x * -.4)); c = mix(c, pile, smoothstep(-.02, .03, roof)); c = mix(c, wood * .5, smoothstep(.02, -.01, abs(e.y - slope + .15) - .022) * step(abs(e.x), 1.26));
-    float drift = e.y - (.02 + .07 * n(vec2(e.x * 2.6, 6.))); c = mix(c, mix(c2, lamp, .2) * mix(.62, .98, light), smoothstep(.03, -.03, drift) * smoothstep(1.5, 1.05, abs(e.x)) * smoothstep(-.34, -.04, e.y)); }
-  return vec4(c, smoothstep(.62, .50, v.y)); }
-// a lake among round hills, a village on its far bank. The water is made in WALL_PAPER, from what stands above it.
-// a: 1 the open sky, .7 land, .4 water, 0 what stands in front
-float box(vec2 e, vec2 m, vec2 half_){ vec2 q = abs(e - m) - half_; return -(min(max(q.x, q.y), 0.) + length(max(q, 0.))); }
-// a tree as in a picture book. e: from its foot, up is positive, in tree heights; one: a pixel in them; way: 1 when the light comes from the left.
-// kind_: below .62 a round crown of soft heaps, below .82 a poplar, else a fir. rgb and how much of it covers
-vec4 tree(vec2 e, float kind_, float k, float one, vec3 leaf, vec3 deep, vec3 bright, vec3 bark, float way){ if (abs(e.x) > .62 || e.y < -.06 || e.y > 1.08) return vec4(0.); e.x *= way;
-  if (kind_ > .82) { vec4 f = fir(e * vec2(1.12, 1.), k, one, deep, leaf, mix(leaf, bright, .30), mix(leaf, bright, .62)); return f; }
-  float wide = .026 + .020 * smoothstep(.10, .0, e.y), stem = min(wide - abs(e.x), min(e.y + .05, .50 - e.y)); vec4 c = vec4(bark * (1. - .35 * smoothstep(-.01, .03, e.x)), smoothstep(-one, one, stem));
-  if (kind_ > .62) { vec2 q = vec2(e.x / (.128 * (1. - .30 * smoothstep(.45, 1., e.y))), (e.y - .56) / .44); float d = (1. - length(q)) * .128, in_ = smoothstep(-one, one, d), lit = clamp(.50 - .46 * q.x + .20 * q.y, 0., 1.); vec3 l = mix(deep, leaf, smoothstep(.08, .52, lit)); l = mix(l, bright, .62 * smoothstep(.55, 1., lit)); l = mix(l, deep, .30 * smoothstep(-.55, -1., q.y)); return vec4(mix(c.rgb, l, in_), max(c.a, in_)); }
-  for (int i = 0; i < 6; i++) { float q = float(i), r = .5 + .5 * sin(k * 7.3 + q * 2.4); // heaps of leaves from the back to the front, each lit from above
-    vec2 at = i == 0 ? vec2(.02, .74) : i == 1 ? vec2(-.21, .60) : i == 2 ? vec2(.22, .57) : i == 3 ? vec2(-.10, .47) : i == 4 ? vec2(.13, .45) : vec2(-.02, .63); float R = (i == 0 ? .235 : i == 1 ? .185 : i == 2 ? .175 : i == 3 ? .165 : i == 4 ? .150 : .190) * (.90 + .20 * r); at += .030 * vec2(sin(k * 3.1 + q * 1.7), cos(k * 2.3 + q));
-    vec2 m = (e - at) / R; float d = (1. - length(m)) * R, in_ = smoothstep(-one, one, d), lit = clamp(.46 - .30 * m.x + .50 * m.y, 0., 1.); vec3 l = mix(deep, leaf, smoothstep(.0, .55, lit)); l = mix(l, bright, .66 * smoothstep(.62, 1., lit)); c.rgb = mix(c.rgb, mix(c.rgb, deep, .30 * c.a), smoothstep(-.055, .0, d) * (1. - in_)); c = vec4(mix(c.rgb, l, in_), max(c.a, in_)); }
-  return c; }
-vec4 lake(){ vec2 p = vec2(v.x * asp, v.y); float light = max(day, 1. - night), open_ = 1.; vec3 lamp = mix(mix(c3, vec3(1.), .5), vec3(.80, .86, 1.), night), c = mix(c0, c1, pow(smoothstep(-.02, LAKE, v.y), 1.35)); vec2 at = vec2(.30 * asp, day > .5 ? .24 : mix(.40, .20, night)); float far = length(p - at);
-  c += sky(p, .35) * night * smoothstep(.56, .10, v.y); c = mix(c, lamp, (.50 * light + .16 * night) * exp(-far * 3.2) + (.40 * light + .30 * night) * exp(-far * 12.)); float edge = mix(.036, .030, night); c = mix(c, mix(mix(mix(c3, vec3(1.), .45), vec3(1., .985, .93), day), vec3(.95, .96, 1.) * (1. - .16 * smoothstep(.35, .7, fbm((p - at) * 60. + 3.))), night), smoothstep(px * 1.5, -px * 1.5, far - edge));
-  vec2 cloud = heap(p * vec2(.75, 1.3) + 12., at + 12.); c = mix(c, mix(mix(c0, c1, .62), mix(c1, vec3(1.), .55 * light), cloud.x), cloud.y * smoothstep(.52, .26, v.y) * smoothstep(.02, .16, far - edge) * mix(.62, .20, night));
-  for (int i = 0; i < 3; i++) { float k = float(i), x = p.x * (1.25 + .35 * k) + k * 5.1 + 1.7, top = LAKE - .012 - (.225 - .062 * k) * smoothstep(.10, .95, n(vec2(x, 21. + k))) - .020 * n(vec2(x * 2.6, 31. + k)), up = v.y - top, in_ = smoothstep(-px, px, up);
-    vec3 near_ = c2 * mix(.52, 1.04, light), hill = mix(near_, c1, .58 - .20 * k); hill = mix(hill, mix(hill, lamp, .34), smoothstep(.05, .0, up) * (.35 + .65 * light) * smoothstep(1.2, .0, abs(p.x - at.x))); hill = mix(hill, c1, .30 * smoothstep(.03, .16, up)); c = mix(c, hill, in_); open_ = mix(open_, .7, in_); }
-  // the wood along the bank, and the houses before it
-  for (int i = 0; i < 3; i++) { float k = float(i), w = i == 0 ? .021 : i == 1 ? .034 : .062, foot = LAKE - .010 + .0045 * k, cell = floor(p.x / w), way = 1.; if (v.y < foot - .115 || v.y > foot + .006) continue;
-    if (i == 0) { float up = v.y - (foot - .016 - .012 * n(vec2(p.x * 6., 47.))), in_ = smoothstep(-px, px, up); c = mix(c, mix(c2 * mix(.34, .84, light), c1, .42), in_); open_ = mix(open_, .7, in_); } // the dusk between the trunks
-    for (int j = -2; j <= 2; j++) { float id = cell + float(j), r = h(vec2(id, k + 101.)), z = h(vec2(id, k + 103.)); if (i == 2 && z < .30) continue; float X = (id + .5 + .55 * (h(vec2(id, k + 105.)) - .5)) * w, kind_ = h(vec2(id, k + 107.)), tall = (i == 0 ? .040 : i == 1 ? .056 : .070) * (.78 + .48 * r) * (kind_ > .62 && kind_ < .82 ? 1.28 : 1.), away = .50 - .19 * k; way = X > at.x ? 1. : -1.;
-      vec3 wood_ = mix(c2, vec3(.33, .58, .42), .62 * (1. - day)); vec3 hue = r < .30 ? mix(wood_, vec3(.62, .74, .30), .42) : r < .58 ? mix(wood_, vec3(.26, .56, .46), .40) : r < .82 ? mix(wood_, vec3(.46, .68, .40), .45) : z < .62 ? vec3(.93, .66, .34) : vec3(.90, .56, .47); if (kind_ > .82) hue = mix(wood_, vec3(.18, .46, .40), .55); float dark_ = day > .5 ? 0. : smoothstep(.10, 1., night), dusk = (1. - day) * night * (1. - night) * 4.; hue = mix(hue * mix(vec3(1.), vec3(1.06, .82, .84), min(dusk * 1.6, 1.)), hue * mix(c1, c2, .45) * 1.55 + mix(c0, c1, .5) * .14, dark_); hue = mix(hue, c1, away * mix(.55, .30, dark_));
-      float dim_ = mix(1., .92, dark_); vec3 leaf = hue * mix(.86, 1.02, light) * dim_, deep = mix(hue * .56, c0, .22) * dim_, bright = mix(hue, lamp, mix(.42, .30, dark_)) * mix(1.12, 1., dark_) * dim_, bark = mix(vec3(.42, .30, .24), c1, away * .5) * mix(.32, 1., light); vec4 one_ = tree(vec2(p.x - X, foot - v.y) / tall, kind_, id + k * 17., px / tall, leaf, deep, bright, bark, way); c = mix(c, one_.rgb, one_.a); open_ = mix(open_, .7, one_.a); } }
-  for (int i = 0; i < 9; i++) { float k = float(i), r = h(vec2(k, 61.)), s = .0165 + .0075 * r, X = (.085 + .098 * k + .030 * (r - .5) + (k > 4.5 ? .05 : 0.)) * asp; vec2 e = vec2(p.x - X, LAKE + .002 - v.y) / s; if (abs(e.x) > 2. || e.y < -.2 || e.y > 3.4) continue; float one = px / s, tall = .95 + .5 * h(vec2(k, 63.)), slope = tall + .98 - abs(e.x) * .86;
-    vec3 wall_ = (r < .34 ? vec3(.96, .88, .76) : r < .67 ? vec3(.90, .74, .66) : vec3(.80, .87, .90)), tile = h(vec2(k, 67.)) < .5 ? vec3(.80, .40, .32) : vec3(.44, .50, .66); float shade = mix(.44, 1., light); vec3 cool = mix(mix(c0, c1, .72) * 1.9, vec3(1.), light); wall_ *= shade * cool * (1. - .16 * smoothstep(-.2, 1., e.x * sign(X - at.x))); tile *= shade * cool;
-    float pipe = box(e, vec2(.48, tall + .75), vec2(.11, .34)); c = mix(c, wall_ * .75, smoothstep(-one, one, pipe)); float in_ = smoothstep(-one, one, min(1. - abs(e.x), min(e.y + .1, slope - e.y))); c = mix(c, wall_, in_); open_ = mix(open_, .7, in_);
-    float roof = min(1.24 - abs(e.x), min(e.y - slope + .17, slope + .13 - e.y)); float r_ = smoothstep(-one, one, roof); c = mix(c, mix(tile, lamp * shade, .18 * smoothstep(-.1, .13, e.y - slope)), r_); open_ = mix(open_, .7, r_);
-    float pane = max(box(e, vec2(-.42, tall * .52), vec2(.19, .22)), max(box(e, vec2(.42, tall * .52), vec2(.19, .22)), box(e, vec2(0., tall + .34), vec2(.13, .15)))); vec3 glass = mix(vec3(.30, .38, .46), mix(c3, vec3(1., .93, .72), .45), max(night, .55 * (1. - day) * step(.5, r))); c = mix(c, glass, smoothstep(-one, one, pane)); }
-  float bank = smoothstep(-px, px, v.y - LAKE + .004 + .004 * n(vec2(p.x * 7., 71.))); c = mix(c, c2 * mix(.30, .78, light), bank); open_ = mix(open_, .7, bank); float wet = smoothstep(-px, px, v.y - LAKE); c = mix(c, c0, wet); open_ = mix(open_, .4, wet);
-  // in front: a jetty with a lamp on the right
-  vec3 plank = vec3(.52, .36, .26) * mix(.34, 1., light) * mix(mix(c0 * 2.2, vec3(1.), .35), vec3(1.), light); float x0 = .775 * asp, deck = min(p.x - x0, min(v.y - .868, .890 - v.y)), one = px; float post = -1.; for (int i = 0; i < 4; i++) { float X = x0 + .030 + .125 * float(i); post = max(post, min(.0085 - abs(p.x - X), min(v.y - .838, 1.02 - v.y))); }
-  vec3 dark = plank * mix(.62, .42, smoothstep(.89, 1., v.y)); c = mix(c, dark * (1. - .25 * smoothstep(-.004, .009, mod(p.x - x0 - .030 + .0625, .125) - .0625)), smoothstep(-one, one, post)); open_ = mix(open_, 0., smoothstep(-one, one, post)); float line = smoothstep(.0016, .0, abs(mod(p.x - x0, .031) - .0155) - .0004); vec3 top_ = mix(plank * .74, plank * 1.12, smoothstep(.879, .874, v.y)) * (1. - .30 * line); c = mix(c, top_, smoothstep(-one, one, deck)); open_ = mix(open_, 0., smoothstep(-one, one, deck));
-  float pole = max(min(.0042 - abs(p.x - x0 - .030), min(v.y - .705, .87 - v.y)), min(.0030 - abs(v.y - .712), min(p.x - x0 + .012, x0 + .034 - p.x))); c = mix(c, dark, smoothstep(-one, one, pole)); open_ = mix(open_, 0., smoothstep(-one, one, pole));
-  return vec4(c, open_); }
-void main(){ vec4 c = kind < 3.5 ? aurora() : kind < 4.5 ? tide() : kind < 6.5 ? stars() : kind < 7.5 ? twinkle() : kind < 8.5 ? sea() : kind < 9.5 ? meadow() : kind < 10.5 ? snow() : lake(); gl_FragColor = clamp(c, 0., 1.); }`;
+void main(){ vec4 c = kind < 3.5 ? aurora() : kind < 4.5 ? tide() : kind < 6.5 ? stars() : kind < 7.5 ? twinkle() : kind < 8.5 ? sea() : meadow(); gl_FragColor = clamp(c, 0., 1.); }`;
   // two rows for each of the aurora's three curtains: its lower edge in two parts (one byte is too
   // coarse for a sharp edge), its rays and how strong it is; then how far up it reaches
   // …and, for the night sky, its gas: worked out once, then made to flow by reading it from places
@@ -29712,7 +30599,7 @@ void main(){ if (kind > 5.5) { gas(); return; } float row = floor((1. - v.y) * 6
   float y = clamp(.50 + .10 * k - .30 * (big(vec2(u * .85, t * .020 + k * 7.)) - .22) + .045 * sin(u * 2.3 + t * .11), 0., .999) * 255.;
   gl_FragColor = vec4(floor(y) / 255., fract(y), ray, smoothstep(.12, .52, big(vec2(u * .6 - t * .01, k * 5. + 2.)))); }`;
   const WALL_PAPER = `${WALL_HEAD}
-uniform float angle, dim; uniform vec3 bg; uniform sampler2D pic, base, rows; uniform vec4 fit; uniform vec4 fly[28]; uniform vec2 band[7]; // the lanterns over the lake (Wall.lanterns): where, how near, how much of it shows. Four by four by height; band: how far four of them reach
+uniform float angle, dim; uniform vec3 bg; uniform sampler2D pic, base, rows; uniform vec4 fit;
 vec4 still(){ return texture2D(base, vec2(v.x, 1. - v.y)); }
 vec3 aurora(){ vec4 b = still(); vec3 c = b.rgb; if (b.a < .01) return c;
   for (int i = 0; i < 3; i++) { float k = float(i); vec4 a_ = texture2D(rows, vec2(v.x, (k * 2. + .5) / 6.)); float up = a_.r + a_.g / 255. - v.y; if (up < -.05) continue;
@@ -29815,44 +30702,6 @@ vec3 meadow(){ vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; 
     float tilt = .35 * sin(t * .7 + k); e = mat2(cos(tilt), -sin(tilt), sin(tilt), cos(tilt)) * e; float open_ = .22 + .78 * abs(sin(t * (7.5 + k) + k)); vec2 w = vec2(abs(e.x) / open_, e.y); float up_ = length((w - vec2(.72, -.48)) * vec2(1., 1.15)) - .74, low_ = length((w - vec2(.56, .52)) * vec2(1.1, 1.)) - .52, d = min(up_, low_), aa = px / s;
     vec3 wing = mod(k, 2.) < .5 ? vec3(1., .72, .26) : vec3(.62, .80, 1.); wing = mix(wing, wing * .45, smoothstep(-.20, -.04, d)); wing = mix(wing, vec3(1.), .8 * smoothstep(.13, .06, length(w - vec2(1.02, -.62)))); c = mix(c, wing * (.72 + .28 * open_), smoothstep(aa, -aa, d) * seeds); c = mix(c, vec3(.16, .11, .10), smoothstep(aa, -aa, max(abs(e.x) - .10, abs(e.y) - .72)) * seeds); }
   return c; }
-// the hut's lamps and smoke, and snow falling: far flakes small and slow, near ones large and soft
-vec3 snow(){ vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; float light = max(day, 1. - night), lit = mix(.10, 1., 1. - light); vec2 q = p - hut(), e = q / HUT; e.y = -e.y;
-  if (night > .02 && v.y < .52) for (int i = 0; i < 2; i++) { float k = float(i), x = p.x * (1. - .25 * k) + k * 3.1, fold = x + .22 * sin(x * 2.3 + t * .05 + k) + .10 * tn(vec2(x * 2.1, t * .05 + k)), hem = .50 - .12 * k - .40 * tn(vec2(fold * .85 + t * .010, 6. + k * 3.)) + .035 * sin(fold * 4.1 + t * .04), up = hem - v.y; if (up < -.03) continue; float ray = tn(vec2(fold * 21. + t * .12, k)) * .55 + tn(vec2(fold * 57. - t * .10, k + 3.)) * .45, some = smoothstep(.30, .72, tn(vec2(fold * .9 - t * .014, 11. + k * 5.)));
-    c += mix(vec3(.13, .80, .56), vec3(.46, .32, .90), smoothstep(.03, .24, up + .06 * ray)) * smoothstep(-.018, .022, up) * exp(-max(up, 0.) * (6. + 6. * (1. - ray))) * (.25 + .95 * ray * ray) * some * (.56 - .18 * k) * night * b.a; }
-  float flick = .90 + .07 * tn(vec2(t * 3.1, 1.)) + .05 * sin(t * 1.3); vec3 warm = c3 * flick;
-  if (abs(e.x) < 1.2 && e.y > -.1 && e.y < 1.5) { float pane = 9.; for (int i = 0; i < 2; i++) { float s = i == 0 ? -.46 : .56; vec2 w = abs(vec2(e.x - s, e.y - .62)) - vec2(.20, .22); pane = min(pane, max(w.x, w.y)); } float bars = min(min(abs(e.x + .46), abs(e.x - .56)), abs(e.y - .62)); vec2 loft = abs(vec2(e.x, e.y - 1.24)) - vec2(.11, .10); pane = min(pane, max(loft.x, loft.y));
-    vec3 glass = mix(mix(warm, vec3(1., .93, .74), .45), mix(c0, vec3(.30, .28, .30), .6), light * .72); c = mix(c, vec3(.12, .07, .05), smoothstep(.07, .05, pane) * .85); c = mix(c, glass * (1. - .72 * smoothstep(.035, .02, bars) * step(pane, .0) * step(e.y, .95)), smoothstep(.015, -.015, pane)); vec2 door = abs(vec2(e.x - .06, e.y - .42)) - vec2(.15, .36); c = mix(c, vec3(.17, .10, .07) * (1. + light), smoothstep(.02, -.02, max(door.x, door.y))); }
-  c += warm * lit * (.34 * exp(-dot(q, q) * 95.) * (1. - .5 * light) + (v.y > hut().y - .004 ? .55 * exp(-abs(q.x) * 13. - (v.y - hut().y) * 17.) * (.6 + .4 * tn(p * vec2(26., 60.))) : 0.)); // on the snow before the door
-  vec2 out_ = vec2(q.x - .52 * HUT, -q.y - 1.95 * HUT); if (out_.y > -.002 && out_.y < .34) { float bend = .07 * out_.y + .9 * out_.y * out_.y * (.7 + .5 * sin(t * .11)) + .016 * sin(out_.y * 26. - t * .9) * smoothstep(0., .1, out_.y), wide = .007 + .13 * out_.y, off = (out_.x - bend) / wide; float puff_ = tn(vec2(out_.x * 46., out_.y * 40. - t * 1.3)) * .6 + tn(vec2(out_.x * 90., out_.y * 85. - t * 2.1)) * .4;
-    float a = exp(-off * off * 1.6) * smoothstep(.12, .75, puff_ + .25 * exp(-off * off)) * smoothstep(.34, .06, out_.y) * smoothstep(-.002, .01, out_.y); c = mix(c, mix(mix(c1, vec3(1.), .35 + .4 * light), warm, .25 * (1. - light) * exp(-out_.y * 24.)), a * .62); }
-  for (int i = 0; i < 7; i++) { float k = float(i), near_ = step(5.5, k), g = near_ > .5 ? 3.6 : 34. - 5.0 * k, fall = .030 + .017 * k + .05 * near_; vec2 s = p; s.x += .022 * k * sin(t * .23 + k) + t * .005 * (1. + k) + .010 * sin(v.y * 9. + t * .6 + k * 2.); s.y -= t * fall; s = s * g + k * 7.7; vec2 id = floor(s); float z = h(id + k * 13.); if (z > mix(.46, .30, near_)) continue;
-    vec2 to = .5 + .30 * (vec2(h(id + 3.), h(id + 9.)) - .5) + .07 * vec2(sin(t * (.8 + z) + z * 60.), cos(t * .7 + z * 40.)); float d = length(fract(s) - to), in_ = inside(to, d), size = near_ > .5 ? .040 + .040 * h(id + 15.) : (.0010 + .00048 * k + .0009 * h(id + 15.) * (.4 + .2 * k)) * g;
-    float a = (near_ > .5 ? .20 * smoothstep(size, 0., d) : exp(-d * d / (size * size) * 1.1) * (.55 + .07 * k)) * in_ * mix(.86, 1., light); c = mix(c, mix(mix(c2, vec3(1.), .66), warm, .45 * lit * (1. - light) * exp(-dot(q, q) * 34.)), a); }
-  return c; }
-// a paper lantern: a round top, sides that draw in to the open foot, the flame seen through the paper. x: the paper, y: its light, z: the glow around
-vec3 paper(vec2 e, float one, float beat){ float d2 = dot(e, e); if (d2 > 18.) return vec3(0.); float half_ = e.y < -.45 ? .80 * sqrt(max(1. - pow((-.45 - e.y) / .62, 2.), 0.)) : .80 - .20 * (e.y + .45) / 1.5, d = min(half_ - abs(e.x), 1.05 - e.y); if (e.y < -1.07) d = -1.;
-  float in_ = smoothstep(-one, one, d), rib = .5 + .5 * cos(3.1416 * 3. * asin(clamp(e.x / max(half_, .01), -1., 1.)) / 1.5708), light = (.58 + .52 * exp(-dot(e - vec2(0., .72), e - vec2(0., .72)) * 1.15) - .20 * smoothstep(.1, -1., e.y)) * (.93 + .07 * rib) * (1. - .14 * smoothstep(.16, .0, half_ - abs(e.x))) * beat;
-  return vec3(in_, light, exp(-d2 * .32) * smoothstep(18., 7., d2) * beat); }
-// a balloon: the envelope in stripes, its mouth, ropes and basket. e: from its middle, 1 is its half width
-vec4 balloon(vec2 e, float one, vec3 a, vec3 b, float side){ if (abs(e.x) > 1.1 || e.y < -1.1 || e.y > 2.2) return vec4(0.); float u = clamp((e.y - .30) / 1.05, 0., 1.), half_ = e.y < .30 ? sqrt(max(1. - e.y * e.y, 0.)) : mix(.954, .20, u) + .15 * u * (1. - u), in_ = smoothstep(-one, one, min(half_ - abs(e.x), min(1.35 - e.y, e.y + 1.)));
-  float turn = asin(clamp(e.x / max(half_, .01), -1., 1.)), f = turn * 2.55, stripe = smoothstep(-one * 2., one * 2., cos(f * 2.4)), band = smoothstep(.34 + one, .34 - one, abs(e.y + .02 + .06 * cos(turn)) * 2.6); vec3 c = mix(b, a, stripe); c = mix(c, mix(a, b, stripe), band * .9); c = mix(c, a, smoothstep(1.16 - one, 1.16 + one, e.y));
-  float seam = smoothstep(.10, .0, abs(fract(f * 2.4 / 3.1416) - .5)) * .06; float lit = clamp(.74 + .30 * side * e.x - .26 * e.y - .22 * abs(e.x) * abs(e.x), .0, 1.2); c *= mix(vec3(.62, .62, .78), vec3(1.06, 1.04, .98), lit) * (1. - seam); c += .16 * exp(-dot(e - vec2(.38 * side, -.46), e - vec2(.38 * side, -.46)) * 7.);
-  vec4 o = vec4(c, in_); float rope = min(one * .9 - abs(abs(e.x) - mix(.19, .15, clamp((e.y - 1.35) / .4, 0., 1.))), min(e.y - 1.34, 1.74 - e.y)); o = mix(o, vec4(.25, .18, .15, 1.), smoothstep(-one, one, rope) * .8); vec2 q = abs(vec2(e.x, e.y - 1.88)) - vec2(.135, .125); float basket = .045 - length(max(q, 0.)) - min(max(q.x, q.y), 0.); o = mix(o, vec4(mix(vec3(.55, .36, .22), vec3(.80, .58, .36), smoothstep(1.80, 1.74, e.y)) * (.85 + .15 * step(.5, fract(e.y * 13.))), 1.), smoothstep(-one, one, basket)); return o; }
-// all that is above the water: what stands still, and what floats. Asked once more, upside down, for the water
-vec3 above(vec2 p, float one){ vec4 b = texture2D(base, vec2(p.x / asp, 1. - p.y)); vec3 c = b.rgb; float dusk = day > .5 ? 0. : 1., sun = day > .5 ? 1. : 1. - smoothstep(.25, .75, night);
-  if (sun > .01) for (int i = 0; i < 7; i++) { float k = float(i), z = i < 3 ? .15 + .10 * k : .50 + .13 * (k - 3.), s = mix(.020, .092, z * z), wide = asp + .5; vec2 at = vec2(mod((.16 + .295 * k + (k > 3.5 ? .21 : 0.) - (k > 4.5 ? .05 : 0.)) * wide + t * (.0011 + .0026 * z), wide) - .25, .50 - .30 * fract(k * .618 + .31) - .05 * z + .010 * sin(t * (.13 + .02 * k) + k * 2.1)); vec2 e = (p - at) / s; if (abs(e.x) > 1.2 || e.y < -1.2 || e.y > 2.3) continue; float lean = .035 * sin(t * .21 + k * 1.7); e.x += lean * e.y;
-    float w = mod(k, 5.); vec3 cloth = w < .5 ? vec3(.93, .42, .36) : w < 1.5 ? vec3(.24, .62, .66) : w < 2.5 ? vec3(.96, .70, .28) : w < 3.5 ? vec3(.52, .44, .78) : vec3(.36, .60, .88); vec4 o = balloon(e, one / s, cloth, w < .5 ? vec3(1., .95, .84) : w < 1.5 ? vec3(.98, .92, .78) : w < 2.5 ? vec3(.90, .44, .34) : w < 3.5 ? vec3(.98, .78, .80) : vec3(1., .97, .92), sign(.30 * asp - at.x));
-    o.rgb = mix(o.rgb * mix(mix(c1, vec3(1.), .4), vec3(1.), day), c1, .46 * (1. - z) * (1. - z)); c = mix(c, o.rgb, o.a * sun); }
-  if (dusk > .01) for (int g = 0; g < 7; g++) { if (p.y < band[g].x || p.y > band[g].y) continue; for (int i = 0; i < 4; i++) { vec4 f = fly[g * 4 + i]; if (f.w <= 0.) break; float z = f.z, s = mix(.0042, .034, z * z); vec2 e = (p - f.xy) / s; if (dot(e, e) > 18.) continue; float lean = .10 * sin(t * .5 + f.z * 40.); e.x += lean * e.y;
-    float beat = .92 + .08 * sin(t * (2.1 + .3 * z) + f.z * 90.); vec3 o = paper(e, one / s, beat), hot = mix(c3, vec3(1., .95, .72), clamp(o.y * 1.25 - .52, 0., 1.)), red = mix(c3, vec3(.96, .34, .16), .72); float there = f.w; c += mix(red, c3, .5) * o.z * (.13 + .15 * z) * there * (1. - o.x); c = mix(c, mix(red, hot, clamp(o.y * 1.35 - .30, 0., 1.)) * (.62 + .46 * o.y), o.x * there * mix(.80, 1., z)); } }
-  return c; }
-vec3 lake(){ vec2 p = vec2(v.x * asp, v.y); vec4 b = still(); if (b.a < .02) { vec3 c = b.rgb; return c + (1. - day) * night * c3 * .55 * exp(-length(p - vec2(.775 * asp - .010, .752)) * 26.); } float light = max(day, 1. - night), into = v.y - LAKE; vec3 c;
-  if (into < 0.) c = above(p, px); else { // the water: what is above, upside down, drawn out and broken by small waves
-    float far = 1. / (into * 5. + .16), row = 9. * log(into + .035), small = tn(vec2(p.x * (5. + 2.2 * far) + t * .10, row * 4.2 + t * .55)) - .5, long_ = tn(vec2(p.x * (1.7 + far) - t * .07, row * 1.7 - t * .30)) - .5, amp = smoothstep(0., .10, into); vec2 q = vec2(p.x + (small * .020 + long_ * .022) * amp, LAKE - .004 - into * 1.16 + (small * .030 + long_ * .034) * amp);
-    c = above(vec2(q.x, max(q.y, .004)), px * (1.6 + 5. * amp)); vec3 deep = mix(mix(c0, c2, .42) * mix(.52, .92, light), c1, .16); c = mix(c * mix(vec3(.80, .84, .96), vec3(.93, .97, 1.), light), deep, .20 + .34 * smoothstep(.0, .36, into)); float glint = smoothstep(.20, .42, small + .45 * long_); c += mix(c1, c3, .35) * glint * (.05 + .07 * light) * smoothstep(.36, .0, into); c = mix(c, mix(c1, vec3(1.), .4 * light), .45 * exp(-into * 150.) * light + .20 * exp(-into * 60.)); }
-  float haze = tn(vec2(p.x * 1.9 - t * .022, v.y * 11. + 2.)) * .62 + tn(vec2(p.x * 4.7 - t * .036, v.y * 26.)) * .38; c = mix(c, mix(c1, vec3(1.), .30 + .30 * light), smoothstep(.34, .84, haze) * exp(-pow(into / .040, 2.)) * mix(.42, .62, light)); 
-  if (b.a < .4) c = mix(b.rgb, c, b.a / .4); vec2 l = vec2(p.x - .775 * asp + .010, v.y - .752); float s = .014, beat = .95 + .05 * sin(t * 1.7); vec3 o = paper(vec2(l.x + .06 * sin(t * .8) * (l.y + .04), l.y) / s, px / s, beat); vec3 lamp = mix(mix(vec3(.93, .52, .40), vec3(1., .82, .60), o.y), mix(c3, vec3(1., .94, .74), o.y) * (.5 + .6 * o.y), day > .5 ? 0. : night); float cord = smoothstep(px, 0., abs(l.x) - .0008) * step(-.040, l.y) * step(l.y, -.012); c = mix(c, vec3(.16, .11, .10), cord);
-  if (day < .5) c += c3 * night * (.34 * exp(-length(l) * 17.) + .10 * exp(-length(l) * 5.)); c = mix(c, lamp, o.x); return c; }
 // a star that flares up and dies down in its own time, the bright ones with a fine cross of light
 vec3 gem(vec2 p, float g, float many, float k){ vec2 s = p * g, id = floor(s); float z = h(id + k * 17.3); if (z > many) return vec3(0.);
   float big_ = pow(h(id + k * 3.7 + 1.), 3.2), beat = .5 + .5 * sin(t * (.8 + 2.6 * h(id + 4.4)) + z * 600.); beat = .16 + .84 * beat * beat * beat; vec2 at = vec2(h(id + 6.1 + k), h(id + 8.9 + k)) * .56 + .22, e = fract(s) - at; float in_ = inside(at, length(e)); e /= g * px; float d = length(e); if (d > 46.) return vec3(0.);
@@ -29870,7 +30719,7 @@ void main(){ vec3 c;
     c = mix(c, vec3(.733, .420, .851), (day > .5 ? .56 : .50) * glow(vec2(.92, .08), vec2(.50), .70)); c = mix(c, c0, (day > .5 ? .66 : .56) * glow(vec2(.12, 0.), vec2(.60, .55), .70)); }
   else if (kind < 1.5) { vec2 d = vec2(sin(angle), -cos(angle)); float l = abs(asp * d.x) + abs(d.y); c = mix(c0, c1, clamp(dot((v - .5) * vec2(asp, 1.), d) / l + .5, 0., 1.)); }
   else if (kind < 2.5) c = texture2D(pic, v * fit.zw + fit.xy).rgb;
-  else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else if (kind < 6.5) c = stars(); else if (kind < 7.5) c = twinkle(); else if (kind < 8.5) c = sea(); else if (kind < 9.5) c = meadow(); else if (kind < 10.5) c = snow(); else c = lake();
+  else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else if (kind < 6.5) c = stars(); else if (kind < 7.5) c = twinkle(); else if (kind < 8.5) c = sea(); else c = meadow();
   c += (h(v * 911. + .5) - .5) / 160.; // no stripes in the long gradients
   gl_FragColor = vec4(mix(clamp(c, 0., 1.), bg, dim), 1.); }`;
   const WALL_BLUR = `precision highp float; varying vec2 v; uniform sampler2D src; uniform vec2 step_;
@@ -29896,6 +30745,25 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     dark = 1. - (1. - dark) * (1. - .22 * smoothstep(1.6, .2, abs(d - .6))); }
   gl_FragColor = vec4(clamp(g, 0., 1.) * cover, cover + dark * (1. - cover)); }`;
 
+  // why a program could not be made, or ''
+  const wallWhy = (gl, p) => (gl.getProgramParameter(p, gl.LINK_STATUS) ? '' : [gl.getProgramInfoLog(p), ...(gl.getAttachedShaders(p) || []).map((x) => gl.getShaderInfoLog(x))].filter(Boolean).join(' ').slice(0, 400) || 'program');
+  // The two programs a kind is drawn with; null while the graphics driver is still making them. A scene
+  // (76b-scene-parts.js) has its own, made when it is first chosen and let go when another takes its place:
+  // nobody waits for pictures not in use. One the driver will not have is remembered, and Aurora is drawn for it
+  const wallBad = new Set();
+  function wallPrograms(layer, kind) {
+    const scene = WALL_SCENES[kind];
+    if (!scene) return layer;
+    if (layer.scene && layer.scene.kind === kind) return layer.scene;
+    const { gl, side } = layer, drop = (x) => { if (x) for (const { p } of [x.base, x.paper]) gl.deleteProgram(p); };
+    if (!layer.next || layer.next.kind !== kind) { drop(layer.next); layer.next = { kind, base: layer.program(WALL_VERT, sceneStill(scene)), paper: layer.program(WALL_VERT, sceneMoves(scene)) }; }
+    const made = layer.next, both = [made.base.p, made.paper.p];
+    if (side && both.some((p) => !gl.getProgramParameter(p, side.COMPLETION_STATUS_KHR))) return null;
+    const why = both.map((p) => wallWhy(gl, p)).find(Boolean); layer.next = null;
+    if (why) { console.warn('wall', Wall.LIVE[kind - 3][0], why); drop(made); wallBad.add(kind); return null; }
+    drop(layer.scene);
+    return (layer.scene = made);
+  }
   // one canvas with its programs and textures. Contexts cannot share, so each has the wallpaper
   function wallLayer() {
     const canvas = el('canvas');
@@ -29913,16 +30781,15 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
       const at = {};
       return { p, u: (name) => (name in at ? at[name] : (at[name] = gl.getUniformLocation(p, name))) };
     };
-    const layer = { canvas, gl, tex: {}, pic: null, stale: true, seen: null, made: '', clock: gl.getExtension('EXT_disjoint_timer_query'), asked: null, ms: 0 };
+    const layer = { canvas, gl, program, scene: null, next: null, side: gl.getExtension('KHR_parallel_shader_compile'), tex: {}, pic: null, stale: true, seen: null, made: '', clock: gl.getExtension('EXT_disjoint_timer_query'), asked: null, ms: 0 };
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     layer.noCard = !!info && /swiftshader|llvmpipe|softpipe|basic render|software/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
     // all are started before the first is asked about: the driver works on them side by side
     Object.assign(layer, { paper: program(WALL_VERT, WALL_PAPER), blur: program(WALL_VERT, WALL_BLUR), base: program(WALL_VERT, WALL_BASE), rows: program(WALL_VERT, WALL_ROWS), pane: program(WALL_PANE_VERT, WALL_PANE), copy: program(WALL_VERT, WALL_COPY) });
     for (const { p } of [layer.paper, layer.base, layer.rows, layer.blur, layer.pane, layer.copy]) {
-      if (gl.getProgramParameter(p, gl.LINK_STATUS)) continue;
-      const why = [gl.getProgramInfoLog(p), ...(gl.getAttachedShaders(p) || []).map((x) => gl.getShaderInfoLog(x))].filter(Boolean).join(' ').slice(0, 400) || 'program', lose = gl.getExtension('WEBGL_lose_context');
+      const why = wallWhy(gl, p), lose = why && gl.getExtension('WEBGL_lose_context');
       if (lose) lose.loseContext();
-      throw new Error(why);
+      if (why) throw new Error(why);
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
@@ -30067,19 +30934,21 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, node); } catch (e) { console.warn('wall video', e); setTimeout(() => { wallClose(); document.body.classList.remove('wall-gl'); }, 0); return null; } // plain CSS glass over it
     return { tex: layer.film, asp: node.videoWidth / node.videoHeight };
   }
-  function wallCommon(layer, u, { kind, cols, asp, night, light, t, h }) {
+  function wallCommon(layer, u, { kind, cols, asp, night, light, t, h, mode }) {
     const { gl } = layer;
     cols.forEach((c, i) => gl.uniform3f(u(`c${i}`), ...c));
     for (const [name, v] of [['kind', kind], ['t', t], ['asp', asp], ['night', night], ['px', 1 / h], ['day', light ? 1 : 0]]) gl.uniform1f(u(name), v);
-    if (kind > 10.5 && u('fly[0]')) { const f = Wall.lanterns(t, asp, light ? 0 : night); gl.uniform4fv(u('fly[0]'), f.fly); gl.uniform2fv(u('band[0]'), f.band); }
+    if (kind === 11 && u('fly[0]')) { const f = Wall.lanterns(t, asp, light ? 0 : night); gl.uniform4fv(u('fly[0]'), f.fly); gl.uniform2fv(u('band[0]'), f.band); }
+    if (mode) cityDress(layer, u, WALL_SCENES[kind].city, mode);
+    else if (layer.art && layer.art.tex.flow) [['art', 4], ['flow', 5]].forEach(([name, i]) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, layer.art.tex[name]); gl.uniform1i(u(name), i); });
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, layer.grain); gl.uniform1i(u('noise'), 1);
   }
   // what a living wallpaper is put together from: the part that stands still, when its size or
   // colours are others than last time, and the aurora's columns for this moment
   function wallParts(layer, to, at) {
     const { gl } = layer, draw = (prog, target) => { gl.useProgram(prog.p); gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb); gl.viewport(0, 0, target.w, target.h); wallCommon(layer, prog.u, { ...at, h: to.h }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
-    const key = JSON.stringify([to.w, to.h, at.kind, at.cols, at.night, at.light]);
-    if (at.kind !== 5 && layer.made !== key) { draw(layer.base, wallTarget(layer, 'base', to.w, to.h)); if (at.kind === 6 && !at.light) draw(layer.rows, wallTarget(layer, 'rows', Math.ceil(to.w * WALL_GAS), Math.ceil(to.h * WALL_GAS))); layer.made = key; }
+    const key = JSON.stringify([to.w, to.h, at.kind, at.cols, at.night, at.light, layer.art ? layer.art.key : '']);
+    if (at.kind !== 5 && layer.made !== key) { draw(wallPrograms(layer, at.kind).base, wallTarget(layer, 'base', to.w, to.h)); if (at.kind === 6 && !at.light) draw(layer.rows, wallTarget(layer, 'rows', Math.ceil(to.w * WALL_GAS), Math.ceil(to.h * WALL_GAS))); layer.made = key; }
     if (at.kind === 3) draw(layer.rows, wallTarget(layer, 'rows', to.w, 6));
   }
   function wallPartsUsed(layer, u) {
@@ -30093,17 +30962,22 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     if (bg.kind === 'video' && !film) return false;
     // seen by itself, or through clear glass: every pixel. Seen softly: fewer do as well
     const sharp = (live && layer === wall.back) || wallGlass().clear > 0.25, light = wallLight();
-    const wide = Math.max(64, Math.min(w * Math.min(2, window.devicePixelRatio || 1) * wall.scale, bg.kind === 'default' || bg.kind === 'gradient' ? 480 : !sharp ? WALL_BEHIND_W : bg.kind === 'image' ? WALL_PIC_W : WALL_FULL_W));
+    const wide = Math.max(64, Math.min(w * Math.min(2, window.devicePixelRatio || 1) * wall.scale, bg.kind === 'default' || bg.kind === 'gradient' ? 480 : !sharp ? WALL_BEHIND_W : bg.kind === 'image' ? WALL_PIC_W : wall.level && !Cities.IDS.includes(bg.live) ? WALL_LESS_W : WALL_FULL_W));
     const to = wallTarget(layer, 'sharp', Math.round(wide), Math.max(1, Math.round(wide / asp)));
-    const hour = wallHour(bg), kind = live ? 3 + Wall.LIVE.findIndex(([k]) => k === bg.live) : bg.kind === 'image' || film ? 2 : bg.kind === 'gradient' ? 1 : 0;
-    const cols = live ? Wall.colours(bg.live, hour, light).map((c) => c.map((x) => x / 255)) : [bg.kind === 'gradient' ? wallRgb(bg.a) : wallVar('--accent'), wallRgb(bg.b), [0, 0, 0], [0, 0, 0]];
-    const night = live ? (light ? (bg.live === 'twinkle' ? 1 : 0) : Wall.night(hour)) : 0;
-    if (live) wallParts(layer, to, { kind, cols, asp, night, light, t: wall.time });
-    const { p, u } = layer.paper;
+    let id = bg.live; if (live && wallBad.has(3 + Wall.LIVE.findIndex(([k]) => k === id))) id = 'aurora';
+    const hour = wallHour(bg), kind = live ? 3 + Wall.LIVE.findIndex(([k]) => k === id) : bg.kind === 'image' || film ? 2 : bg.kind === 'gradient' ? 1 : 0;
+    const programs = wallPrograms(layer, kind); if (!programs) { if (!wall.raf) wall.raf = requestAnimationFrame(wallDraw); return false; } // the driver works on them; what was there stays until then
+    const town = live && WALL_SCENES[kind] ? WALL_SCENES[kind].city : '', mode = town ? Cities.modeAt(hour, light) : '', own = town ? Cities.look(town, mode) : null; // a city has its own light
+    if (town ? !cityFor(layer, town, mode, wide) : !wallArtFor(layer, kind, light)) return false; // a painting is ready in a second or two, and asks for a new drawing itself (76g)
+    const cols = own ? own.cols : live ? Wall.colours(id, hour, light).map((c) => c.map((x) => x / 255)) : [bg.kind === 'gradient' ? wallRgb(bg.a) : wallVar('--accent'), wallRgb(bg.b), [0, 0, 0], [0, 0, 0]];
+    const night = own ? own.night : live ? (light ? (id === 'twinkle' ? 1 : 0) : Wall.night(hour)) : 0;
+    const at = { kind, cols, asp, night, light: own ? !!own.day : light, t: wall.time, mode };
+    if (live) wallParts(layer, to, at);
+    const { p, u } = programs.paper;
     gl.useProgram(p);
     gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb);
     gl.viewport(0, 0, to.w, to.h);
-    wallCommon(layer, u, { kind, cols, asp, night, light, t: wall.time, h: to.h });
+    wallCommon(layer, u, { ...at, h: to.h });
     gl.uniform3f(u('bg'), ...wallVar('--bg'));
     gl.uniform1f(u('angle'), bg.angle * Math.PI / 180);
     gl.uniform1f(u('dim'), bg.kind === 'default' ? 0 : wallDim(bg));
@@ -30252,7 +31126,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   function wallStep(level) {
     wall.level = level; wall.since = performance.now(); wall.slow = 0;
     const [every, scale] = wall.noCard ? WALL_NO_CARD : WALL_STEPS[level];
-    if (scale !== wall.scale && wall.gl) wallStale();
+    if (wall.gl) wallStale();
     wall.every = every; wall.scale = scale;
   }
   // Too much work for the graphics card, or drawings that come much later than they were asked for,
@@ -30351,28 +31225,720 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   window.heliumDiagnostics.wallFocus = (on) => { wall.blurred = !on; };
   // as on a computer with a graphics card, for looking at it on one without
   window.heliumDiagnostics.wallFull = () => { wall.noCard = false; wallStep(0); wall.lay = true; wallLater(true); };
-  // small pictures of the living wallpapers for the choice of background, drawn once for each theme
+  // Small pictures of the living wallpapers for the choice of background, drawn once for each theme, one
+  // after the other, so that nothing stops for them. `wallThumb`: the picture, or '' while there is none.
   const wallThumbs = new Map();
-  function wallThumb(id) {
-    const light = wallLight();
-    if (wallThumbs.has(`${id}${light}`)) return wallThumbs.get(`${id}${light}`);
-    let layer = null;
-    try { layer = wall.broken ? null : wallLayer(); } catch { /* the plain colours are shown instead */ }
-    if (!layer) return '';
-    const { gl, canvas } = layer, to = { w: 320, h: 180 };
-    canvas.width = to.w; canvas.height = to.h;
-    Wall.LIVE.forEach(([k], i) => {
-      const at = { kind: 3 + i, cols: Wall.colours(k, light ? 12 : 22, light).map((c) => c.map((x) => x / 255)), asp: 16 / 9, night: light ? (k === 'twinkle' ? 1 : 0) : 1, light, t: 40 }, { p, u } = layer.paper;
+  const wallThumb = (id) => wallThumbs.get(`${id}${wallLight()}`) || '';
+  /** Draws those that are missing; show(id, url) for each as it is ready; stops when wanted() is no longer true. */
+  function wallThumbsDraw(show, wanted) {
+    const light = wallLight(), todo = Wall.LIVE.map(([k], i) => [k, 3 + i]).filter(([k, kind]) => !wallThumbs.has(`${k}${light}`) && !wallBad.has(kind));
+    if (!todo.length || wall.broken) return;
+    let layer = null, stop = null; const to = { w: 320, h: 180 }, end = () => wallLose(layer);
+    const step = (town) => {
+      if (!wanted() || !todo.length || layer.gl.isContextLost()) { if (stop) stop(); if (town) cityFree(town); end(); return; }
+      const [k, kind] = todo[0], { gl, canvas } = layer, made = wallPrograms(layer, kind);
+      if (!made) { if (wallBad.has(kind)) todo.shift(); setTimeout(step, 30); return; }
+      const id = (WALL_SCENES[kind] || {}).city, mode = id ? (light ? 'day' : 'night') : '', own = id ? Cities.look(id, mode) : null;
+      if (id && !town) { stop = cityPaint(id, mode, 640, (made) => { stop = null; if (!made) todo.shift(); step(made); }); return; }
+      todo.shift();
+      const at = { kind, cols: Wall.colours(k, light ? 12 : 22, light).map((c) => c.map((x) => x / 255)), asp: 16 / 9, night: light ? (k === 'twinkle' ? 1 : 0) : 1, light, t: 40, ...(own ? { cols: own.cols, night: own.night, light: !!own.day, mode } : {}) }, { p, u } = made.paper;
+      wallArtDrop(layer); if (id) { cityPut(layer, `small ${id} ${mode}`, town, false); cityFree(town); } else wallArtSmall(layer, kind, light);
       wallParts(layer, to, at);
       gl.useProgram(p); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, to.w, to.h);
       wallCommon(layer, u, { ...at, h: to.h }); wallPartsUsed(layer, u);
       gl.uniform1f(u('dim'), 0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null); gl.uniform1i(u('pic'), 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      wallThumbs.set(`${k}${light}`, canvas.toDataURL('image/jpeg', 0.86));
-    });
-    wallLose(layer);
-    return wallThumbs.get(`${id}${light}`);
+      const url = canvas.toDataURL('image/jpeg', 0.86); wallThumbs.set(`${k}${light}`, url); show(k, url);
+      setTimeout(step, 0);
+    };
+    setTimeout(() => { if (!wanted()) return; try { layer = wallLayer(); } catch { /* the plain colours stay */ } if (layer) { layer.canvas.width = to.w; layer.canvas.height = to.h; step(); } }, 0);
   }
+  // ---------- the backgrounds that are pictures (3.7.0) ----------
+  // Snowfall, Lantern lake, Blossom garden and Rainy town: each has two programs of its own (wallPrograms).
+  // `still`: vec4 scene(), all that never moves, drawn once; what its a means is the scene's own affair.
+  // `moves`: vec3 scene(), drawn every time, over still(). `both` goes into the two of them.
+  // In the pictures p is in window heights from the top left corner; e is a thing's own measure, up is positive.
+  const SCENE_PARTS = `
+float box(vec2 e, vec2 m, vec2 half_){ vec2 q = abs(e - m) - half_; return -(min(max(q.x, q.y), 0.) + length(max(q, 0.))); }
+float on(float d){ return smoothstep(-px, px, d); }
+float soft_(float a, float b, float k){ float q = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, q) - k * q * (1. - q); }
+`;
+  // trees as in a picture book
+  const SCENE_TREES = `
+// a fir as in a picture book: five skirts of boughs, one over the other, each with rounded corners, a soft shade on
+// the one below and a smooth cap of snow. e: from its foot, up is positive, in tree heights; one: a pixel in them
+vec4 fir(vec2 e, float k, float one, vec3 deep, vec3 leaf, vec3 shade, vec3 white){ vec4 c = vec4(deep * .8, smoothstep(-one, one, min(.020 - abs(e.x), min(e.y + .02, .14 - e.y)))); float full = .92 + .22 * h(vec2(k, 5.)); if (e.y < -.05 || e.y > 1.03 || abs(e.x) > .34) return vec4(0.);
+  for (int i = 0; i < 5; i++) { float q = float(i), foot = .055 + .172 * q, tall = .375 - .032 * q, w = (.250 - .040 * q) * full; vec2 m = vec2(e.x, e.y - foot); float a = m.x / w, u = m.y / tall; if (u < -.35 || u > 1.03 || abs(a) > 1.2) continue;
+    float hem = -.034 * a * a + .0065 * sin(a * 8.5 + k * 2.3 + q * 1.9), side = w * (1. - pow(clamp(u, 0., 1.), .88)) - abs(m.x), d = soft_(side, m.y - hem, .020) - .002, in_ = smoothstep(-one, one, d);
+    c.rgb *= 1. - .34 * smoothstep(-.050, .002, d) * (1. - in_) * step(.5, q); // its shade on the skirt below
+    vec3 bough = mix(deep, leaf, clamp(.18 + .62 * u - .26 * a, 0., 1.)); bough = mix(bough, deep, .35 * smoothstep(.030, .0, m.y - hem));
+    float cap = (.31 + .085 * sin(a * 5.2 + q * 2.1 + k) + .05 * sin(a * 11. + k * 3. + q)) * w * (.80 + .55 * u), snow_ = max(smoothstep(one * 1.6, -one * 1.6, side - cap), smoothstep(.70, .76, u + .03 * sin(a * 9. + k))) * smoothstep(.02, .10, u + .035 * sin(a * 7. + q)); vec3 pile = mix(shade, white, clamp(.66 - .52 * a + .18 * u - .35 * smoothstep(cap * .45, cap, side), 0., 1.));
+    bough = mix(bough, pile, snow_); c = vec4(mix(mix(bough, c.rgb, c.a), bough, in_), max(c.a, in_)); }
+  return c; }
+// a tree as in a picture book. e: from its foot, up is positive, in tree heights; one: a pixel in them; way: 1 when the light comes from the left.
+// kind_: below .62 a round crown of soft heaps, below .82 a poplar, else a fir. rgb and how much of it covers
+vec4 tree(vec2 e, float kind_, float k, float one, vec3 leaf, vec3 deep, vec3 bright, vec3 bark, float way){ if (abs(e.x) > .62 || e.y < -.06 || e.y > 1.08) return vec4(0.); e.x *= way;
+  if (kind_ > .82) { vec4 f = fir(e * vec2(1.12, 1.), k, one, deep, leaf, mix(leaf, bright, .30), mix(leaf, bright, .62)); return f; }
+  float wide = .026 + .020 * smoothstep(.10, .0, e.y), stem = min(wide - abs(e.x), min(e.y + .05, .50 - e.y)); vec4 c = vec4(bark * (1. - .35 * smoothstep(-.01, .03, e.x)), smoothstep(-one, one, stem));
+  if (kind_ > .62) { vec2 q = vec2(e.x / (.128 * (1. - .30 * smoothstep(.45, 1., e.y))), (e.y - .56) / .44); float d = (1. - length(q)) * .128, in_ = smoothstep(-one, one, d), lit = clamp(.50 - .46 * q.x + .20 * q.y, 0., 1.); vec3 l = mix(deep, leaf, smoothstep(.08, .52, lit)); l = mix(l, bright, .62 * smoothstep(.55, 1., lit)); l = mix(l, deep, .30 * smoothstep(-.55, -1., q.y)); return vec4(mix(c.rgb, l, in_), max(c.a, in_)); }
+  for (int i = 0; i < 6; i++) { float q = float(i), r = .5 + .5 * sin(k * 7.3 + q * 2.4); // heaps of leaves from the back to the front, each lit from above
+    vec2 at = i == 0 ? vec2(.02, .74) : i == 1 ? vec2(-.21, .60) : i == 2 ? vec2(.22, .57) : i == 3 ? vec2(-.10, .47) : i == 4 ? vec2(.13, .45) : vec2(-.02, .63); float R = (i == 0 ? .235 : i == 1 ? .185 : i == 2 ? .175 : i == 3 ? .165 : i == 4 ? .150 : .190) * (.90 + .20 * r); at += .030 * vec2(sin(k * 3.1 + q * 1.7), cos(k * 2.3 + q));
+    vec2 m = (e - at) / R; float d = (1. - length(m)) * R, in_ = smoothstep(-one, one, d), lit = clamp(.46 - .30 * m.x + .50 * m.y, 0., 1.); vec3 l = mix(deep, leaf, smoothstep(.0, .55, lit)); l = mix(l, bright, .66 * smoothstep(.62, 1., lit)); c.rgb = mix(c.rgb, mix(c.rgb, deep, .30 * c.a), smoothstep(-.055, .0, d) * (1. - in_)); c = vec4(mix(c.rgb, l, in_), max(c.a, in_)); }
+  return c; }
+`;
+  const sceneStill = (s) => `${WALL_HEAD}${SCENE_PARTS}${s.both || ''}${WALL_HEAP}${s.still}
+void main(){ gl_FragColor = clamp(scene(), 0., 1.); }`;
+  const sceneMoves = (s) => `${WALL_HEAD}uniform float dim; uniform vec3 bg; uniform sampler2D base;
+${SCENE_PARTS}vec4 still(){ return texture2D(base, vec2(v.x, 1. - v.y)); }
+${s.both || ''}${s.moves}
+void main(){ vec3 c = scene();
+  c += (h(v * 911. + .5) - .5) / 160.; // no stripes in the long gradients
+  gl_FragColor = vec4(mix(clamp(c, 0., 1.), bg, dim), 1.); }`;
+  // Norwegian snowfall (3.7.0; drawn anew): steep peaks round a still fjord, red cabins on stilts, northern lights in the water
+  const SCENE_SNOW = {
+    both: `
+const float FJORD = .716; // where the water begins
+// the cabins: x in window widths, the floor's height, half the width, and which way it stands (below .5 its gable to the front)
+vec4 cabin(float k){ return k < 4.5 ? (k < .5 ? vec4(.236, .686, .0339, .2) : k < 1.5 ? vec4(.292, .688, .0410, .8) : k < 2.5 ? vec4(.352, .692, .0316, .1) : k < 3.5 ? vec4(.640, .686, .0351, .3) : vec4(.698, .690, .0468, .9)) : k < 5.5 ? vec4(.764, .684, .0386, .2) : k < 6.5 ? vec4(.828, .691, .0491, .7) : k < 7.5 ? vec4(.896, .685, .0398, .1) : vec4(.962, .690, .0491, .8); }
+// lamps on the quays: x in window widths, height
+vec2 quay(float k){ return k < .5 ? vec2(.385, .660) : k < 1.5 ? vec2(.604, .660) : vec2(.732, .662); }
+const vec2 BOAT = vec2(.487, .722); const float BOAT_ = .052;
+`,
+    still: `
+float rg(vec2 p){ return 1. - abs(2. * n(p) - 1.); }
+// the faces of a mountain: ribs that run down from its top and fan out, each with a sharp crest
+float ribs(vec2 q, float k){ return .56 * rg(q * vec2(1.25, 5.5) + k * 7.3) + .29 * rg(q * vec2(2.9, 12.) + k * 3.1 + 4.) + .15 * rg(q * vec2(6.7, 27.) + k * 5.7 + 9.); }
+// a cabin on stilts. e: from the middle of its floor, 1 is half its width. Its colour is already times how much it covers
+vec4 rorbu(vec2 e, float turn, float k, float one, vec3 paint, vec3 trim, vec3 wood, vec3 shade, vec3 white, vec3 glass, vec3 dark_){ if (abs(e.x) > 1.5 || e.y < -1.1 || e.y > 2.5) return vec4(0.); vec4 c = vec4(0.); bool gable = turn < .5; float tall = gable ? .86 : .66, ridge_ = gable ? tall + .92 - abs(e.x) * .86 : tall;
+  // the stilts, their braces, and the quay the cabin stands on
+  float gx = abs(fract((e.x + 1.) * 2.25) - .5) / 2.25, leg = min(.045 - gx, min(e.y + 1.1, -e.y)), brace = min(.022 - abs(gx - .222 * clamp((e.y + .70) / .60, 0., 1.)) * .8, min(e.y + .70, -.10 - e.y)); float st = max(leg, brace); if (abs(e.x) > 1.16) st = -1.; c = mix(c, vec4(wood * (.62 + .3 * smoothstep(-.7, 0., e.y)), 1.), smoothstep(-one, one, st));
+  float deck = min(1.34 - abs(e.x), .055 - abs(e.y + .055)); c = mix(c, vec4(wood * 1.06, 1.), smoothstep(-one, one, deck)); c = mix(c, vec4(mix(shade, white, .7), 1.), smoothstep(-one, one, min(1.34 - abs(e.x), .030 - abs(e.y - .005 - .012 * sin(e.x * 9. + k)))) );
+  float wall_ = min(1. - abs(e.x), min(e.y - .01, ridge_ - e.y)); vec3 w = paint * (1.05 - .20 * smoothstep(-.7, 1., e.x)); w *= 1. - .13 * smoothstep(.20, .06, abs(fract(e.x * 9.) - .5)); w = mix(w, trim, smoothstep(-one, one, abs(e.x) - .935)); w *= 1. - .44 * smoothstep(-.34, .0, e.y - ridge_);
+  // windows with six panes, a door
+  float u = gable ? abs(e.x) - .50 : abs(abs(e.x + .06) - .50); vec2 q = vec2(u, e.y - .43), m = gable ? vec2(.185, .205) : vec2(.170, .180); float g = min(m.x - abs(q.x), m.y - abs(q.y)); w = mix(w, trim, smoothstep(-one, one, g + .050)); float bars = min(abs(q.x), abs(abs(q.y) - m.y * .34)) - .013; vec3 room = glass * (1.06 - .55 * abs(q.y + .06)); w = mix(w, room, smoothstep(-one, one, min(g, bars)));
+  if (gable) { vec2 l = vec2(e.x, e.y - tall - .23); float a = min(.120 - abs(l.x), .135 - abs(l.y)); w = mix(w, trim, smoothstep(-one, one, a + .040)); w = mix(w, glass, smoothstep(-one, one, min(a, min(abs(l.x), abs(l.y)) - .012))); }
+  float dx = gable ? e.x : e.x + .06, door = min((gable ? .135 : .120) - abs(dx), min(.62 - e.y, e.y - .01)); w = mix(w, trim, smoothstep(-one, one, door + .035)); w = mix(w, mix(vec3(.20, .34, .36), paint, .2) * dark_, smoothstep(-one, one, door)); w = mix(w, glass, smoothstep(-one, one, min(.055 - abs(dx), .065 - abs(e.y - .46))));
+  c = mix(c, vec4(w, 1.), smoothstep(-one, one, wall_));
+  // the chimney, and the roof with all its snow
+  float X = gable ? .46 : .55, foot = gable ? 1.28 : 1.10; c = mix(c, vec4(mix(vec3(.46, .34, .32), wood, .3) * dark_ * (1.1 - .4 * smoothstep(X - .08, X + .10, e.x)), 1.), smoothstep(-one, one, box(e, vec2(X, foot + .24), vec2(.105, .32)))); c = mix(c, vec4(mix(shade, white, .8), 1.), smoothstep(-one, one, .035 + box(e, vec2(X, foot + .58), vec2(.115, .025))));
+  float d, up; if (gable) { up = e.y - ridge_; float thick = .27 - .05 * abs(e.x); c = mix(c, vec4(trim * .92, 1.), smoothstep(-one, one, min(1.20 - abs(e.x), min(up + .115, .02 - up)))); d = soft_(soft_(1.30 - abs(e.x), thick - up, .17), up + .035 + .022 * sin(e.x * 8. + k * 2.1), .05); up /= thick; }
+  else { float h_ = e.y - tall; c = mix(c, vec4(trim * .90, 1.), smoothstep(-one, one, min(1.17 - abs(e.x), min(h_ + .08, .03 - h_)))); d = soft_(soft_(1.22 - abs(e.x) - .22 * max(h_, 0.), .60 + .025 * sin(e.x * 3. + k) - h_, .14), h_ + .005 + .025 * sin(e.x * 6.5 + k * 1.7) + .012 * sin(e.x * 15.), .05); up = h_ / .60; }
+  vec3 pile = mix(shade, white, clamp(.26 + .80 * up + (gable ? .30 - .46 * smoothstep(-.10, .10, e.x) : .10 - .16 * e.x), 0., 1.)); c = mix(c, vec4(pile, 1.), smoothstep(-one, one, d)); return c; }
+vec4 scene(){ vec2 p = vec2(v.x * asp, v.y); float light = max(day, 1. - night), open_ = 1., dusk = (1. - day) * night * (1. - night) * 4.; vec3 lamp = mix(mix(c3, vec3(1., .97, .92), day > .5 ? .72 : .42), vec3(.78, .87, 1.), night), c = mix(c0, c1, pow(smoothstep(-.02, .62, v.y), 1.2)); vec2 at = vec2(.335 * asp, day > .5 ? .215 : mix(.36, .170, night)); float far = length(p - at), edge = mix(.030, .026, night);
+  c += sky(p, .5) * night * smoothstep(.62, .10, v.y); c = mix(c, lamp, (.50 * light + .15 * night) * exp(-far * 3.) + (.42 * light + .30 * night) * exp(-far * 13.)); c = mix(c, mix(lamp, vec3(1.), .5) * (1. - night * .13 * smoothstep(.35, .7, fbm((p - at) * 60. + 3.))), smoothstep(px * 1.5, -px * 1.5, far - edge)); open_ = mix(1., .80, smoothstep(px, -px, far - edge));
+  vec2 cloud = heap(p * vec2(.62, 1.5) + 7., at + 7.); c = mix(c, mix(mix(c0, c1, .62), mix(c1, vec3(1.), .45 * light), cloud.x), cloud.y * smoothstep(.55, .28, v.y) * smoothstep(.02, .15, far - edge) * (day > .5 ? .60 : mix(.50, .10, night)));
+  vec3 white = mix(c2, lamp, mix(.46, .30, night)) * mix(.90, 1.03, light), shade = mix(mix(c0, c2, .55), c1, .20) * mix(.66, .92, light), stone = mix(mix(c0, vec3(.24, .27, .34), .55), c1, .10) * mix(.62, .92, light); if (day > .5) stone = mix(stone, vec3(.40, .46, .60), .55);
+  // the mountains, the furthest first
+  for (int i = 0; i < 8; i++) { float k = float(i); vec3 M = k < 3.5 ? (k < .5 ? vec3(.360, .420, 1.05) : k < 1.5 ? vec3(.585, .395, 1.15) : k < 2.5 ? vec3(.215, .345, 1.20) : vec3(.690, .330, 1.30)) : k < 4.5 ? vec3(.470, .225, 1.72) : k < 5.5 ? vec3(.055, .165, 1.30) : k < 6.5 ? vec3(.820, .250, 1.55) : vec3(.975, .150, 1.40);
+    float X = M.x * asp, dx = p.x - X, near_ = k / 7., reach = sqrt(dx * dx + .00006) - .0077; float jag = (.058 * (rg(vec2(p.x * 7.5 + k * 3.7, 3.)) - .5) + .030 * (rg(vec2(p.x * 17. + k * 5.1, 7.)) - .5) + .012 * (rg(vec2(p.x * 43. + k, 11.)) - .5)) * smoothstep(.0, .075, reach); float top = M.y + M.z * reach * (1. - .42 * smoothstep(.0, .42, reach)) + jag, up = v.y - top; if (up < -px * 2.) continue;
+    float down = max(v.y - M.y, .0), fan = dx / (down * .62 + .045) * (1. + .55 * smoothstep(.10, .42, down)); vec2 q = vec2(fan, down) + vec2(.35 * (n(vec2(fan * 1.7 + k, down * 7.)) - .5), 0.); float e = .035, a = ribs(q + vec2(e, 0.), k), b = ribs(q - vec2(e, 0.), k), slope_ = (a - b) / e, to = sign(at.x + .12 * asp - X + .001); // which side of a rib looks to the light
+    float lit = smoothstep(-.42, .42, -slope_ * to + .55 * clamp(-fan * to * -1. * -.55, -.8, .8)); float crest_ = ribs(q, k);
+    lit = mix(lit, .60 + .25 * (lit - .5), smoothstep(.14, .44, down)); // the lower slopes lie under deep snow, soft and even
+    vec3 m = mix(shade, white, lit * mix(.80, .96, near_)); // snow in the light, snow in the shade
+    float steep = smoothstep(.38, .74, .55 * rg(vec2(fan * 5.2 + k, down * 21.)) + .45 * n(vec2(fan * 15., down * 58. + k * 4.)) + .16 * crest_ - .10 * lit), bare = steep * smoothstep(.012, .07, up) * (1. - .88 * smoothstep(.15, .40, down)); m = mix(m, mix(stone, stone * 1.35 + white * .06, lit), bare * mix(.70, .92, near_));
+    m = mix(m, m * .88, .5 * smoothstep(.50, .95, crest_) * (1. - lit)); m += (white - m) * .40 * smoothstep(.010, .0, up) * lit; m = mix(m, mix(c1, vec3(1., .72, .66), .0), .54 - .40 * near_ + .34 * smoothstep(.10, .46, down)); if (dusk > .05) m = mix(m, m * vec3(1.12, .90, .92) + vec3(.06, .02, .02), dusk * lit * .7); c = mix(c, m, on(up)); open_ = mix(open_, .7, on(up)); }
+  // the low snowy land by the water, with small dark birch woods on it; it leaves the middle open to the sea
+  float warm_ = 0.; for (int i = 0; i < 9; i++) { vec4 H = cabin(float(i)); vec2 q = vec2(p.x - H.x * asp, (v.y - H.y - .004) * 2.2) / (H.z * 1.9); warm_ += exp(-dot(q, q)) * .55; }
+  for (int i = 0; i < 2; i++) { float k = float(i), u = v.x, gap = smoothstep(.40 + .03 * k, .33 - .02 * k, u) + smoothstep(.56 - .02 * k, .64 + .02 * k, u), top = FJORD + .004 - (.052 - .020 * k) * gap * (.62 + .60 * n(vec2(p.x * 3.1 + k * 4., 61. + k))) - .008 * gap * n(vec2(p.x * 11., 65. + k)), up = v.y - top, in_ = on(up) * smoothstep(.0, .02, gap); vec3 W = mix(white, c1, .24 - .18 * k), S = mix(shade, c1, .22 - .16 * k); 
+    if (gap > .3) { float w = .0062 + .0032 * k, cell = floor(p.x / w); for (int j = -2; j <= 2; j++) { float id = cell + float(j), z = h(vec2(id, 71. + k)); if (z < .44) continue; float X = (id + .5 + .6 * (z - .5)) * w, tall = w * (2.0 + 2.6 * h(vec2(id, 73.))), foot = top + .004; vec2 e = vec2(p.x - X, foot - v.y) / tall; if (e.y < 0. || e.y > 1.05) continue; float cone = .30 * pow(1. - e.y, .85) * (.82 + .18 * sin(e.y * 26. + id)) - abs(e.x), t_ = smoothstep(-px / tall, px / tall, cone); vec3 leaf = mix(mix(c0, vec3(.10, .24, .24), .72) * mix(.70, 1.05, light), c1, .30 - .14 * k); leaf = mix(leaf, W, .62 * smoothstep(.45, .75, fract(e.y * 4.2 + e.x * -1.3))); c = mix(c, leaf, t_); open_ = mix(open_, .7, t_); } }
+    vec3 land = mix(W, S, smoothstep(.0, .045, up) * .85); land = mix(land, c3 * vec3(1., .84, .62), clamp(warm_ * max(night, .3 * (1. - day)), 0., .66)); c = mix(c, land, in_); open_ = mix(open_, .7, in_); }
+  // the rocks at the water's edge
+  { float g = .021, id = floor(p.x / g); for (int j = -1; j <= 1; j++) { float n_ = id + float(j), z = h(vec2(n_, 81.)), u = (n_ + .5) * g / asp; if (z < .30 || (u > .395 && u < .570)) continue; vec2 e = vec2(p.x - (n_ + .5 + .5 * (z - .5)) * g, v.y - FJORD - .002) / (g * (.42 + .42 * h(vec2(n_, 83.)))); float d = 1. - length(e * vec2(1., 1.5)), in_ = smoothstep(-px * 60., px * 60., d); vec3 r = mix(stone * (1.1 - .4 * e.x), white, smoothstep(-.12, -.30, e.y + .10 * sin(e.x * 5.))); c = mix(c, r, in_); open_ = mix(open_, .7, in_); } }
+  vec3 cool = mix(mix(c0, c1, .70) * 1.25 + c3 * vec3(.34, .26, .20), vec3(1.), light), trim = mix(vec3(.97, .96, .94), c1, .10) * mix(mix(c0, c2, .8) * 1.05, vec3(1.), light), wood = mix(vec3(.40, .31, .27), c0, .2) * mix(.52, .95, light), glass = mix(mix(vec3(.34, .44, .56), c1, .25), mix(c3, vec3(1., .94, .72), .45) * 1.06, max(night, .66 * (1. - day)));
+  for (int i = 0; i < 9; i++) { float k = float(i); vec4 H = cabin(k); vec2 e = vec2(p.x - H.x * asp, H.y - v.y) / H.z; if (abs(e.x) > 1.5) continue; float r = h(vec2(k, 87.)); vec3 paint = k == 2. || k == 6. ? vec3(.90, .66, .30) : k == 4. ? vec3(.90, .89, .86) : mix(vec3(.74, .20, .17), vec3(.66, .16, .16), r); vec4 o = rorbu(e, H.w, k, px / H.z, paint * cool, trim, wood, shade, white, glass, mix(vec3(.55), vec3(1.), light)); c = c * (1. - o.a) + o.rgb; open_ = mix(open_, .7, o.a); }
+  { float lit = night + .30 * (1. - night) * (1. - day); if (lit > .02) for (int i = 0; i < 9; i++) { vec4 H = cabin(float(i)); vec2 q = (p - vec2(H.x * asp, H.y - .42 * H.z)) / (H.z * 1.5); c += c3 * lit * .10 * exp(-dot(q, q)); } } // lamplight round the cabins
+  for (int i = 0; i < 3; i++) { vec2 L = quay(float(i)); vec2 e = p - vec2(L.x * asp, L.y); float s = max(min(.0016 - abs(e.x), min(e.y, .064 - e.y)), min(.0050 - abs(e.x) + min(e.y, 0.) * .5, .0012 - abs(e.y + .0055))); c = mix(c, wood * .7, on(s)); c = mix(c, mix(trim, mix(c3, vec3(1., .96, .8), .6), max(night, .6 * (1. - day))), on(min(.0034 - abs(e.x), .0046 - abs(e.y)))); open_ = mix(open_, .7, on(max(s, min(.0034 - abs(e.x), .0046 - abs(e.y))))); 
+    float dk = min(.040 - abs(e.x - (i == 0 ? -.012 : .010)), .0028 - abs(e.y - .040)), pile = min(.0020 - abs(abs(e.x - (i == 0 ? -.012 : .010)) - .030), min(e.y - .040, .072 - e.y)); c = mix(c, wood, on(max(dk, pile))); c = mix(c, white, on(min(.040 - abs(e.x - (i == 0 ? -.012 : .010)), .0013 - abs(e.y - .0368)))); open_ = mix(open_, .7, on(max(dk, pile))); }
+  // the fishing boat
+  { vec2 e = vec2(p.x - BOAT.x * asp, BOAT.y - v.y) / BOAT_; if (abs(e.x) < 1.35 && e.y > -.2 && e.y < 1.75) { float one = px / BOAT_, sheer = .20 + .13 * e.x * e.x + .05 * e.x, keel = -.13; float hull = min(min(sheer - e.y, e.y - keel), .5 * (1. - .10 * (sheer - e.y) - abs(e.x + .02) - .22 * max(.14 - e.y, 0.))); vec3 blue = mix(vec3(.17, .36, .52), c0, .15) * cool; vec3 b = blue * (1.12 - .35 * smoothstep(-.5, 1., e.x)); b = mix(b, trim, on((.022 - abs(e.y - sheer + .070)) * BOAT_)); b = mix(b, vec3(.70, .20, .17) * cool, on((-.045 - e.y) * BOAT_)); 
+      float house_ = min(.24 - abs(e.x + .34 - .04 * (e.y - .5)), min(e.y - .16, .64 - e.y)), win = min(.17 - abs(e.x + .34), .060 - abs(e.y - .50)); win = min(win, abs(abs(e.x + .34) - .058) - .010); float mast = max(min(.013 - abs(e.x - .10), min(e.y - .15, 1.42 - e.y)), max(min(.009 - abs(e.y - .20 - (.92 - e.x) * .0 - (e.x - .10) * .0 - 1.02 + (e.x - .10) * 1.10) * .7, min(e.x - .10, .92 - e.x)), min(.009 - abs(e.y - 1.22 - (e.x - .10) * .95) * .72, min(e.x + .84, .10 - e.x)))); float boom = min(.015 - abs(e.y - .46 - (e.x - .10) * .30) * .95, min(e.x - .10, .70 - e.x));
+      c = mix(c, wood * .75, smoothstep(-one, one, max(mast, boom))); c = mix(c, trim * (1.04 - .16 * smoothstep(-.5, -.1, e.x)), smoothstep(-one, one, house_)); c = mix(c, glass, smoothstep(-one, one, win)); c = mix(c, mix(shade, white, clamp(.6 - e.x, 0., 1.)), smoothstep(-one, one, soft_(.30 - abs(e.x + .34), .045 - abs(e.y - .665), .04))); float h_ = smoothstep(-one, one, hull); c = mix(c, b, h_); c = mix(c, white, smoothstep(-one, one, min(.95 - abs(e.x), .020 - abs(e.y - sheer - .006)))); float all_ = max(max(h_, smoothstep(-one, one, max(mast, boom))), smoothstep(-one, one, house_)); open_ = mix(open_, .7, all_); } }
+  float wet = on(v.y - FJORD); float keep = smoothstep(.0, .012, v.y - FJORD); if (open_ > .69 && open_ < .71 && keep < 1. && wet > 0.) wet *= keep; c = mix(c, c0, on(v.y - FJORD - .006)); open_ = mix(open_, .4, on(v.y - FJORD - .006));
+  // snowed-in rocks in front, at both sides
+  for (int i = 0; i < 5; i++) { float k = float(i); vec3 R = k < .5 ? vec3(.990, 1.020, .150) : k < 1.5 ? vec3(.905, 1.035, .105) : k < 2.5 ? vec3(.180, 1.040, .110) : k < 3.5 ? vec3(.825, 1.030, .050) : vec3(.262, 1.030, .045); vec2 e = (p - vec2(R.x * asp, R.y)) / R.z; e.y *= 1.35; e += .10 * vec2(n(e * 2.3 + k) - .5, n(e * 2.1 + k * 3.) - .5); float d = 1. - length(e), in_ = smoothstep(-px / R.z, px / R.z, d); if (in_ <= 0.) continue; float line = e.y + .34 + .12 * sin(e.x * 4.2 + k * 2.) + .05 * sin(e.x * 9.7 + k); vec3 r = mix(stone * .92, stone * .55, clamp(.5 + .6 * e.x + .3 * e.y, 0., 1.)); vec3 s = mix(white, shade, clamp(.40 + .70 * e.x * sign(p.x - at.x) + .85 * (e.y + .75), 0., 1.)); r = mix(r, s, smoothstep(.02, -.02, line)); c = mix(c, r, in_); open_ = mix(open_, 0., in_); }
+  return vec4(c, open_); }
+`,
+    moves: `
+// the northern lights: three curtains with rays that wander, bright below and fading upwards. Added to what is there
+vec3 lights(vec2 p){ vec3 c = vec3(0.); if (night < .02 || p.y > .60) return c; for (int i = 0; i < 3; i++) { float k = float(i), x = p.x * (.82 + .16 * k) + k * 2.7, fold = x + .34 * sin(x * 1.45 + t * .045 + k * 1.8) + .16 * tn(vec2(x * 1.7, t * .045 + k)), hem = .53 - .105 * k - .33 * tn(vec2(fold * .62 + t * .008, 6. + k * 3.)) + .050 * sin(fold * 3.1 + t * .035 + k), up = hem - p.y; if (up < -.03) continue;
+    float ray = tn(vec2(fold * 19. + t * .10, k)) * .52 + tn(vec2(fold * 53. - t * .08, k + 3.)) * .30 + tn(vec2(fold * 7. - t * .05, k + 7.)) * .30, some = smoothstep(.22, .66, tn(vec2(fold * .7 - t * .012, 11. + k * 5.))); float reach = 3.6 + 5.6 * (1. - ray);
+    vec3 hue = mix(vec3(.16, .95, .62), vec3(.24, .62, .92), smoothstep(.02, .20, up)); hue = mix(hue, vec3(.68, .36, .92), smoothstep(.09, .28, up + .08 * ray)); c += hue * (smoothstep(-.014, .020, up) * exp(-max(up, 0.) * reach) * (.16 + 1.25 * ray * ray) + .26 * exp(-abs(up - .008) * 60.) * ray) * some * (.80 - .17 * k); }
+  return c * night; }
+float smoke(vec2 q, float s){ if (q.y < -.002 || q.y > 5. * s) return 0.; float u = q.y / s, bend = s * (.12 * u + .085 * u * u * (.7 + .4 * sin(t * .12))) + .05 * s * sin(u * 2.4 - t * .7) * smoothstep(0., 1.4, u), wide = s * (.11 + .150 * u), off = (q.x - bend) / wide; float puff_ = tn(vec2(q.x / s * 2.1, u * 1.8 - t * .50)) * .62 + tn(vec2(q.x / s * 4.3, u * 3.8 - t * .85)) * .38;
+  return exp(-off * off * 1.5) * smoothstep(.16, .72, puff_ + .30 * exp(-off * off)) * smoothstep(5., .8, u) * smoothstep(-.01, .15, u); }
+vec3 scene(){ vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; float light = max(day, 1. - night), lit = night + .30 * (1. - night) * (1. - day), into = v.y - FJORD;
+  if (b.a > .71) c += lights(p) * smoothstep(.70, 1., b.a); else if (b.a > .5) c += vec3(.10, .62, .42) * night * .045 * smoothstep(.30, .70, tn(vec2(p.x * 1.6 - t * .02, 4.))) * smoothstep(.68, .30, v.y); // and their glimmer on the snow
+  if (into > .0 && b.a < .69) { // the fjord: nearly still, everything lies in it upside down
+    float far = 1. / (into * 5. + .16), row = 9. * log(into + .036), small = tn(vec2(p.x * (4. + 2. * far) + t * .06, row * 2.6 + t * .26)) - .5, long_ = tn(vec2(p.x * (1.3 + far) - t * .04, row * 1.2 - t * .15)) - .5, amp = smoothstep(0., .14, into); vec2 q = vec2(p.x + (small * .012 + long_ * .015) * amp, FJORD + .004 - into * 1.42 + (small * .024 + long_ * .030) * amp); q.y = max(q.y, .003);
+    vec4 a = texture2D(base, vec2(q.x / asp, 1. - q.y)); vec3 s = vec3(0.); for (int i = 0; i < 3; i++) { float o = (float(i) - 1.) * .040 * amp; s += texture2D(base, vec2(q.x / asp, 1. - max(q.y + o, .003))).rgb / 3.; } a.rgb = mix(a.rgb, s, .45); if (a.a > .72) a.rgb += lights(q) * smoothstep(.70, 1., a.a) * 1.05;
+    vec3 deep = mix(mix(c0, vec3(.08, .26, .36), .40) * mix(.62, .92, light), c1, .12), w = mix(a.rgb * mix(vec3(.82, .88, 1.), vec3(.92, .96, 1.), light), deep, .16 + .36 * smoothstep(.0, .30, into));
+    if (lit > .02) { for (int i = 0; i < 3; i++) { float x = (q.x - quay(float(i)).x * asp) * 62.; w += c3 * lit * .50 * exp(-x * x - into * 8.); } }
+    float glint = smoothstep(.20, .42, small + .45 * long_); w += mix(c1, c2, .5) * glint * (.05 + .07 * light) * smoothstep(.34, .0, into); w = mix(w, mix(c1, vec3(1.), .4 * light), .34 * exp(-into * 150.) * light + .20 * exp(-into * 55.)); c = mix(b.rgb, w, clamp(b.a / .4, 0., 1.)); if (b.a > .4) c = mix(w, b.rgb, smoothstep(.40, .70, b.a)); }
+  // mist between the mountains and over the water
+  float haze = tn(vec2(p.x * 1.3 - t * .014, v.y * 7. + 2.)) * .60 + tn(vec2(p.x * 3.4 - t * .024, v.y * 17.)) * .40; if (b.a > .02) c = mix(c, mix(c1, vec3(1.), .30 + .34 * light), smoothstep(.36, .86, haze) * (exp(-pow((v.y - .610) / .050, 2.)) * .62 + exp(-pow((into - .006) / .024, 2.)) * .42) * mix(.55, .85, light));
+  vec3 fume = mix(mix(c1, vec3(1.), .34 + .4 * light), c3, .14 * night); for (int i = 0; i < 9; i++) { float k = float(i); if (mod(k * 5., 3.) > 1.5 || v.y > .67 || v.y < .38) continue; vec4 H = cabin(k); vec2 q = vec2(p.x - H.x * asp - (H.w < .5 ? .46 : .55) * H.z, H.y - (H.w < .5 ? 1.88 : 1.70) * H.z - v.y); if (q.x < -H.z || q.x > 4. * H.z || q.y < 0.) continue; c = mix(c, fume, .52 * smoke(q, H.z)); }
+  if (lit > .02) { for (int i = 0; i < 3; i++) { vec2 L = quay(float(i)); float d = length(p - vec2(L.x * asp, L.y)); c += c3 * lit * (.95 + .05 * sin(t * 1.3 + float(i) * 2.)) * (.40 * exp(-d * 60.) + .13 * exp(-d * 14.)); } }
+  // the snow: far flakes small and slow, the near ones large and soft
+  for (int i = 0; i < 6; i++) { float k = float(i), near_ = step(4.5, k), g = near_ > .5 ? 4.0 : 27. - 4.6 * k, fall = .018 + .011 * k + .026 * near_; vec2 s = p; s.x += (.016 + .012 * k) * sin(t * .19 + k * 1.3) + t * .005 * (1. + k) + .012 * sin(v.y * 7. + t * .45 + k * 2.); s.y -= t * fall; s = s * g + k * 7.7; vec2 id = floor(s); float z = h(id + k * 13.); if (z > mix(.36, .28, near_)) continue;
+    vec2 to = .5 + .30 * (vec2(h(id + 3.), h(id + 9.)) - .5) + .08 * vec2(sin(t * (.6 + z) + z * 60.), cos(t * .5 + z * 40.)); float d = length(fract(s) - to), in_ = inside(to, d), size = near_ > .5 ? .055 + .045 * h(id + 15.) : (.0013 + .00058 * k + .0011 * h(id + 15.) * (.4 + .2 * k)) * g;
+    float a = (near_ > .5 ? .24 * smoothstep(size, .0, d) : exp(-d * d / (size * size) * 1.1) * (.46 + .09 * k)) * in_; c = mix(c, mix(c2, vec3(1.), .72), a); }
+  return c; }
+`
+  };
+  // Lantern lake (3.6.0): hot-air balloons by day, paper lanterns by night, over a village by the water
+  const SCENE_LAKE = {
+    both: 'const float LAKE = .655; // where its water begins\n',
+    still: `${SCENE_TREES}
+// a lake among round hills, a village on its far bank. The water is made in WALL_PAPER, from what stands above it.
+// a: 1 the open sky, .7 land, .4 water, 0 what stands in front
+vec4 scene(){ vec2 p = vec2(v.x * asp, v.y); float light = max(day, 1. - night), open_ = 1.; vec3 lamp = mix(mix(c3, vec3(1.), .5), vec3(.80, .86, 1.), night), c = mix(c0, c1, pow(smoothstep(-.02, LAKE, v.y), 1.35)); vec2 at = vec2(.30 * asp, day > .5 ? .24 : mix(.40, .20, night)); float far = length(p - at);
+  c += sky(p, .35) * night * smoothstep(.56, .10, v.y); c = mix(c, lamp, (.50 * light + .16 * night) * exp(-far * 3.2) + (.40 * light + .30 * night) * exp(-far * 12.)); float edge = mix(.036, .030, night); c = mix(c, mix(mix(mix(c3, vec3(1.), .45), vec3(1., .985, .93), day), vec3(.95, .96, 1.) * (1. - .16 * smoothstep(.35, .7, fbm((p - at) * 60. + 3.))), night), smoothstep(px * 1.5, -px * 1.5, far - edge));
+  vec2 cloud = heap(p * vec2(.75, 1.3) + 12., at + 12.); c = mix(c, mix(mix(c0, c1, .62), mix(c1, vec3(1.), .55 * light), cloud.x), cloud.y * smoothstep(.52, .26, v.y) * smoothstep(.02, .16, far - edge) * mix(.62, .20, night));
+  for (int i = 0; i < 3; i++) { float k = float(i), x = p.x * (1.25 + .35 * k) + k * 5.1 + 1.7, top = LAKE - .012 - (.225 - .062 * k) * smoothstep(.10, .95, n(vec2(x, 21. + k))) - .020 * n(vec2(x * 2.6, 31. + k)), up = v.y - top, in_ = smoothstep(-px, px, up);
+    vec3 near_ = c2 * mix(.52, 1.04, light), hill = mix(near_, c1, .58 - .20 * k); hill = mix(hill, mix(hill, lamp, .34), smoothstep(.05, .0, up) * (.35 + .65 * light) * smoothstep(1.2, .0, abs(p.x - at.x))); hill = mix(hill, c1, .30 * smoothstep(.03, .16, up)); c = mix(c, hill, in_); open_ = mix(open_, .7, in_); }
+  // the wood along the bank, and the houses before it
+  for (int i = 0; i < 3; i++) { float k = float(i), w = i == 0 ? .021 : i == 1 ? .034 : .062, foot = LAKE - .010 + .0045 * k, cell = floor(p.x / w), way = 1.; if (v.y < foot - .115 || v.y > foot + .006) continue;
+    if (i == 0) { float up = v.y - (foot - .016 - .012 * n(vec2(p.x * 6., 47.))), in_ = smoothstep(-px, px, up); c = mix(c, mix(c2 * mix(.34, .84, light), c1, .42), in_); open_ = mix(open_, .7, in_); } // the dusk between the trunks
+    for (int j = -2; j <= 2; j++) { float id = cell + float(j), r = h(vec2(id, k + 101.)), z = h(vec2(id, k + 103.)); if (i == 2 && z < .30) continue; float X = (id + .5 + .55 * (h(vec2(id, k + 105.)) - .5)) * w, kind_ = h(vec2(id, k + 107.)), tall = (i == 0 ? .040 : i == 1 ? .056 : .070) * (.78 + .48 * r) * (kind_ > .62 && kind_ < .82 ? 1.28 : 1.), away = .50 - .19 * k; way = X > at.x ? 1. : -1.;
+      vec3 wood_ = mix(c2, vec3(.33, .58, .42), .62 * (1. - day)); vec3 hue = r < .30 ? mix(wood_, vec3(.62, .74, .30), .42) : r < .58 ? mix(wood_, vec3(.26, .56, .46), .40) : r < .82 ? mix(wood_, vec3(.46, .68, .40), .45) : z < .62 ? vec3(.93, .66, .34) : vec3(.90, .56, .47); if (kind_ > .82) hue = mix(wood_, vec3(.18, .46, .40), .55); float dark_ = day > .5 ? 0. : smoothstep(.10, 1., night), dusk = (1. - day) * night * (1. - night) * 4.; hue = mix(hue * mix(vec3(1.), vec3(1.06, .82, .84), min(dusk * 1.6, 1.)), hue * mix(c1, c2, .45) * 1.55 + mix(c0, c1, .5) * .14, dark_); hue = mix(hue, c1, away * mix(.55, .30, dark_));
+      float dim_ = mix(1., .92, dark_); vec3 leaf = hue * mix(.86, 1.02, light) * dim_, deep = mix(hue * .56, c0, .22) * dim_, bright = mix(hue, lamp, mix(.42, .30, dark_)) * mix(1.12, 1., dark_) * dim_, bark = mix(vec3(.42, .30, .24), c1, away * .5) * mix(.32, 1., light); vec4 one_ = tree(vec2(p.x - X, foot - v.y) / tall, kind_, id + k * 17., px / tall, leaf, deep, bright, bark, way); c = mix(c, one_.rgb, one_.a); open_ = mix(open_, .7, one_.a); } }
+  for (int i = 0; i < 9; i++) { float k = float(i), r = h(vec2(k, 61.)), s = .0165 + .0075 * r, X = (.085 + .098 * k + .030 * (r - .5) + (k > 4.5 ? .05 : 0.)) * asp; vec2 e = vec2(p.x - X, LAKE + .002 - v.y) / s; if (abs(e.x) > 2. || e.y < -.2 || e.y > 3.4) continue; float one = px / s, tall = .95 + .5 * h(vec2(k, 63.)), slope = tall + .98 - abs(e.x) * .86;
+    vec3 wall_ = (r < .34 ? vec3(.96, .88, .76) : r < .67 ? vec3(.90, .74, .66) : vec3(.80, .87, .90)), tile = h(vec2(k, 67.)) < .5 ? vec3(.80, .40, .32) : vec3(.44, .50, .66); float shade = mix(.44, 1., light); vec3 cool = mix(mix(c0, c1, .72) * 1.9, vec3(1.), light); wall_ *= shade * cool * (1. - .16 * smoothstep(-.2, 1., e.x * sign(X - at.x))); tile *= shade * cool;
+    float pipe = box(e, vec2(.48, tall + .75), vec2(.11, .34)); c = mix(c, wall_ * .75, smoothstep(-one, one, pipe)); float in_ = smoothstep(-one, one, min(1. - abs(e.x), min(e.y + .1, slope - e.y))); c = mix(c, wall_, in_); open_ = mix(open_, .7, in_);
+    float roof = min(1.24 - abs(e.x), min(e.y - slope + .17, slope + .13 - e.y)); float r_ = smoothstep(-one, one, roof); c = mix(c, mix(tile, lamp * shade, .18 * smoothstep(-.1, .13, e.y - slope)), r_); open_ = mix(open_, .7, r_);
+    float pane = max(box(e, vec2(-.42, tall * .52), vec2(.19, .22)), max(box(e, vec2(.42, tall * .52), vec2(.19, .22)), box(e, vec2(0., tall + .34), vec2(.13, .15)))); vec3 glass = mix(vec3(.30, .38, .46), mix(c3, vec3(1., .93, .72), .45), max(night, .55 * (1. - day) * step(.5, r))); c = mix(c, glass, smoothstep(-one, one, pane)); }
+  float bank = smoothstep(-px, px, v.y - LAKE + .004 + .004 * n(vec2(p.x * 7., 71.))); c = mix(c, c2 * mix(.30, .78, light), bank); open_ = mix(open_, .7, bank); float wet = smoothstep(-px, px, v.y - LAKE); c = mix(c, c0, wet); open_ = mix(open_, .4, wet);
+  // in front: a jetty with a lamp on the right
+  vec3 plank = vec3(.52, .36, .26) * mix(.34, 1., light) * mix(mix(c0 * 2.2, vec3(1.), .35), vec3(1.), light); float x0 = .775 * asp, deck = min(p.x - x0, min(v.y - .868, .890 - v.y)), one = px; float post = -1.; for (int i = 0; i < 4; i++) { float X = x0 + .030 + .125 * float(i); post = max(post, min(.0085 - abs(p.x - X), min(v.y - .838, 1.02 - v.y))); }
+  vec3 dark = plank * mix(.62, .42, smoothstep(.89, 1., v.y)); c = mix(c, dark * (1. - .25 * smoothstep(-.004, .009, mod(p.x - x0 - .030 + .0625, .125) - .0625)), smoothstep(-one, one, post)); open_ = mix(open_, 0., smoothstep(-one, one, post)); float line = smoothstep(.0016, .0, abs(mod(p.x - x0, .031) - .0155) - .0004); vec3 top_ = mix(plank * .74, plank * 1.12, smoothstep(.879, .874, v.y)) * (1. - .30 * line); c = mix(c, top_, smoothstep(-one, one, deck)); open_ = mix(open_, 0., smoothstep(-one, one, deck));
+  float pole = max(min(.0042 - abs(p.x - x0 - .030), min(v.y - .705, .87 - v.y)), min(.0030 - abs(v.y - .712), min(p.x - x0 + .012, x0 + .034 - p.x))); c = mix(c, dark, smoothstep(-one, one, pole)); open_ = mix(open_, 0., smoothstep(-one, one, pole));
+  return vec4(c, open_); }
+`,
+    moves: `uniform vec4 fly[28]; uniform vec2 band[7]; // the lanterns (Wall.lanterns): where, how near, how much of it shows. Four by four by height; band: how far four of them reach
+// a paper lantern: a round top, sides that draw in to the open foot, the flame seen through the paper. x: the paper, y: its light, z: the glow around
+vec3 paper(vec2 e, float one, float beat){ float d2 = dot(e, e); if (d2 > 18.) return vec3(0.); float half_ = e.y < -.45 ? .80 * sqrt(max(1. - pow((-.45 - e.y) / .62, 2.), 0.)) : .80 - .20 * (e.y + .45) / 1.5, d = min(half_ - abs(e.x), 1.05 - e.y); if (e.y < -1.07) d = -1.;
+  float in_ = smoothstep(-one, one, d), rib = .5 + .5 * cos(3.1416 * 3. * asin(clamp(e.x / max(half_, .01), -1., 1.)) / 1.5708), light = (.58 + .52 * exp(-dot(e - vec2(0., .72), e - vec2(0., .72)) * 1.15) - .20 * smoothstep(.1, -1., e.y)) * (.93 + .07 * rib) * (1. - .14 * smoothstep(.16, .0, half_ - abs(e.x))) * beat;
+  return vec3(in_, light, exp(-d2 * .32) * smoothstep(18., 7., d2) * beat); }
+// one colour laid over another, both as they are (not multiplied by how much they cover)
+vec4 lay(vec4 o, vec3 c, float a){ float all_ = a + o.a * (1. - a); return vec4((c * a + o.rgb * o.a * (1. - a)) / max(all_, .0001), all_); }
+// a balloon, drawn anew in 3.7.0. e: from its middle, 1 is its half width; y goes down to the mouth at 1.5 and the basket at 2.1.
+// kind: its pattern; a, b, d: its cloths; side: where the sun is; fire: how much the burner burns; turn_: how far it has turned
+vec4 balloon(vec2 e, float one, float kind, vec3 a, vec3 b, vec3 d, float side, float fire, float turn_){ if (abs(e.x) > 1.1 || e.y < -1.15 || e.y > 2.3) return vec4(0.); vec4 o = vec4(0.);
+  float y = (e.y - .1) / 1.1, u = clamp((e.y - .1) / 1.4, 0., 1.), half_ = y < 0. ? sqrt(max(1. - y * y, .0001)) : 1. - .83 * u * u * (1.9 - .9 * u), lean = y < 0. ? 0. : .83 * u * (3.8 - 2.7 * u) / 1.4, out_ = y < 0. ? 1. - length(vec2(e.x, y)) : (half_ - abs(e.x)) / sqrt(1. + lean * lean);
+  // the inside of the mouth, seen from below, and the flame under it
+  float hole = length(vec2(e.x / .172, (e.y - 1.49) / .048)) - 1.; o = lay(o, mix(a * vec3(.34, .28, .34), vec3(1., .80, .42), fire * .8), smoothstep(one * 8., -one * 8., hole));
+  if (out_ > -one * 2. && e.y < 1.52) { float x = clamp(e.x / half_, -1., 1.), turn = asin(x), face = max(cos(turn), .06), l = e.y + .085 * face * smoothstep(-1.1, -.3, e.y), g = (turn + turn_) * 2.5465, soft = one * 2.5465 / (half_ * face), wl = one * 1.4, part = fract(g) - .5, wz = wl + .16 * soft, we = wl + .30 * soft;
+    float st = smoothstep(-soft, soft, (abs(fract(g * .5) - .5) - .25) * 2.), peak = abs(part) * 2.; vec3 c;
+    if (kind < .5) { c = mix(b, a, st); float z = abs(l - .10 + .15 * (peak - .5)); c = mix(c, b, smoothstep(.235 + we, .235 - we, z)); c = mix(c, a, smoothstep(.185 + we, .185 - we, z)); c = mix(c, d, smoothstep(.075 + we, .075 - we, z)); }
+    else if (kind < 1.5) { c = a; float cup = l + .60 - .17 * sqrt(max(1. - peak * peak, 0.)); c = mix(b, c, smoothstep(-we, we, cup)); c = mix(c, d, smoothstep(.045 + we, .045 - we, abs(cup - .10))); c = mix(c, b, smoothstep(.17 + wl, .17 - wl, abs(l - .38))); c = mix(c, d, smoothstep(.10 + wz, .10 - wz, abs(l - .38) + .10 * peak - .02)); }
+    else if (kind < 2.5) { float n3 = mod(floor(g), 4.); vec3 now_ = n3 < .5 ? a : n3 < 1.5 ? mix(a, d, .5) : n3 < 2.5 ? d : mix(a, d, .5), rest = mix(a, d, .5); c = mix(now_, rest, smoothstep(.25, 1.2, soft)); c = mix(c, b, smoothstep(.05 + wz, .05 - wz, abs(l + .52 + .10 * peak))); c = mix(c, b, smoothstep(.05 + wz, .05 - wz, abs(l - .66 - .10 * peak))); }
+    else if (kind < 3.5) { float sw = g * .5 + l * .62; st = smoothstep(-soft, soft, (abs(fract(sw) - .5) - .25) * 2.); c = mix(b, a, st); c = mix(c, d, smoothstep(.10 + soft * .5, .10 - soft * .5, abs(abs(fract(sw) - .5) - .25) * 2.) * .85); }
+    else { c = mix(b, a, st); float cup = l + .42 - .20 * sqrt(max(1. - peak * peak, 0.)); c = mix(a, c, smoothstep(-we, we, cup)); c = mix(c, b, smoothstep(.035 + we, .035 - we, abs(cup + .07)) * smoothstep(1., .3, soft)); float low = l - .62 + .16 * (1. - peak); c = mix(c, a, smoothstep(-we, we, low)); c = mix(c, d, smoothstep(.035 + we, .035 - we, abs(low - .02)) * smoothstep(1., .3, soft)); }
+    c = mix(c, a, smoothstep(-.90 + wl, -.90 - wl, l)); c = mix(c, mix(a, b, .15) * .94, smoothstep(1.34 - wl, 1.34 + wl, l)); c = mix(c, b, smoothstep(.022 + wl, .022 - wl, abs(l - 1.34)));
+    // each panel is puffed out between its seams, and the sun shines on the whole and a little through it
+    float puff = smoothstep(.55, .12, soft) * smoothstep(-1.02, -.55, e.y) * smoothstep(1.45, .9, e.y), ny = y < 0. ? y : lean / sqrt(1. + lean * lean), ring = sqrt(max(1. - ny * ny, 0.)); vec3 to = normalize(vec3(x * ring + part * .62 * face * puff, ny, face * ring + .05)), sun_ = normalize(vec3(.62 * side, -.60, .50)); float lit = dot(to, sun_), warm = smoothstep(-.55, .85, lit);
+    c = mix(c * c * vec3(.44, .42, .46) + c * vec3(.30, .31, .36), c * vec3(1.06, 1.03, .97) + .035, warm); c *= 1. - .14 * puff * smoothstep(.5 - max(.09, soft * 1.6), .5 - soft * .7, abs(part)); c += vec3(1., .97, .88) * (.20 * pow(max(lit, 0.), 7.) + .10 * pow(max(lit, 0.), 26.));
+    c += vec3(.55, .78, 1.) * .15 * pow(1. - face, 3.) * smoothstep(.2, -.6, lit) + vec3(.62, .86, .74) * .08 * smoothstep(.2, 1.2, e.y); c *= 1. - .22 * smoothstep(1.24, 1.36, e.y) * (1. - fire); c += (c * .9 + .10) * vec3(1., .66, .26) * fire * smoothstep(.1, 1.4, e.y) * .75;
+    o = lay(o, c, smoothstep(-one * .8, one * .8, min(out_, 1.49 - .048 * sqrt(max(1. - x * x, 0.)) - e.y))); }
+  // the flame, the burner, the ropes, those who ride along, and the basket
+  if (e.y > 1.4) { vec2 f = vec2(e.x, e.y - 1.60); float blaze = smoothstep(.075, .0, abs(f.x) / max(1. - pow(clamp(-f.y / .22, 0., 1.), 1.6), .05)) * step(-.22, f.y) * step(f.y, .03); o = lay(o, mix(vec3(1., .62, .20), vec3(1., .97, .80), blaze), min(blaze * 1.6, 1.) * fire);
+    float down = clamp((e.y - 1.49) / .38, 0., 1.), one_ = max(one * .55, .006), rope = max(one_ - abs(abs(e.x) - mix(.168, .150, down)), one_ - abs(abs(e.x) - mix(.075, .060, down))); rope = min(rope, min(e.y - 1.47, 1.90 - e.y)); o = lay(o, vec3(.36, .27, .22), smoothstep(-one * .7, one * .7, rope) * .8);
+    float ring = min(.075 - abs(e.x), .016 - abs(e.y - 1.635)); o = lay(o, vec3(.42, .43, .47), smoothstep(-one, one, ring));
+    for (int i = 0; i < 2; i++) { float X = i == 0 ? -.062 : .058, up = i == 0 ? 0. : .022; vec2 q = vec2(e.x - X, e.y - 1.815 - up); o = lay(o, i == 0 ? d * .85 : mix(b, a, .75) * .8, smoothstep(one, -one, length(vec2(q.x, max(abs(q.y - .085) - .045, 0.))) - .045)); o = lay(o, vec3(.96, .78, .64), smoothstep(one, -one, length(q) - .034)); o = lay(o, i == 0 ? vec3(.35, .22, .16) : vec3(.62, .40, .22), smoothstep(one, -one, max(length(q - vec2(0., -.006)) - .038, q.y + .004))); }
+    vec2 q = abs(vec2(e.x * (1. + .10 * (e.y - 2.)), e.y - 2.005)) - vec2(.128, .100); float basket = .032 - length(max(q, 0.)) - min(max(q.x, q.y), 0.), rib = mod(floor(e.y * 34.), 2.), weave = .5 + .5 * cos(e.x * 78. + rib * 3.1416), fine = smoothstep(.05, .015, one); vec3 straw = mix(vec3(.58, .37, .21), vec3(.86, .62, .37), mix(.5, weave, fine)); straw *= .80 + .26 * smoothstep(-.17, .17, e.x * side); straw = mix(straw, vec3(.46, .27, .18), smoothstep(one, -one, abs(e.y - 1.893) - .022)); straw *= 1. - .30 * smoothstep(2.03, 2.13, e.y);
+    o = lay(o, straw, smoothstep(-one * .8, one * .8, basket)); }
+  return o; }
+// all that is above the water: what stands still, and what floats. Asked once more, upside down, for the water
+vec3 above(vec2 p, float one){ vec4 b = texture2D(base, vec2(p.x / asp, 1. - p.y)); vec3 c = b.rgb; float dusk = day > .5 ? 0. : 1., sun = day > .5 ? 1. : 1. - smoothstep(.25, .75, night);
+  if (sun > .01) for (int i = 0; i < 7; i++) { float k = float(i), z = i < 3 ? .15 + .10 * k : .50 + .13 * (k - 3.), s = mix(.020, .092, z * z), wide = asp + .5; vec2 at = vec2(mod((.16 + .295 * k + (k > 3.5 ? .21 : 0.) - (k > 4.5 ? .05 : 0.)) * wide + t * (.0011 + .0026 * z), wide) - .25, .50 - .30 * fract(k * .618 + .31) - .05 * z + .010 * sin(t * (.13 + .02 * k) + k * 2.1)); vec2 e = (p - at) / s; if (abs(e.x) > 1.2 || e.y < -1.2 || e.y > 2.35) continue; float lean = .035 * sin(t * .21 + k * 1.7); e.x += lean * e.y;
+    float w = mod(k, 5.), fire = smoothstep(.62, .92, sin(t * .23 + k * 2.4)); vec3 a = w < .5 ? vec3(.91, .35, .31) : w < 1.5 ? vec3(.16, .60, .64) : w < 2.5 ? vec3(.99, .76, .30) : w < 3.5 ? vec3(.55, .44, .80) : vec3(.29, .55, .86), cream = w < .5 ? vec3(1., .95, .85) : w < 1.5 ? vec3(1., .94, .82) : w < 2.5 ? vec3(1., .96, .86) : w < 3.5 ? vec3(1., .86, .86) : vec3(1., .97, .93), d = w < .5 ? vec3(.98, .72, .32) : w < 1.5 ? vec3(.96, .52, .38) : w < 2.5 ? vec3(.93, .42, .34) : w < 3.5 ? vec3(.99, .74, .42) : vec3(.98, .70, .36);
+    vec4 o = balloon(e, one / s, w, a, cream, d, sign(.30 * asp - at.x), fire, t * (.035 + .012 * w) * (w > 1.5 && w < 3.5 ? -1. : 1.) + k);
+    o.rgb = mix(o.rgb * mix(mix(c1, vec3(1.), .4), vec3(1.), day), c1, .42 * (1. - z) * (1. - z)); c = mix(c, o.rgb, o.a * sun); }
+  if (dusk > .01) for (int g = 0; g < 7; g++) { if (p.y < band[g].x || p.y > band[g].y) continue; for (int i = 0; i < 4; i++) { vec4 f = fly[g * 4 + i]; if (f.w <= 0.) break; float z = f.z, s = mix(.0042, .034, z * z); vec2 e = (p - f.xy) / s; if (dot(e, e) > 18.) continue; float lean = .10 * sin(t * .5 + f.z * 40.); e.x += lean * e.y;
+    float beat = .92 + .08 * sin(t * (2.1 + .3 * z) + f.z * 90.); vec3 o = paper(e, one / s, beat), hot = mix(c3, vec3(1., .95, .72), clamp(o.y * 1.25 - .52, 0., 1.)), red = mix(c3, vec3(.96, .34, .16), .72); float there = f.w; c += mix(red, c3, .5) * o.z * (.13 + .15 * z) * there * (1. - o.x); c = mix(c, mix(red, hot, clamp(o.y * 1.35 - .30, 0., 1.)) * (.62 + .46 * o.y), o.x * there * mix(.80, 1., z)); } }
+  return c; }
+vec3 scene(){ vec2 p = vec2(v.x * asp, v.y); vec4 b = still(); if (b.a < .02) { vec3 c = b.rgb; return c + (1. - day) * night * c3 * .55 * exp(-length(p - vec2(.775 * asp - .010, .752)) * 26.); } float light = max(day, 1. - night), into = v.y - LAKE; vec3 c;
+  if (into < 0.) c = above(p, px); else { // the water: what is above, upside down, drawn out and broken by small waves
+    float far = 1. / (into * 5. + .16), row = 9. * log(into + .035), small = tn(vec2(p.x * (5. + 2.2 * far) + t * .10, row * 4.2 + t * .55)) - .5, long_ = tn(vec2(p.x * (1.7 + far) - t * .07, row * 1.7 - t * .30)) - .5, amp = smoothstep(0., .10, into); vec2 q = vec2(p.x + (small * .020 + long_ * .022) * amp, LAKE - .004 - into * 1.16 + (small * .030 + long_ * .034) * amp);
+    c = above(vec2(q.x, max(q.y, .004)), px * (1.6 + 5. * amp)); vec3 deep = mix(mix(c0, c2, .42) * mix(.52, .92, light), c1, .16); c = mix(c * mix(vec3(.80, .84, .96), vec3(.93, .97, 1.), light), deep, .20 + .34 * smoothstep(.0, .36, into)); float glint = smoothstep(.20, .42, small + .45 * long_); c += mix(c1, c3, .35) * glint * (.05 + .07 * light) * smoothstep(.36, .0, into); c = mix(c, mix(c1, vec3(1.), .4 * light), .45 * exp(-into * 150.) * light + .20 * exp(-into * 60.)); }
+  float haze = tn(vec2(p.x * 1.9 - t * .022, v.y * 11. + 2.)) * .62 + tn(vec2(p.x * 4.7 - t * .036, v.y * 26.)) * .38; c = mix(c, mix(c1, vec3(1.), .30 + .30 * light), smoothstep(.34, .84, haze) * exp(-pow(into / .040, 2.)) * mix(.42, .62, light)); 
+  if (b.a < .4) c = mix(b.rgb, c, b.a / .4); vec2 l = vec2(p.x - .775 * asp + .010, v.y - .752); float s = .014, beat = .95 + .05 * sin(t * 1.7); vec3 o = paper(vec2(l.x + .06 * sin(t * .8) * (l.y + .04), l.y) / s, px / s, beat); vec3 lamp = mix(mix(vec3(.93, .52, .40), vec3(1., .82, .60), o.y), mix(c3, vec3(1., .94, .74), o.y) * (.5 + .6 * o.y), day > .5 ? 0. : night); float cord = smoothstep(px, 0., abs(l.x) - .0008) * step(-.040, l.y) * step(l.y, -.012); c = mix(c, vec3(.16, .11, .10), cord);
+  if (day < .5) c += c3 * night * (.34 * exp(-length(l) * 17.) + .10 * exp(-length(l) * 5.)); c = mix(c, lamp, o.x); return c; }
+`
+  };
+  // Blossom garden (3.7.0): cherry trees round a pond, a red bridge and a pagoda before the great mountain, petals on the wind
+  const SCENE_BLOSSOM = {
+    both: `
+const float POND = .690; // where the water begins
+const vec2 STONE = vec2(.905, .905); const float STONE_ = .150; // the stone lantern in front: x in window widths, foot, height
+// the small lanterns along the far bank and on the bridge: x in window widths, height
+vec2 lampion(float k){ return k < .5 ? vec2(.246, .662) : k < 1.5 ? vec2(.318, .655) : k < 2.5 ? vec2(.640, .655) : k < 3.5 ? vec2(.715, .650) : k < 4.5 ? vec2(.900, .648) : vec2(.965, .655); }
+`,
+    still: `
+// a cherry tree in full flower. e: from its foot, up is positive, in tree heights. Its colour is already times how much it covers
+vec4 cherry(vec2 e, float k, float one, vec3 pale, vec3 rose, vec3 deep, vec3 bark, float way){ if (abs(e.x) > .78 || e.y < -.04 || e.y > 1.10) return vec4(0.); e.x *= way; vec4 c = vec4(0.);
+  float lean = .10 * sin(k * 3.7), y = clamp(e.y, 0., 1.), mid = lean * y * y * 1.6 + .030 * sin(y * 9. + k), w = .050 * (1. - .62 * y) + .045 * exp(-y * 16.), stem = min(w - abs(e.x - mid), min(e.y + .03, .62 - e.y));
+  float arm = .026 * (1. - .4 * smoothstep(.3, .6, e.y)), fork = min(arm - abs(e.x - mid - (e.y - .30) * .85) * .76, min(e.y - .29, .60 - e.y)); fork = max(fork, min(arm - abs(e.x - mid + (e.y - .36) * .95) * .72, min(e.y - .35, .62 - e.y))); stem = max(stem, fork);
+  c = mix(c, vec4(bark * (1.15 - .55 * smoothstep(-w, w, e.x - mid)), 1.), smoothstep(-one, one, stem));
+  for (int i = 0; i < 9; i++) { float q = float(i), r = .5 + .5 * sin(k * 7.3 + q * 2.4); vec2 at = q < .5 ? vec2(.02, .86) : q < 1.5 ? vec2(-.24, .78) : q < 2.5 ? vec2(.27, .76) : q < 3.5 ? vec2(-.44, .60) : q < 4.5 ? vec2(.46, .58) : q < 5.5 ? vec2(-.16, .62) : q < 6.5 ? vec2(.18, .60) : q < 7.5 ? vec2(-.31, .50) : vec2(.33, .47);
+    float R = (q < .5 ? .205 : q < 2.5 ? .200 : q < 4.5 ? .165 : q < 6.5 ? .195 : .140) * (.92 + .18 * r); at += vec2(lean, 0.) + .022 * vec2(sin(k * 3.1 + q * 1.7), cos(k * 2.3 + q)); vec2 m = (e - at) / R; float a = atan(m.y, m.x), d = (1. + .055 * sin(a * 7. + k + q * 2.) + .030 * sin(a * 13. + q) - length(m)) * R; if (d < -.08) continue;
+    float in_ = smoothstep(-one, one, d), lit = clamp(.50 - .32 * m.x + .50 * m.y, 0., 1.); vec3 l = mix(deep, rose, smoothstep(.02, .48, lit)); l = mix(l, pale, .92 * smoothstep(.46, .92, lit)); vec2 g = m * R * 27.; vec2 id = floor(g); float z = h(id + q * 7. + k); l = mix(l, z > .5 ? pale : deep, .24 * smoothstep(.34, .14, length(fract(g) - .5 - .28 * (vec2(z, h(id + 5.)) - .5))) * step(.42, h(id + 9.)));
+    c.rgb *= 1. - .20 * smoothstep(-.06, .0, d) * (1. - in_); c = mix(c, vec4(l, 1.), in_); }
+  return c; }
+// a pagoda. e: from the middle of its foot, 1 is half its lowest roof
+vec4 pagoda(vec2 e, float one, vec3 red, vec3 wall_, vec3 tile, vec3 rim, vec3 glass){ if (abs(e.x) > 1.25 || e.y < -.15 || e.y > 4.6) return vec4(0.); vec4 c = vec4(0.); float side = 1. - .26 * smoothstep(-.8, .9, e.x);
+  c = mix(c, vec4(wall_ * .72 * side, 1.), smoothstep(-one, one, min(.86 - abs(e.x), min(e.y + .12, .12 - e.y))));
+  float spire = min(.030 * (1. - .5 * smoothstep(3.6, 4.5, e.y)) - abs(e.x), min(e.y - 3.35, 4.42 - e.y)); spire = max(spire, max(.045 - abs(length(e - vec2(0., 3.86)) - .07), max(box(e, vec2(0., 3.62), vec2(.085, .018)), max(box(e, vec2(0., 4.04), vec2(.070, .016)), box(e, vec2(0., 4.18), vec2(.052, .014)))))); c = mix(c, vec4(mix(vec3(.86, .66, .32), tile, .3) * side, 1.), smoothstep(-one, one, spire));
+  for (int i = 0; i < 5; i++) { float q = 4. - float(i), foot = .12 + .66 * q, w = .60 - .062 * q, eave = 1. - .098 * q; float body = min(w - abs(e.x), min(e.y - foot, foot + .42 - e.y)), in_ = smoothstep(-one, one, body); if (e.y > foot - .1 && e.y < foot + .82) {
+      vec3 b = wall_; float u = e.x / w * 2.5, col = abs(fract(u) - .5); float beam = max(.10 - abs(col - .5), max(e.y - foot - .355, .055 - (e.y - foot))); b = mix(b, glass, smoothstep(-one * 3., one * 3., min(col * -1. + .36, min(e.y - foot - .10, foot + .31 - e.y)))); b = mix(b, b * .62, .7 * smoothstep(.055, .035, abs(fract(u * 3.) - .5) * .33) * step(col, .36)); b = mix(b, red, smoothstep(-.012, .012, beam)); b *= side * (1. - .46 * smoothstep(.20, .42, e.y - foot)); c = mix(c, vec4(b, 1.), in_);
+      float a = abs(e.x) / eave, low = foot + .40 + .115 * a * a * a, high_ = foot + .455 + .30 * pow(max(1. - a / .985, 0.), .62), roof = min(eave - abs(e.x), min(e.y - low, high_ + .10 * a * a * a - e.y)); vec3 t_ = mix(tile * .74, tile * 1.12, smoothstep(low, high_ + .05, e.y)) * side; t_ *= 1. - .16 * smoothstep(.30, .10, abs(fract(e.x * 11.) - .5)); t_ = mix(t_, rim * side, smoothstep(.055, .030, e.y - low)); c = mix(c, vec4(t_, 1.), smoothstep(-one, one, roof));
+      if (q < 3.5) { float rail = min(w + .10 - abs(e.x), min(e.y - foot - .60, foot + .69 - e.y)); c = mix(c, vec4(red * side * .92, 1.), smoothstep(-one, one, rail)); } } }
+  return c; }
+vec4 scene(){ vec2 p = vec2(v.x * asp, v.y); float light = max(day, 1. - night); vec3 lamp = mix(vec3(1., .96, .88), vec3(.80, .84, 1.), night), c = mix(c0, c1, pow(smoothstep(-.02, .62, v.y), 1.15)); vec2 at = vec2(.640 * asp, day > .5 ? .235 : mix(.33, .235, night)); float far = length(p - at), edge = mix(.074, .070, night), open_ = 1.;
+  c += sky(p, .35) * night * smoothstep(.56, .10, v.y); vec3 disc = mix(mix(c3, vec3(1., .96, .90), day > .5 ? .80 : .42), vec3(1., .95, .90), night); c = mix(c, mix(disc, c1, .25), (.46 * light + .34 * night) * exp(-max(far - edge, 0.) * 5.5)); float marks = night * .16 * smoothstep(.40, .66, fbm((p - at) * 21. + 3.)); c = mix(c, disc * (1. - marks), smoothstep(px * 1.5, -px * 1.5, far - edge) * .97);
+  vec2 cloud = heap(p * vec2(.62, 1.7) + 23., at + 23.); c = mix(c, mix(mix(c0, c1, .66), mix(c1, vec3(1.), .55 * light + .1), cloud.x), cloud.y * smoothstep(.56, .24, v.y) * mix(.62, .26, night) * mix(.35, 1., smoothstep(-.01, .10, far - edge)));
+  // the great mountain, snow on its head
+  { float X = .385 * asp, dx = p.x - X, a = abs(dx), top = .235 + .47 * (1. - exp(-pow(a / .52, 1.16) * 1.55)) - .020 * smoothstep(.030, .0, a) * (1. - .5 * cos(dx * 190.)) + .020, up = v.y - top; vec3 rock = mix(mix(c0, c2, .30), c1, .34) * mix(.62, .86, light); rock = mix(rock, mix(rock, lamp, .32), smoothstep(-.05, .06, dx + .03 * sin(v.y * 60.)) * .8); float down = v.y - .235, line = .118 + .030 * sin(p.x * 37. + 1.2) + .024 * sin(p.x * 83. + 1.) + .030 * n(vec2(p.x * 41., 3.)) + .05 * a;
+    vec3 snow_ = mix(mix(c1, vec3(1.), .42) * mix(.62, 1., light), mix(lamp, vec3(1.), .4) * mix(.74, 1., light), smoothstep(-.03, .05, dx + .02 * sin(v.y * 75.))); rock = mix(rock, snow_, smoothstep(px * 2., -px * 2., down - line)); rock = mix(rock, c1, .22 + .62 * smoothstep(.10, .40, down)); float in_ = on(up); c = mix(c, rock, in_); open_ = mix(open_, .7, in_); }
+  // hills in the mist, the woods on them already pink here and there
+  for (int i = 0; i < 3; i++) { float k = float(i), top = .600 + .022 * k - (.085 - .018 * k) * smoothstep(.15, .95, n(vec2(p.x * (1.5 + .4 * k) + k * 6.1 + 2.2, 21. + k))) - .008 * n(vec2(p.x * 9., 31. + k)), up = v.y - top, in_ = on(up); vec3 hill = mix(mix(mix(c0, vec3(.30, .50, .48), .55), c2, .30) * mix(.60, 1.02, light), c1, .60 - .20 * k); hill = mix(hill, c1, .42 * smoothstep(.0, .09, up)); c = mix(c, hill, in_); open_ = mix(open_, .7, in_); }
+  vec3 red = mix(vec3(.80, .24, .20), c0, .30 * night) * mix(.74, 1., light), pale = mix(mix(c2, vec3(1.), .62), lamp, .18), rose = c2, deep = mix(c2 * vec3(.80, .52, .68), c0, .10); pale *= mix(.70, 1., light); rose *= mix(.72, 1., light); deep *= mix(.70, 1., light); vec3 bark = mix(vec3(.34, .23, .22), c0, .3) * mix(.7, 1., light), glass = mix(mix(vec3(.52, .46, .44), c1, .3), mix(c3, vec3(1., .94, .74), .45), max(night, .55 * (1. - day)));
+  // the pagoda on its hill
+  { float up = v.y - (.690 - .070 * exp(-pow((p.x - .800 * asp) / .24, 2.) * 1.5) - .010 * n(vec2(p.x * 7., 5.))), in_ = on(up); vec3 g = mix(mix(c2, vec3(.42, .60, .38), .74) * mix(.42, .96, light), c1, .20); c = mix(c, mix(g * 1.08, g * .82, smoothstep(.0, .06, up)), in_); open_ = mix(open_, .7, in_); float s = .078; vec2 e = vec2(p.x - .800 * asp, .628 - v.y) / s; vec4 o = pagoda(e, px / s, red, mix(vec3(.96, .90, .82), c1, .22) * mix(.52, 1., light), mix(vec3(.28, .34, .42), c0, .28) * mix(.70, 1.06, light), mix(vec3(.90, .72, .44), c1, .2) * mix(.6, 1., light), glass); c = c * (1. - o.a) + o.rgb; open_ = mix(open_, .7, o.a); }
+  // the far bank and its cherry trees, two rows
+  for (int i = 0; i < 2; i++) { float k = float(i), w = i == 0 ? .088 : .150, foot = i == 0 ? .668 : .684, cell = floor(p.x / w); if (v.y < foot - .24) continue; vec3 mist = c1; float away = i == 0 ? .34 : .10;
+    for (int j = -1; j <= 1; j++) { float id = cell + float(j), r = h(vec2(id, k + 61.)), X = (id + .5 + .42 * (h(vec2(id, k + 63.)) - .5)) * w, u = X / asp; if (r < (i == 0 ? .10 : .22) || (u > .345 && u < .610 && i == 1) || (i == 1 && u > .735 && u < .865)) continue; float tall = (i == 0 ? .105 : .165) * (.82 + .36 * h(vec2(id, k + 67.))); vec4 o = cherry(vec2(p.x - X, foot - v.y) / tall, id + k * 13., px / tall, mix(pale, mist, away * .5), mix(rose, mist, away), mix(deep, mist, away), mix(bark, mist, away), X > at.x ? 1. : -1.); c = c * (1. - o.a) + o.rgb; open_ = mix(open_, .7, o.a); }
+    float up = v.y - (foot - .010 - .006 * n(vec2(p.x * 5. + k, 71.))), in_ = on(up); vec3 g = mix(mix(c2, vec3(.44, .66, .38), .78) * mix(.40, .98, light), c1, away * .6); g = mix(g, rose, .34 * smoothstep(.55, .85, n(p * vec2(14., 90.)))); c = mix(c, mix(g * 1.06, g * .74, smoothstep(.0, .022, up)), in_); open_ = mix(open_, .7, in_); }
+  // the bridge
+  { float X = .478 * asp, W = .205, x = (p.x - X) / W; if (abs(x) < 1.25 && v.y > .54 && v.y < .72) { float arch = .672 - .072 * (1. - x * x), under = .700 - .062 * (1. - x * x * 1.35), deck = min(v.y - arch, min(max(arch + .012, min(under, arch + .016)) - v.y, (1.06 - abs(x)) * W)), in_ = on(deck); vec3 r_ = red * (1.08 - .30 * smoothstep(.0, .014, v.y - arch)); c = mix(c, r_, in_); open_ = mix(open_, .7, in_);
+      float g = .1333, id = floor(x / g + .5), xx = id * g, py = .672 - .072 * (1. - xx * xx), post = min(.0036 - abs(p.x - X - xx * W), min(v.y - py + .040, py + .010 - v.y)); if (abs(xx) > 1.03) post = -1.; float rail = max(min(.0024 - abs(v.y - arch + .030), (1.05 - abs(x)) * W), min(.0016 - abs(v.y - arch + .015), (1.05 - abs(x)) * W)); float knob = abs(xx) > 1.03 ? -1. : .0052 - length(vec2(p.x - X - xx * W, v.y - py + .043)); in_ = on(max(post, rail)); c = mix(c, red * 1.02, in_); open_ = mix(open_, .7, in_); in_ = on(knob); c = mix(c, mix(vec3(.92, .72, .36), red, .25) * mix(.7, 1., light), in_); open_ = mix(open_, .7, in_);
+      float leg = min(.0046 - abs(abs(x) - .42) * W, min(v.y - arch - .008, .715 - v.y)); in_ = on(leg); c = mix(c, red * .70, in_); open_ = mix(open_, .7, in_); } }
+  for (int i = 0; i < 6; i++) { vec2 L = lampion(float(i)); vec2 e = vec2(p.x - L.x * asp, L.y - v.y) / .012; if (abs(e.x) > 1.6 || e.y < -3.6 || e.y > 1.8) continue; float one = px / .012; c = mix(c, bark, smoothstep(-one, one, min(.13 - abs(e.x), min(e.y + 3.4, .4 - e.y)))); float bulb_ = 1. - length(e * vec2(1.18, 1.)); c = mix(c, mix(mix(vec3(.95, .55, .42), vec3(1., .86, .72), smoothstep(.5, -.3, abs(e.x) + .3 * e.y)), mix(c3, vec3(1., .95, .76), .35 + .4 * smoothstep(1., .0, length(e))), max(night, .5 * (1. - day))), smoothstep(-one, one, bulb_)); c = mix(c, bark, smoothstep(-one, one, max(box(e, vec2(0., .98), vec2(.38, .10)), box(e, vec2(0., -.98), vec2(.32, .09))))); }
+  float wet = on(v.y - POND); c = mix(c, c0, wet); open_ = mix(open_, .4, wet);
+  // in front, on the right: grass, stones, the stone lantern; from above a bough in flower
+  { float up = v.y - (.925 - .070 * smoothstep(.72 * asp, 1.02 * asp, p.x) - .010 * sin(p.x * 13.) + .20 * smoothstep(.76 * asp, .66 * asp, p.x)), in_ = on(up); vec3 g = mix(c2, vec3(.40, .62, .34), .82) * mix(.34, .92, light); g = mix(g * 1.12, g * .62, smoothstep(.0, .11, up)); vec2 q = p * vec2(43., 66.) + vec2(0., .5 * mod(floor(p.x * 43.), 2.)), id = floor(q); float z = h(id + 3.); g = mix(g, mix(rose, pale, h(id)), smoothstep(.27, .15, length((fract(q) - .5 - .44 * (vec2(h(id + 11.), h(id + 7.)) - .5)) * vec2(1., 1.6))) * step(.60, z)); c = mix(c, g, in_); open_ = mix(open_, 0., in_); }
+  { vec2 e = vec2(p.x - STONE.x * asp, STONE.y - v.y) / STONE_; if (abs(e.x) < .5 && e.y > -.1 && e.y < 1.15) { float one = px / STONE_; vec3 st = mix(vec3(.62, .63, .66), c1, .22) * mix(.40, .96, light); st *= 1.10 - .42 * smoothstep(-.25, .30, e.x); float s = max(.02 + box(e, vec2(0., .03), vec2(.21, .04)), max(min(.075 + .035 * smoothstep(.30, .08, e.y) - abs(e.x), min(e.y, .47 - e.y)), .015 + box(e, vec2(0., .50), vec2(.165, .035)))); s = max(s, box(e, vec2(0., .64), vec2(.125, .115))); float roof = min(min(.30 - abs(e.x), e.y - .745 - .30 * abs(e.x) * abs(e.x)), .93 - 1.05 * pow(abs(e.x), .80) * .62 - e.y); s = max(s, max(roof, max(.045 - length(e - vec2(0., .965)), .028 - length(e - vec2(0., 1.03))))); float in_ = smoothstep(-one, one, s); st = mix(st, mix(vec3(.42, .60, .38) * mix(.42, 1., light), st, .35), .55 * smoothstep(.50, .75, n(e * 13.)) * smoothstep(-.1, .2, e.x + .3 * e.y));
+      st *= 1. - .30 * smoothstep(.06, .0, abs(e.y - .745)) ; float hole = soft_(.078 - abs(e.x), min(e.y - .560, .715 - e.y), .03); st = mix(st, mix(mix(c0, st, .3), mix(c3, vec3(1., .95, .76), .55), max(night, .6 * (1. - day))), smoothstep(-one, one, hole)); c = mix(c, st, in_); open_ = mix(open_, 0., in_); } }
+  { vec2 A = vec2(asp + .02, .085), q = p - A; float x = -q.x, y0 = .055 * sin(x * 5.2) + .16 * x * x, w = .0125 * (1. - .78 * smoothstep(.0, .50, x)), in_ = on(min(w - abs(q.y - y0), .50 - x)); float twig = -1.; for (int i = 0; i < 4; i++) { float k = float(i), at_ = .10 + .10 * k, s = mod(k, 2.) < .5 ? 1. : -.55; vec2 r = vec2(x - at_, q.y - (.055 * sin(at_ * 5.2) + .16 * at_ * at_)); twig = max(twig, min(.0036 - abs(r.y - s * r.x * (.75 + r.x * 2.)) * .8, min(r.x, .085 - r.x))); } in_ = max(in_, on(twig)); if (x > -.03) c = mix(c, bark * .92, in_);
+    if (x < .62 && v.y < .42) for (int i = 0; i < 30; i++) { float k = float(i), at_ = .015 + .0168 * k, r = h(vec2(k, 81.)), z = h(vec2(k, 83.)); vec2 m = vec2(x - at_ - .03 * (z - .5), q.y - (.055 * sin(at_ * 5.2) + .16 * at_ * at_) - .085 * (r - .42)); float R = .0175 + .0100 * z; m /= R; float d2 = dot(m, m); if (d2 > 1.6) continue; float a = atan(m.y, m.x) + z * 6.28, d = length(m), petal = .74 + .26 * pow(abs(cos(a * 2.5)), .7) - .10 * smoothstep(.93, 1., abs(cos(a * 2.5))) - d, f = smoothstep(-px / R, px / R, petal); vec3 l = mix(mix(rose, deep, .25), pale, smoothstep(.10, .75, d) * (.62 + .38 * r)); l = mix(l, mix(deep, vec3(.92, .40, .46), .5), smoothstep(.26, .12, d)); l = mix(l, vec3(1., .88, .52) * mix(.75, 1., light), smoothstep(.10, .05, abs(d - .27)) * smoothstep(.7, .95, cos(a * 7.))); l *= 1. - .16 * smoothstep(-.2, .9, m.y); c = mix(c, l, f); } }
+  return vec4(c, open_); }
+`,
+    moves: `
+// a carp seen from above. dir is where it swims; the body bends as it goes
+vec4 carp(vec2 e, float k, float beat){ e.y += .16 * sin(e.x * 2.1 - beat) * smoothstep(.7, -1.4, e.x); if (abs(e.x) > 1.7 || abs(e.y) > .8) return vec4(0.); float half_ = .27 * sqrt(max(1. - pow((e.x - .05) / 1.02, 2.), 0.)) * (.62 + .38 * smoothstep(-1., .3, e.x)), body = half_ - abs(e.y), tail = min(.05 + .55 * (-.80 - e.x) - abs(e.y), min(e.x + 1.46, -.78 - e.x)), fin = min(.30 - abs(abs(e.y) - .22) * 1.6 - abs(e.x - .28) * 1.5, .30);
+  float in_ = smoothstep(-.05, .05, max(body, max(tail * .8, fin * .5))); float spot = smoothstep(.46, .56, n(e * vec2(2.1, 2.7) + k * 9.)); vec3 base_ = k < .5 ? vec3(1., .96, .92) : k < 1.5 ? vec3(1., .66, .30) : vec3(1., .95, .90), mark = k < .5 ? vec3(.94, .36, .22) : k < 1.5 ? vec3(1., .90, .78) : vec3(.95, .44, .26); return vec4(mix(base_, mark, spot) * (1. - .22 * smoothstep(.0, .26, abs(e.y))), in_); }
+vec3 scene(){ vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; float light = max(day, 1. - night), into = v.y - POND, lit = night + .25 * (1. - night) * (1. - day), flick = .94 + .06 * tn(vec2(t * 1.9, 3.));
+  if (into > -.004 && b.a < .5 && b.a > .02) { // the pond: what stands above it, upside down, drawn out a little by the ripples
+    float far = 1. / (into * 5. + .18), row = 9. * log(into + .040), small = tn(vec2(p.x * (4.2 + 2. * far) + t * .07, row * 3.6 + t * .34)) - .5, long_ = tn(vec2(p.x * (1.5 + far) - t * .05, row * 1.5 - t * .20)) - .5, amp = smoothstep(0., .12, into); vec2 q = vec2(p.x + (small * .013 + long_ * .016) * amp, POND - .004 - into * 1.22 + (small * .020 + long_ * .024) * amp); vec4 a = texture2D(base, vec2(q.x / asp, 1. - max(q.y, .003)));
+    vec3 deep = mix(mix(c0, vec3(.16, .40, .42), .42) * mix(.55, .98, light), c1, .18); vec3 w = mix(a.rgb * mix(vec3(.80, .82, .95), vec3(.95, .97, 1.), light), deep, .22 + .38 * smoothstep(.0, .34, into)); if (a.a < .3) w = mix(w, mix(c0, c1, .3), .5);
+    for (int i = 0; i < 6; i++) { vec2 L = lampion(float(i)); float dx = (q.x - L.x * asp) * 34., dy = into - (POND - L.y) / 1.22; w += c3 * lit * .42 * exp(-dx * dx - max(dy, -dy * 3.) * 9.); }
+    if (into > .06) for (int i = 0; i < 3; i++) { float k = float(i), turn = t * (.060 + .014 * k) + k * 2.3; vec2 at = vec2((.43 + .13 * k) * asp + .17 * sin(turn) * (1. + .3 * k), .880 + .020 * k + .042 * cos(turn * 1.3 + k)), go = normalize(vec2(.17 * (1. + .3 * k) * cos(turn), -.0546 * sin(turn * 1.3 + k)) + .0001); vec2 d = p - at; d.y *= 1.55; vec2 dir = normalize(go * vec2(1., 1.55)), e = vec2(dot(d, dir), dot(d, vec2(-dir.y, dir.x))) / .036; vec4 f = carp(e, k, t * 2.6 + k * 2.); vec4 s = carp(e - vec2(.25, .5), k, t * 2.6 + k * 2.); w = mix(w, deep * .55, s.a * .28); w = mix(w, f.rgb * mix(mix(c1, vec3(1.), .30) * .72, vec3(1.), light), f.a * .74); }
+    float glint = smoothstep(.22, .44, small + .45 * long_); w += mix(c1, vec3(1.), .5) * glint * (.05 + .08 * light) * smoothstep(.34, .0, into); w = mix(w, mix(c1, vec3(1.), .4 * light), .42 * exp(-into * 160.) * light + .22 * exp(-into * 60.));
+    // petals that lie on the water and drift with it
+    for (int i = 0; i < 2; i++) { float k = float(i), g = 22. + 9. * k; vec2 s = vec2(p.x - t * (.010 + .004 * k), p.y * 2.3) * g + k * 5.1, id = floor(s); float z = h(id + k * 17.); if (z > .27) continue; vec2 to = .5 + .34 * (vec2(h(id + 3.), h(id + 5.)) - .5), e = fract(s) - to; float a_ = z * 40. + t * .1, d = length(vec2(e.x * cos(a_) - e.y * sin(a_), (e.x * sin(a_) + e.y * cos(a_)) * 1.7)); w = mix(w, mix(c2, vec3(1.), .52) * mix(.72, 1., light), smoothstep(.17, .11, d) * smoothstep(.015, .10, into)); }
+    c = mix(b.rgb, w, b.a / .4); if (b.a >= .399) c = w; }
+  // mist over the water, light in the lanterns
+  float haze = tn(vec2(p.x * 1.7 - t * .018, v.y * 10. + 2.)) * .62 + tn(vec2(p.x * 4.3 - t * .030, v.y * 24.)) * .38; if (b.a > .02) c = mix(c, mix(c1, vec3(1.), .28 + .30 * light), smoothstep(.36, .86, haze) * exp(-pow((into + .010) / .036, 2.)) * mix(.40, .55, light));
+  if (lit > .02) { for (int i = 0; i < 6; i++) { vec2 L = lampion(float(i)); float d = length(p - vec2(L.x * asp, L.y)); if (d > .30) continue; c += c3 * lit * (.92 + .08 * sin(t * 1.6 + float(i) * 2.)) * (.34 * exp(-d * 46.) + .11 * exp(-d * 12.)) * smoothstep(.30, .16, d); } vec2 q = p - vec2(STONE.x * asp, STONE.y - .64 * STONE_); float d = length(q); c += c3 * lit * flick * (.30 * exp(-d * 26.) + .15 * exp(-d * 6.5)); d = length(p - vec2(.800 * asp, .50)); c += c3 * lit * .07 * exp(-d * 9.); }
+  // the petals in the air: they turn as they fall, the near ones large and soft
+  for (int i = 0; i < 5; i++) { float k = float(i), near_ = step(3.5, k), g = near_ > .5 ? 3.4 : 17. - 3.3 * k; vec2 s = p; s.x += t * (.016 + .010 * k) + .020 * sin(v.y * 6. + t * .4 + k * 2.); s.y -= t * (.017 + .008 * k); s = s * g + k * 9.1; vec2 id = floor(s); float z = h(id + k * 13.); if (z > (near_ > .5 ? .22 : .33)) continue;
+    vec2 to = .5 + .26 * (vec2(h(id + 3.), h(id + 9.)) - .5) + .10 * vec2(sin(t * (.5 + z) + z * 60.), cos(t * .45 + z * 40.)), e = fract(s) - to; float in_ = inside(to, length(e)), spin = t * (.5 + 1.1 * h(id + 6.)) + z * 80., tip = .30 + .70 * abs(sin(t * (.7 + z) + z * 30.)); e = vec2(e.x * cos(spin) - e.y * sin(spin), (e.x * sin(spin) + e.y * cos(spin)) / tip); float size = near_ > .5 ? .105 : (.0036 + .0011 * k) * g * (.8 + .5 * h(id + 15.)); e /= size; float d = length(vec2(e.x * (1. + .30 * e.y), e.y * .78)) - .16 * smoothstep(.30, .0, abs(e.x)) * step(0., e.y) * -1., soft = near_ > .5 ? .75 : .22;
+    vec3 l = mix(c2, vec3(1.), .30 + .45 * tip) * mix(mix(.70, 1., light), 1., near_ * .4); c = mix(c, l, smoothstep(1. + soft * .4, 1. - soft, d) * in_ * (near_ > .5 ? .34 : .93)); }
+  return c; }
+`
+  };
+  // Rainy town (3.7.0): a street of small shops with their windows lit, the rain on the cobbles. In the light theme the rain has just gone
+  const SCENE_RAIN = {
+    both: `
+const float KERB = .800; // where the pavement ends and the wet street begins
+const float WALK = .772; // where the houses stand
+// the street lamps: x in window widths, foot, height
+vec3 post(float k){ return k < .5 ? vec3(.215, .806, .270) : k < 1.5 ? vec3(.500, .806, .270) : vec3(.790, .806, .270); }
+`,
+    still: `
+vec3 paint(float r){ return r < .15 ? vec3(.80, .44, .36) : r < .30 ? vec3(.93, .83, .67) : r < .45 ? vec3(.46, .60, .64) : r < .60 ? vec3(.88, .64, .42) : r < .74 ? vec3(.60, .68, .52) : r < .88 ? vec3(.84, .60, .58) : vec3(.62, .54, .68); }
+// a window with a frame, bars and a sill. q: from its middle, m: half its size. x: the glass, y: the frame, z: the sill
+vec3 pane(vec2 q, vec2 m, float bars){ vec2 a = abs(q); float g = min(m.x - a.x, m.y - a.y), f = min(m.x + .0026 - a.x, m.y + .0026 - a.y), sill = min(m.x + .0058 - a.x, .0021 - abs(q.y - m.y - .0042)); float bar = bars > .5 ? min(a.x, abs(q.y + m.y * .24)) - .0009 : 1.; return vec3(on(min(g, bar)), on(f), on(sill)); }
+vec4 scene(){ vec2 p = vec2(v.x * asp, v.y); float light = max(day, 1. - night), open_ = 1., lit = max(night, .74 * (1. - day)); vec3 c = mix(c0, c1, pow(smoothstep(.0, .62, v.y), 1.1)), lamp = mix(c3, vec3(1., .95, .78), .42);
+  vec2 at = vec2(.30 * asp, .19);
+  if (day > .5) { float far = length(p - at); c = mix(c, vec3(1., .97, .88), .55 * exp(-far * 4.2)); c = mix(c, vec3(1., .99, .94), on(.036 - far)); vec2 w = p - vec2(.665 * asp, .86); float R = length(w), band = (R - .575) / .052; if (band > -.3 && band < 1.3) { vec3 bow = clamp(vec3(1.5 - abs(band - 1.) * 2.6, 1.5 - abs(band - .52) * 3.2, 1.5 - abs(band - .12) * 3.4), 0., 1.); c = mix(c, bow * .5 + .5, .40 * smoothstep(-.20, .15, band) * smoothstep(1.20, .85, band) * smoothstep(.70, .20, v.y)); } }
+  vec2 cloud = heap(p * vec2(.55, .95) + 31., vec2(.4, -.4) + 31.); c = mix(c, mix(mix(c0, c1, .30) * mix(.92, 1., day), mix(c1, vec3(1.), day > .5 ? .85 : .16 * light), cloud.x), cloud.y * (day > .5 ? .66 * smoothstep(.60, .30, v.y) * smoothstep(.03, .20, length(p - at)) : .82)); 
+  // roofs in the distance, a church tower and a clock among them, a few windows lit
+  for (int i = 0; i < 2; i++) { float k = float(i), w = .078 + .026 * k, x = p.x + k * .37, id = floor(x / w), f = fract(x / w) - .5, r = h(vec2(id, 11. + k)), top = .470 + .050 * k - .075 * r, peak = r > .5 ? abs(f) * w * 1.15 : (f + .5) * w * .5; float up = v.y - top - peak * (.75 + .5 * r); float chim = min(.0048 - abs(f - .22) * w, v.y - top - .004); up = max(up, chim); vec3 far_ = mix(mix(c0, c1, .52), c1, .42 - .24 * k) * mix(.90, .96, light); if (day > .5) far_ = mix(far_, vec3(.72, .66, .78), .30); far_ = mix(far_, c1, .5 * smoothstep(.0, .22, up)); float in_ = on(up);
+    vec2 g = vec2(fract(x / w * 3.), fract(v.y * 34.)); float z = h(vec2(floor(x / w * 3.), floor(v.y * 34.) + 7. * k)); far_ = mix(far_, mix(far_, lamp, .80), step(.72, z) * smoothstep(.26, .20, abs(g.x - .5)) * smoothstep(.32, .26, abs(g.y - .5)) * step(.035, up) * lit); c = mix(c, far_, in_); open_ = mix(open_, .7, in_); }
+  { vec2 e = vec2(p.x - .388 * asp, .560 - v.y); float t_ = max(min(.026 - abs(e.x), .230 - e.y), max(min(.031 - abs(e.x), .0045 - abs(e.y - .230)), min(.030 - abs(e.x) - (e.y - .230) * .30, e.y - .230))), in_ = on(t_); vec3 far_ = mix(mix(c0, c1, .40), c1, .12) * mix(.86, .92, light); if (day > .5) far_ = mix(far_, vec3(.72, .64, .74), .34); c = mix(c, mix(far_, far_ * .86, smoothstep(-.01, .02, e.x)), in_); float dial = length(e - vec2(0., .192)); c = mix(c, mix(mix(c1, vec3(1.), .35), lamp, lit), on(.0165 - dial)); vec2 q = e - vec2(0., .192); float hand = max(min(.0011 - abs(q.x), min(q.y, .0125 - q.y)), min(.0013 - abs(q.y - q.x * .4), min(q.x, .0085 - q.x))); c = mix(c, far_ * .5, on(max(hand, .0014 - abs(dial - .0165)))); open_ = mix(open_, .7, in_); }
+  c = mix(c, c1, .36 * smoothstep(.40, .62, v.y) * (day > .5 ? .6 : 1.)); // the wet air between
+  // the row of houses. Each fills its plot: where one ends the next begins
+  { float w = .222, cell = floor(p.x / w), a = cell * w + .05 * (h(vec2(cell, 3.)) - .5); if (p.x < a) { cell -= 1.; } else if (p.x > (cell + 1.) * w + .05 * (h(vec2(cell + 1., 3.)) - .5)) cell += 1.; float L = cell * w + .05 * (h(vec2(cell, 3.)) - .5), R = (cell + 1.) * w + .05 * (h(vec2(cell + 1., 3.)) - .5), W = R - L, mid = (L + R) * .5, x = p.x - mid, r = h(vec2(cell, 21.)), z = h(vec2(cell, 23.)), y = WALK - v.y; float eave = .262 + .060 * floor(r * 2.99) * .82 + .022 * z, kind_ = h(vec2(cell, 29.)), half_ = W * .5; vec3 hue = paint(fract(cell * .381 + .12)); vec3 tint = mix(mix(c0, c1, .70) * 1.75 + c3 * .055, vec3(1.), light); tint = mix(tint, mix(c1 * 1.12, vec3(1.), .30 + .7 * day), .55 * (1. - night)); vec3 wall_ = hue * tint * mix(.86, .97, light);
+    // the gable or the roof
+    float roofH = kind_ < .36 ? .100 : kind_ < .70 ? .066 : .078, top, tile_ = 0.; if (kind_ < .36) top = eave + (half_ - abs(x)) * roofH / half_ ; else if (kind_ < .70) { top = eave + roofH * smoothstep(.0, .012, half_ - abs(x) - .002); tile_ = 1.; } else { float s = floor((half_ - abs(x)) / half_ * 4.6); top = eave + min(s, 3.6) * roofH / 3.6; }
+    float in_ = on(top - y); vec3 b = wall_; vec3 slate = mix(vec3(.34, .37, .45), vec3(.56, .32, .28), step(.5, z)) * tint * mix(.80, .95, light);
+    float pipe = min(.0115 - abs(x - half_ * (z > .5 ? .52 : -.50)), min(y - eave + .02, eave + roofH + .030 - y)); if (kind_ >= .70) pipe = -1.; vec3 brick = mix(vec3(.60, .34, .28), hue, .2) * tint * .84; float pi_ = on(pipe); c = mix(c, brick * (1. - .22 * smoothstep(-.004, .008, x - half_ * (z > .5 ? .52 : -.50))), pi_); c = mix(c, slate * .8, on(min(.0140 - abs(x - half_ * (z > .5 ? .52 : -.50)), kind_ >= .70 ? -1. : .003 - abs(y - eave - roofH - .029)))); open_ = mix(open_, .6, pi_);
+    if (tile_ > .5) { float s = y - eave; b = mix(b, slate * (1.04 - .14 * smoothstep(.25, .1, abs(fract(s * 78.) - .5)) - .10 * smoothstep(.16, .05, abs(fract(x * 62. + .5 * floor(s * 78.)) - .5))) * (1. - .25 * smoothstep(.0, roofH, s) * .4), on(s)); vec2 q = vec2(abs(x) - half_ * .44, s - .026); float dorm = min(.0200 - abs(q.x), min(q.y + .028, .024 - q.y - max(abs(q.x) - .004, 0.) * .62)); b = mix(b, slate * .70, on(dorm + .0035)); b = mix(b, wall_, on(dorm)); vec3 P = pane(q + vec2(0., .004), vec2(.0090, .0115), 1.); b = mix(b, mix(wall_, vec3(.95), .6) * mix(.6, 1., light), P.y); b = mix(b, mix(mix(c0, c1, .55), lamp, lit * step(.35, h(vec2(cell, sign(x) + 31.)))), P.x); }
+    else { b = mix(b, wall_ * 1.10, on(.0044 - abs(top - y - .0044))); if (kind_ < .36) { float d = length(vec2(x, y - eave - .030)); b = mix(b, mix(wall_, vec3(.95), .6) * mix(.6, 1., light), on(.0170 - d)); b = mix(b, mix(mix(c0, c1, .55), lamp, lit), on(min(.0142 - d, min(abs(x), abs(y - eave - .030)) - .0008))); } }
+    float corn = .0052 - abs(y - eave + .002); b = mix(b, mix(wall_, vec3(1.), .30), on(corn)); b *= 1. - .22 * smoothstep(.018, .0, eave - .007 - y) * step(y, eave - .007);
+    // the upper floors: windows with shutters or flower boxes, a curtain, somebody at home behind most of them
+    float shop = .118, floors = floor((eave - shop) / .070), fh = (eave - shop - .008) / floors, fy = (y - shop) / fh, fl = floor(fy); float cols_ = W > .215 ? 3. : 2., cx = (x / W + .5) * cols_, ci = floor(cx); if (fy > 0. && fl < floors) { vec2 q = vec2((fract(cx) - .5) * W / cols_, (.52 - fract(fy)) * fh); float who = h(vec2(cell * 7. + ci, fl + 41.)); vec2 m = vec2(.0148, .0215); vec3 P = pane(q, m, 1.); float shut = min(.0066 - abs(abs(q.x) - m.x - .0098), m.y + .002 - abs(q.y)); vec3 sh = mix(hue * vec3(.55, .62, .60), vec3(.24, .38, .40), .5) * tint * .92; if (z < .62) b = mix(b, sh * (1. - .20 * smoothstep(.3, .1, abs(fract(q.y * 260.) - .5))), on(shut));
+      b = mix(b, mix(wall_, vec3(.97), .66) * mix(.62, 1., light), max(P.y, P.z)); float on_ = step(.30, who); vec3 room = mix(mix(c0, c1, .60) * mix(.8, 1.02, light), mix(lamp, vec3(1., .80, .52), .4 * h(vec2(who, 3.))) * (1.02 - .22 * smoothstep(-m.y, m.y, q.y)), lit * on_); room = mix(room, mix(room, mix(vec3(.98, .92, .84), hue, .35) * mix(.50, 1., max(light, on_)), .62), smoothstep(m.x * .42, m.x * .62, abs(q.x) + .22 * (q.y + m.y)) * step(.45, h(vec2(who, 5.)))); if (who > .655 && who < .685) { vec2 k_ = q - vec2(.003, m.y - .0062); float cat = max(.0052 - length(k_ * vec2(1., .82)), max(.0036 - length(k_ - vec2(-.0024, -.0076)), max(min(.0014 - abs(k_.x + .0046) - (-.0102 - k_.y) * -.45, .0030 - abs(k_.y + .0112)), min(.0014 - abs(k_.x + .0002) - (-.0102 - k_.y) * -.45, .0030 - abs(k_.y + .0112))))); room = mix(room, vec3(.13, .11, .16), on(cat)); }
+      b = mix(b, room, P.x); if (z >= .62 || who > .86) { vec2 k_ = vec2(q.x, q.y - m.y - .0075); b = mix(b, vec3(.46, .30, .24) * tint, on(min(m.x + .003 - abs(k_.x), .0036 - abs(k_.y)))); vec2 g = vec2(k_.x * 190., (k_.y + .0062) * 190.), id = floor(g); float fz = h(id + who * 50.); vec3 bloom = fz > .66 ? vec3(.93, .38, .42) : fz > .36 ? vec3(1., .76, .40) : vec3(.38, .58, .36); b = mix(b, bloom * mix(tint, vec3(1.), .2) * .95, smoothstep(.62, .42, length(fract(g) - .5)) * on(min(m.x + .003 - abs(k_.x), .0048 - abs(k_.y + .0062)))); } }
+    // the shop: a wide window, a door, a striped awning, a board with its sign
+    { float side = z > .5 ? 1. : -1., sx = x * side; vec3 wood = mix(hue * .55, paint(fract(r * 5.3 + .3)), .55) * .78 * tint; float front = min(half_ - .007 - abs(x), min(y, shop - .012 - y)); b = mix(b, wood, on(front)); vec2 q = vec2(sx + W * .115, .053 - y), m = vec2(W * .285, .0345); float g = min(m.x - abs(q.x), m.y - abs(q.y)); vec3 inside_ = mix(mix(c0, c1, .55), mix(lamp, vec3(1., .84, .58), .35) * (1.10 - 7. * abs(q.y + .008)), max(lit, .22)); if (day > .5) inside_ = mix(mix(vec3(.58, .70, .80), c1, .4), vec3(1., .90, .74), .42);
+      float shelf = smoothstep(.0013, .0008, abs(q.y + .006)) + smoothstep(.0013, .0008, abs(q.y - .012)); vec2 s = vec2(q.x * 96., q.y > .012 ? 2. : q.y > -.006 ? 1. : 0.), sid = floor(s); float it = h(sid + cell * 3.), sy = (q.y > .012 ? .0335 : q.y > -.006 ? .012 : -.006) - q.y; vec3 goods = it < .25 ? vec3(.74, .32, .28) : it < .5 ? vec3(.34, .46, .56) : it < .75 ? vec3(.86, .62, .30) : vec3(.52, .60, .40); float thing = min(.40 - abs(fract(s.x) - .5), (.0045 + .0085 * h(sid + 9.) - sy) * 96.); inside_ = mix(inside_, inside_ * mix(goods, vec3(.8), .15) * 1.10, smoothstep(-.10, .10, thing) * step(0., sy) * step(.12, it) * .90); inside_ = mix(inside_, inside_ * .50, min(shelf, 1.) * .8); b = mix(b, mix(wood, vec3(1.), .22), on(g + .0028)); b = mix(b, inside_, on(min(g, abs(abs(q.x) - m.x * .34) - .0009))); b += on(g) * (day > .5 ? .16 : .06) * smoothstep(.010, .004, abs(fract((q.x + q.y) * 9.) - .5) * .11);
+      vec2 d = vec2(sx - W * .335, .046 - y); vec2 dm = vec2(W * .082, .0450); float dg = min(dm.x - abs(d.x), dm.y - abs(d.y)); b = mix(b, mix(wood, vec3(1.), .20), on(dg + .0026)); b = mix(b, wood * .62, on(dg)); b = mix(b, inside_ * .96, on(min(dm.x - .0038 - abs(d.x), min(.020 - d.y, d.y + dm.y - .0045)))); b = mix(b, lamp, on(.0014 - length(d - vec2(-dm.x + .0036, .006))));
+      float board = min(half_ - .010 - abs(x), .0085 - abs(y - shop + .008)); b = mix(b, wood * .72, on(board + .0014)); b = mix(b, wood * 1.02, on(board)); vec2 l = vec2(x * 145., (y - shop + .008) * 145.); float word = step(.20, h(vec2(floor(l.x), cell))) * smoothstep(.36, .22, abs(fract(l.x) - .5)) * smoothstep(.62, .46, abs(l.y + .25 * (h(vec2(floor(l.x), 3.)) - .5))) * step(abs(x), half_ * .56); b = mix(b, mix(vec3(1., .92, .76), lamp, .4) * mix(.86, 1., lit), word * .9);
+      float ay = shop - .018 - y, a_ = ay / .030, reach_ = half_ - .008 + .006 * a_; vec3 cloth = paint(fract(cell * .617 + .55)); cloth = mix(cloth, cloth * cloth, .3); float st = step(.5, fract(x * 34. / (1. + .02 * a_))), scal = .030 + .0052 * abs(cos(x * 34. * 3.1416)); vec3 aw = mix(cloth, vec3(.98, .94, .87), st) * tint * (1.04 - .20 * a_); aw = mix(aw, aw * .80, on(ay - .0262)); aw += lamp * .10 * lit * smoothstep(.3, 1., a_); float ai = on(min(reach_ - abs(x), min(ay, scal - ay))); b *= 1. - .34 * smoothstep(.052, .030, ay) * step(.03, ay) * step(ay, .052) * (1. - lit * .5); b = mix(b, aw, ai); }
+    b *= 1. - .20 * smoothstep(.0034, .0, half_ - abs(x)); b *= 1. - .10 * smoothstep(-.4, 1.2, x / half_) ; b += lamp * hue * .30 * lit * smoothstep(.17, .02, y) * (1. - day) * .55; b = mix(b, c1, day > .5 ? .05 : .10 * light + .03); c = mix(c, b, in_); open_ = mix(open_, .6, in_); }
+  // the pavement with its kerb; tubs and a bench before the houses
+  { float in_ = on(v.y - WALK); vec3 stone = mix(c2, c1, .30) * mix(.86, 1.02, light); vec2 g = vec2(p.x * 26., 0.); stone *= 1. - .10 * smoothstep(.06, .02, abs(fract(g.x + (v.y - WALK) * -6. * (p.x - .5 * asp)) - .5)) ; stone = mix(stone, mix(stone, lamp, .55), lit * .55 * smoothstep(.034, .0, v.y - WALK) * (.55 + .45 * sin(p.x * 28. + 1.))); c = mix(c, stone, in_); c = mix(c, stone * .62, on(v.y - KERB + .0085)); open_ = mix(open_, .5, in_); }
+  for (int i = 0; i < 6; i++) { float k = float(i), X = (.150 + .152 * k + .03 * (h(vec2(k, 91.)) - .5)) * asp; vec2 e = vec2(p.x - X, .787 - v.y) / .030; if (abs(e.x) > 1.2 || e.y < -.1 || e.y > 2.7) continue; float one = px / .030; vec3 tint = mix(mix(c0, c1, .58) * 1.4, vec3(1.), light), pot = mix(vec3(.72, .42, .32), vec3(.40, .46, .54), step(.5, h(vec2(k, 93.)))) * tint * (1.08 - .3 * smoothstep(-.4, .5, e.x)); float tub = min(.36 + .10 * e.y - abs(e.x), min(e.y, .62 - e.y)); 
+    float bush = max(.50 - length((e - vec2(0., 1.05)) * vec2(1., 1.)), max(.36 - length(e - vec2(-.24, .90)), .36 - length(e - vec2(.25, .92)))); if (h(vec2(k, 95.)) > .5) bush = max(.48 * (1. - (e.y - .62) / 1.75) - abs(e.x) + .03 * sin(e.y * 17.), -9.) * step(.60, e.y) - 9. * step(e.y, .60); vec3 leaf = mix(vec3(.20, .40, .30), vec3(.44, .62, .36), clamp(.5 + .45 * (e.y - 1.) - .5 * e.x, 0., 1.)) * tint; vec2 g = e * 6.5, id = floor(g); float z = h(id + k); leaf = mix(leaf, mix(vec3(.96, .50, .50), vec3(1., .86, .56), step(.5, h(id + 3.))) * mix(tint, vec3(1.), .2), step(.66, z) * step(h(vec2(k, 95.)), .5) * smoothstep(.40, .24, length(fract(g) - .5))); c = mix(c, leaf, smoothstep(-one, one, bush)); c = mix(c, pot, smoothstep(-one, one, tub)); c = mix(c, pot * 1.12, smoothstep(-one, one, min(.46 - abs(e.x), .055 - abs(e.y - .60)))); }
+  { float wet = on(v.y - KERB); c = mix(c, c0, wet); open_ = mix(open_, .3, wet); }
+  for (int i = 0; i < 3; i++) { vec3 P = post(float(i)); vec2 e = vec2(p.x - P.x * asp, P.y - v.y) / P.z; if (abs(e.x) > .2 || e.y < -.02 || e.y > 1.08) continue; float one = px / P.z; vec3 iron = mix(vec3(.13, .15, .20), c0, .25) * mix(.8, 1.2, light); float pole = max(min(.0105 + .008 * smoothstep(.22, .10, e.y) - abs(e.x), min(e.y, .845 - e.y)), max(box(e, vec2(0., .022), vec2(.038, .022)), max(box(e, vec2(0., .205), vec2(.024, .007)), max(box(e, vec2(0., .765), vec2(.070, .0045)), box(e, vec2(0., .845), vec2(.034, .007)))))); vec3 col = iron * (1.25 - .5 * smoothstep(-.012, .012, e.x)); float in_ = smoothstep(-one, one, pole); c = mix(c, col, in_); 
+    float half_ = .026 + .017 * clamp((e.y - .853) / .09, 0., 1.), glass = min(half_ - abs(e.x), min(e.y - .853, .945 - e.y)), cap_ = min(.056 - abs(e.x) - (e.y - .943) * .95, e.y - .943); float all_ = max(glass + .006, max(cap_, .010 - length(e - vec2(0., 1.004)))); float a_ = smoothstep(-one, one, all_); c = mix(c, iron, a_); c = mix(c, mix(mix(vec3(.84, .90, .96), c1, .3), mix(lamp, vec3(1.), .30), lit), smoothstep(-one, one, min(glass, abs(e.x) - .0022))); }
+  return vec4(c, open_); }
+`,
+    moves: `
+// somebody under an umbrella. e: from the feet, 1 is their height; go: how far through a step
+vec4 walker(vec2 e, float one, float go, vec3 coat, vec3 dome, vec3 glowing){ if (abs(e.x) > .62 || e.y < -.03 || e.y > 1.42) return vec4(0.); vec4 c = vec4(0.); float s = sin(go), bob = .012 * abs(cos(go)); e.y -= bob; vec3 dark = coat * .42;
+  float leg = max(min(.036 - abs(e.x - s * .115 * (1. - e.y / .42)), min(e.y, .44 - e.y)), min(.036 - abs(e.x + s * .115 * (1. - e.y / .42)), min(e.y - .03 * max(s, 0.), .44 - e.y))); c = mix(c, vec4(dark, 1.), smoothstep(-one, one, leg));
+  float body = soft_(min(.125 + .075 * smoothstep(.80, .34, e.y) - abs(e.x), .5), min(e.y - .32, .84 - e.y), .05); c = mix(c, vec4(coat * (1.05 - .35 * smoothstep(-.12, .16, e.x)), 1.), smoothstep(-one, one, body)); c = mix(c, vec4(mix(vec3(.94, .74, .62), coat, .1), 1.), smoothstep(-one, one, .076 - length(e - vec2(.01, .915)))); c = mix(c, vec4(mix(dark, vec3(.22, .15, .13), .6), 1.), smoothstep(-one, one, min(.090 - length(e - vec2(-.012, .932)), .02 - (e.x - .03) + (e.y - .93) * .6))); c = mix(c, vec4(mix(vec3(.90, .80, .62), coat, .35), 1.), smoothstep(-one, one, min(.105 - abs(e.x), .030 - abs(e.y - .815))));
+  c = mix(c, vec4(vec3(.20, .18, .22), 1.), smoothstep(-one, one, min(.009 - abs(e.x - .105), min(e.y - .62, 1.34 - e.y)))); vec2 q = e - vec2(.085, 1.02); float r = length(q * vec2(.80, 1.)), rim_ = .030 * abs(sin(q.x * 14.)); float u = min(.345 - r, q.y - rim_ + .015); vec3 d = dome * (.82 + .50 * q.y - .35 * q.x); d *= 1. - .12 * smoothstep(.03, .0, abs(abs(q.x) - .16 * sqrt(max(1. - q.y * q.y * 8., 0.)))); d += glowing * smoothstep(.12, .0, q.y) * .22; c = mix(c, vec4(d, 1.), smoothstep(-one, one, u)); return c; }
+// all that stands above the street, with those who walk there. Asked once more, upside down, for the wet stones
+vec3 above(vec2 p, float one){ vec3 c = texture2D(base, vec2(clamp(p.x / asp, .001, .999), 1. - p.y)).rgb; if (p.y < .62) return c; vec3 tint = mix(mix(c0, c1, .55) * 1.5, vec3(1.), max(day, 1. - night));
+  for (int i = 0; i < 4; i++) { float k = float(i), way = mod(k, 2.) < .5 ? 1. : -1., pace = .0125 + .0030 * k, wide = asp + .3, s = .098 + .006 * k; float X = mod(k * .47 * wide + .35 + t * pace * way, wide) - .15; vec2 e = vec2((p.x - X) * way, .797 + .002 * k - p.y) / s; if (abs(e.x) > .62 || e.y < -.03 || e.y > 1.42) continue; vec3 coat = k < .5 ? vec3(.84, .62, .30) : k < 1.5 ? vec3(.34, .44, .60) : k < 2.5 ? vec3(.62, .30, .32) : vec3(.42, .52, .44), dome = k < .5 ? vec3(.86, .30, .28) : k < 1.5 ? vec3(.96, .76, .34) : k < 2.5 ? vec3(.30, .54, .62) : vec3(.88, .56, .60);
+    vec4 w = walker(e, one / s, t * pace / s * 7.5 + k * 2., coat * tint * .95, dome * mix(tint, vec3(1.), .25), c3 * (1. - day)); c = c * (1. - w.a) + w.rgb; }
+  return c; }
+vec3 scene(){ vec2 p = vec2(v.x * asp, v.y); float light = max(day, 1. - night), lit = max(night, .62 * (1. - day)), into = v.y - KERB, wet_ = 1. - day; vec3 c;
+  if (into < 0.) c = above(p, px); else { // the street: cobbles under a skin of water. What stands above lies in it, drawn long
+    float far = 1. / (into * 4.6 + .14), row = 8. * log(into + .050); vec2 g = vec2((p.x - .5 * asp) * far * 2.9, row * 2.7), id; g.x += .5 * mod(floor(g.y), 2.); id = floor(g); vec2 f = fract(g) - .5; float stone_ = smoothstep(.50, .38, max(abs(f.x), abs(f.y))), z = h(id), puddle = smoothstep(.44, .62, .65 * n(vec2(p.x * 2.3 + 4., row * 1.1)) + .35 * n(vec2(p.x * 5.9, row * 2.3 + 9.)));
+    float small = tn(vec2(p.x * (5. + 2. * far) + t * .06, row * 1.5 + t * .22)) - .5, amp = smoothstep(.0, .06, into); vec2 bump = vec2(0.); float ring = 0.;
+    for (int i = 0; i < 3; i++) { float k = float(i); vec2 s = vec2((p.x - .5 * asp) * far * (1.9 + .8 * k), row * (1.9 + .8 * k)) + k * 4.3, si = floor(s); float w = h(si + k * 19.), rate = day > .5 ? .22 : .85, go = t * rate + w * 9., n_ = floor(go), a = go - n_; if (h(si + n_ * 1.7 + 5.) > (day > .5 ? .14 : .62)) continue; vec2 to = .5 + .36 * (vec2(h(si + n_ + 3.), h(si + n_ + 7.)) - .5), e = fract(s) - to; float d = length(e), R = .32 * a, l = smoothstep(.050, .0, abs(d - R)) * (1. - a) * smoothstep(.0, .08, a) * smoothstep(.5, .36, d); ring += l; bump += e / (d + .01) * l; }
+    vec2 q = vec2(p.x + (small * .017 + (z - .5) * .005 * (1. - puddle)) * amp + bump.x * .010, KERB - .001 - into * 1.42 + (small * .026 + (z - .5) * .007 * (1. - puddle)) * amp + bump.y * .014); vec3 a = above(vec2(q.x, max(q.y, .003)), px * (1.4 + 4. * amp)), soft = vec3(0.);
+    for (int i = 0; i < 4; i++) { float o = (float(i) - 1.5) * (.0035 + .070 * into); soft += texture2D(base, vec2(clamp((q.x + o * .22) / asp, .001, .999), 1. - max(q.y + o, .003))).rgb * .25; } a = mix(a, soft, .62 * amp); // wet stones, not a mirror: the picture runs downwards if (q.y < .30) a = mix(a, mix(c0, c1, .5), smoothstep(.30, .10, q.y) * .5);
+    vec3 under = c2 * mix(.70, .92, light) * (.80 + .30 * z) * mix(.70, 1., stone_); float shine = mix(.46, .84, puddle) * mix(1., .62, day * (1. - puddle)); shine *= mix(.72, 1., stone_); c = mix(under, a * mix(vec3(.88, .90, 1.02), vec3(.96, .98, 1.), light), shine); c += c3 * lit * .12 * stone_ * smoothstep(.45, .05, length(f - vec2(0., -.22))) * exp(-into * 3.); c += mix(c1, vec3(1.), .4) * ring * (.10 + .16 * light); c = mix(c, c0, .34 * smoothstep(.10, .24, into) * (day > .5 ? .25 : 1.)); }
+  // the light of the lamps in the wet air, and on the street below them
+  if (lit > .02) for (int i = 0; i < 3; i++) { vec3 P = post(float(i)); vec2 q = p - vec2(P.x * asp, P.y - .90 * P.z); float d = length(q), beat = .97 + .03 * sin(t * 1.4 + float(i) * 2.); c += c3 * lit * beat * (.42 * exp(-d * 32.) + .19 * exp(-d * 7.5)); if (into > 0.) { float w = q.x * (13. - 14. * into); c += c3 * lit * .34 * exp(-w * w) * exp(-into * 5.) * (.60 + .40 * tn(vec2(p.x * 9., v.y * 60. - t * .4))); } }
+  float haze = tn(vec2(p.x * 1.4 - t * .016, v.y * 5. + 2.)) * .6 + tn(vec2(p.x * 3.7 - t * .028, v.y * 12.)) * .4; c = mix(c, mix(c1, vec3(1.), .12 * light), smoothstep(.34, .84, haze) * smoothstep(.44, .60, v.y) * smoothstep(.86, .72, v.y) * mix(.20, .10, day));
+  if (day > .5) { // the last drops from the gutters, and light in the air
+    for (int i = 0; i < 2; i++) { float k = float(i); vec2 s = p * (7. + 4. * k) + vec2(.3 * sin(t * .1 + k), -t * .02) + k * 3.; vec2 id = floor(s); float z = h(id + k * 13.); if (z > .22) continue; vec2 to = .5 + .2 * vec2(sin(t * .3 + z * 60.), cos(t * .25 + z * 40.)); float d = length(fract(s) - to), in_ = inside(to, d); c += vec3(1., .97, .86) * in_ * exp(-d * d * 260.) * .50 * smoothstep(.42, .64, v.y) * (.5 + .5 * sin(t * (.8 + z * 3.) + z * 300.)); }
+    return c; }
+  // the rain itself: fine threads far off, a few long bright ones near, all with the same slant
+  for (int i = 0; i < 4; i++) { float k = float(i), g = 62. - 13.5 * k, fall = .95 + .38 * k; vec2 s = vec2(p.x + p.y * .115, p.y); s.x = s.x * g + k * 7.3; float col = floor(s.x), z = h(vec2(col, k + 3.)); s.y = s.y * (3.1 - .42 * k) - t * fall * (.85 + .3 * z) + z * 17.; float cell = floor(s.y), w = h(vec2(col, cell + k * 31.)); if (w > .42 - .055 * k) continue; float x = abs(fract(s.x) - .5 - .30 * (h(vec2(col, cell + 9.)) - .5)) / g, y = fract(s.y), wide = px * (.55 + .30 * k), long_ = .26 + .20 * w; float drop = exp(-x * x / (wide * wide)) * smoothstep(.10, .10 + long_, y) * smoothstep(.12 + long_ * 1.12, .10 + long_, y); c = mix(c, mix(mix(c1, vec3(1.), .55), c3, .20 * lit), drop * (.20 + .075 * k) * mix(1., .72, night)); }
+  return c; }
+`
+  };
+  // ---------- the painted backgrounds (3.7.0) ----------
+  // Painted night, Sunflower field, River lights, Lavender hills: a painting of web/painted.js, one for the dark theme and one for the light,
+  // laid down stroke by stroke on a canvas (a little at a time, so nothing stops) and given to the graphics card.
+  // From then on the shader moves the paint itself: along the strokes in the sky and on the water, with the wind
+  // in the flowers, and it lets lamps and stars glitter. Where it flows is a second, small picture (Painted.flow).
+  // `paint`: [name, options] for dark and light; `mid`: what stays in view when the window is narrow (0 left, 1 right).
+  const ART_W = 2048, ART_H = 1152, FLOW_W = 256, FLOW_H = 144, ART_SLICE_MS = 7;
+  const scenePainted = (dark, light, mid = 0.5) => ({
+    paint: { dark, light },
+    both: `uniform sampler2D art, flow;
+const float ART = ${(ART_W / ART_H).toFixed(5)};
+// a place on the screen as a place in the painting: it covers the window; what does not fit is cut off at the top or the sides
+vec2 artAt(vec2 s){ float k = asp / ART; return k > 1. ? vec2(s.x, 1. - (1. - s.y) / k) : vec2(clamp(${mid.toFixed(3)} - k * .5, 0., 1. - k) + s.x * k, s.y); }
+`,
+    still: `vec4 scene(){ vec2 a = artAt(v), d = (artAt(v + vec2(px / asp, px)) - a) * .27; return vec4((texture2D(art, a + d).rgb + texture2D(art, a - d).rgb + texture2D(art, a + vec2(d.x, -d.y)).rgb + texture2D(art, a + vec2(-d.x, d.y)).rgb) * .25, 1.); }
+`,
+    moves: `vec3 at(vec2 s){ return texture2D(base, vec2(s.x, 1. - s.y)).rgb; }
+vec3 scene(){ vec4 m = texture2D(flow, artAt(v)); vec2 run = (m.rg * 255. - 128.) / 127., one = max(asp / ART, 1.) * vec2(1. / asp, 1.);
+  float gust = tn(vec2(v.x * asp * 1.6 - t * .42, 3.5)) - .5, wind = m.b * (.55 * sin(t * 1.15 + v.x * asp * 5. + v.y * 3.) + 1.5 * gust); vec2 s = v + vec2(wind, .22 * abs(wind)) * .012 * one;
+  // the paint runs a little way and starts again; two that take turns, each unseen when it jumps back
+  float a = fract(t / 8.), b = fract(t / 8. + .5); vec2 d = run * .085 * one; vec3 c = mix(at(s - d * (a - .5)), at(s - d * (b - .5)), abs(a * 2. - 1.));
+  float spark = tn(vec2(v.x * asp * 26., v.y * 26.) + vec2(t * .7, -t * .45)) * .7 + .3 * sin(t * 1.9 + v.x * 61. + v.y * 37.); return c * (1. + m.a * (.42 * spark - .06)); }
+`
+  });
+  const SCENE_PNIGHT = scenePainted(['cat', {}], ['meadow', {}], 0.6);
+  const SCENE_PSUN = scenePainted(['sunflower', { dusk: true }], ['sunflower', {}]);
+  const SCENE_PRIVER = scenePainted(['harbour', {}], ['river', {}], 0.62);
+  const SCENE_PLAVENDER = scenePainted(['lavender', { dusk: true }], ['lavender', {}], 0.42);
+
+  // ----- the painter -----
+  // The paintings that are ready, by name: at most two (dark and light of the one in use), 9 MB each. One is painted
+  // at a time; another asked for meanwhile takes its place.
+  const wallArts = new Map(); let wallArtRun = null;
+  const wallArtKey = ([id, o]) => `${id}${o.dusk ? ' dusk' : ''}`;
+  function wallArt(what) {
+    const key = wallArtKey(what), done = wallArts.get(key);
+    if (done) return done;
+    if (wallArtRun && wallArtRun.key === key) return null;
+    const cv = document.createElement('canvas'); cv.width = ART_W; cv.height = ART_H;
+    const brush = paintBrush(cv.getContext('2d', { alpha: false })), all = Painted.paint(what[0], ART_W, ART_H, 'wall', { fine: true, ...what[1] }), run = { key };
+    wallArtRun = run;
+    const step = () => {
+      if (wallArtRun !== run) { cv.width = cv.height = 0; return; } // another one is wanted now
+      const until = performance.now() + ART_SLICE_MS;
+      while (performance.now() < until) for (let i = 0; i < 60; i++) { const s = all.next(); if (s.done) { wallArtRun = null; wallArts.set(key, { key, cv, flow: Painted.flow(what[0], FLOW_W, FLOW_H, ART_W / ART_H, 'wall') }); while (wallArts.size > 2) { const old = wallArts.keys().next().value; wallArts.get(old).cv.width = 0; wallArts.delete(old); } wallLater(true); return; } brush(s.value); }
+      setTimeout(step, 0);
+    };
+    setTimeout(step, 0);
+    return null;
+  }
+  const wallArtDrop = (layer) => { if (!layer.art) return; for (const x of Object.values(layer.art.tex)) layer.gl.deleteTexture(x); layer.art = null; };
+  function wallArtPut(layer, made) {
+    const { gl } = layer;
+    if (layer.art && layer.art.key === made.key) return;
+    wallArtDrop(layer);
+    const tex = () => { const x = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, x); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return x; };
+    gl.activeTexture(gl.TEXTURE0);
+    const art = tex(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, made.cv);
+    const flow = tex(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, FLOW_W, FLOW_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, made.flow);
+    layer.art = { key: made.key, tex: { art, flow } }; layer.made = '';
+  }
+  /** Gives the layer the painting this kind needs. false: it is still being painted; what was there stays. */
+  function wallArtFor(layer, kind, light) {
+    const scene = WALL_SCENES[kind];
+    if (layer === wall.back) cityDrop(); // another background now: the city's painting is let go
+    if (!scene || !scene.paint) { wallArtDrop(layer); return true; }
+    const what = light ? scene.paint.light : scene.paint.dark;
+    if (layer.art && layer.art.key === wallArtKey(what)) return true;
+    const made = wallArt(what);
+    if (made) wallArtPut(layer, made);
+    return !!made;
+  }
+  // for the small pictures of the chooser: a quick one of its own
+  function wallArtSmall(layer, kind, light) {
+    const scene = WALL_SCENES[kind];
+    if (!scene || !scene.paint) return;
+    const [id, o] = light ? scene.paint.light : scene.paint.dark, cv = document.createElement('canvas'); cv.width = 640; cv.height = 360;
+    paintOn(cv.getContext('2d', { alpha: false }), 640, 360, id, 'wall', o);
+    wallArtPut(layer, { key: `small ${id}${o.dusk ? ' dusk' : ''}`, cv, flow: Painted.flow(id, FLOW_W, FLOW_H, ART_W / ART_H, 'wall') });
+  }
+  window.heliumDiagnostics.wallArts = () => ({ ready: [...wallArts.keys()], painting: wallArtRun ? wallArtRun.key : '' });
+  // Ocean coast (3.7.0): a lighthouse on its cliff, waves rolling in on the sand and glowing where they break. In the light theme a sunny bay
+  const SCENE_OCEAN = {
+    both: `
+const float SEA = .500; // the horizon
+// where the water meets the sand when it is at rest: higher on the left, where the beach comes forward
+float coast(float x){ float s = x / asp; return .845 + .030 * sin(s * 5.2 + .7) - .075 * smoothstep(.45, .0, s) + .070 * smoothstep(.55, 1., s); }
+vec2 sun(){ return vec2(.36 * asp, day > .5 ? .17 : mix(.36, .19, night)); }
+vec3 lampAt(){ return vec3(.838 * asp, .1955, .0); }
+float rock(float x){ float s = x / asp; return mix(.60, .400, smoothstep(.655, .800, s + .010 * sin(x * 47.) + .006 * sin(x * 113.))) - .012 * smoothstep(.84, 1., s); }
+`,
+    still: `${SCENE_TREES}
+vec4 scene(){ vec2 p = vec2(v.x * asp, v.y), at = sun(); float light = max(day, 1. - night), far = length(p - at), a = 1.; vec3 lamp = mix(mix(c3, vec3(1.), .5), vec3(.82, .88, 1.), night);
+  vec3 c = mix(c0, c1, pow(smoothstep(-.02, SEA, v.y), 1.4)); c += sky(p, .45) * night * smoothstep(SEA - .02, .08, v.y);
+  c = mix(c, lamp, (.50 * light + .15 * night) * exp(-far * 3.4) + (.42 * light + .32 * night) * exp(-far * 13.)); float edge = mix(.036, .031, night); c = mix(c, mix(mix(c3, vec3(1., .99, .94), max(day, .55)), vec3(.95, .96, 1.) * (1. - .16 * smoothstep(.35, .7, fbm((p - at) * 60. + 3.))), night), on(edge - far));
+  vec2 cloud = heap(p * vec2(.62, 1.5) + vec2(5.3, 40.), at + vec2(5.3, 40.)); c = mix(c, mix(mix(c0, c1, .60), mix(c1, vec3(1.), .62 * light), cloud.x), cloud.y * smoothstep(.50, .30, v.y) * smoothstep(.02, .15, far - edge) * mix(.78, .24, night));
+  // islands far away
+  for (int i = 0; i < 2; i++) { float k = float(i), top = SEA - (.030 + .022 * k) * smoothstep(.0, .10, p.x - (.02 + .10 * k) * asp) * smoothstep((.46 - .16 * k) * asp, (.24 - .10 * k) * asp, p.x) * (.55 + .65 * n(vec2(p.x * 7. + k * 9., 4.))); c = mix(c, mix(mix(c1, c2, .30 + .16 * k), c0, .18), on(v.y - top) * step(v.y, SEA)); }
+  if (v.y > SEA) { // sand; the water is laid over it in moves
+    float down = v.y - coast(p.x), grain = tn(p * 210.) * .6 + tn(p * 90. + 7.) * .4, dune = n(vec2(p.x * 3. + v.y * 9., v.y * 24.)); vec3 sand = mix(vec3(.95, .85, .66), vec3(.83, .69, .49), .35 * dune + .40 * smoothstep(.0, .16, down)) * (.93 + .14 * grain); sand *= mix(mix(c0 * 2.1 + .05, vec3(1.), light), vec3(1.), light);
+    float q = h(floor(p * 46.)); vec2 e = fract(p * 46.) - .5 - .5 * (vec2(h(floor(p * 46.) + 3.), h(floor(p * 46.) + 9.)) - .5); if (q > .955 && down > .045) sand = mix(sand, sand * mix(vec3(.62, .60, .64), vec3(1.28, 1.22, 1.16), step(.978, q)), smoothstep(.17, .12, length(e * vec2(1., 1.4)))); c = sand; a = .2; }
+  // the cliff: grass on layered rock, and the stones at its foot
+  float s = p.x / asp, top = rock(p.x), foot = SEA + .012 + .105 * smoothstep(.66, .92, s) + .016 * n(vec2(p.x * 21., 6.)); if (s > .62) { float in_ = on(min(v.y - top, foot - v.y)) * smoothstep(.640, .652, s);
+    float lay = fbm(vec2(p.x * 7. + v.y * 5., v.y * 34.)), crack = tn(vec2(p.x * 34. + 2. * lay, v.y * 9.)); float ledge = fract(v.y * 27. + 1.6 * n(vec2(p.x * 5., v.y * 11.)) + .5 * tn(vec2(p.x * 26., 4.))), cut = tn(vec2(p.x * 52. + 3. * floor(v.y * 27.), 9.)); vec3 stone = mix(vec3(.58, .50, .46), vec3(.88, .78, .66), smoothstep(.28, .70, lay)) * (.82 + .26 * crack); stone *= 1. - .30 * smoothstep(.30, .0, ledge) - .16 * smoothstep(.62, .74, cut); stone += .07 * smoothstep(.72, 1., ledge); stone *= 1. - .34 * smoothstep(top + .02, foot, v.y); stone *= mix(1., .80, smoothstep(.72, .95, s)); vec3 leaf = mix(vec3(.30, .52, .32), vec3(.55, .74, .38), tn(vec2(p.x * 60., v.y * 60.)));
+    stone = mix(stone, leaf, smoothstep(.030, .014, v.y - top + .012 * tn(vec2(p.x * 70., 3.)))); stone *= mix(mix(c0 * 1.9 + .03, vec3(1.), light), vec3(1.), light); stone = mix(stone, lamp * stone * 1.5, .35 * night * smoothstep(.05, .0, v.y - top)); c = mix(c, stone, in_); a = mix(a, .7, in_); }
+  // a small house, and the lighthouse
+  { vec2 e = vec2(p.x - .905 * asp, .4035 - v.y); float roof = min(.046 - abs(e.x), min(e.y - .038, .072 - abs(e.x) * .72 - e.y)), wall_ = min(.038 - abs(e.x), min(e.y + .01, .040 - e.y)), pipe = box(e, vec2(.020, .070), vec2(.0050, .012)); float shade = mix(.40, 1., light); vec3 cool = mix(c0 * 1.7 + .30, vec3(1.), light);
+    c = mix(c, vec3(.62, .40, .34) * shade * cool, on(pipe)); c = mix(c, vec3(.96, .93, .87) * shade * cool * (1. - .14 * smoothstep(-.03, .04, e.x)), on(wall_)); c = mix(c, vec3(.78, .36, .30) * shade * cool, on(roof)); float g = max(box(e, vec2(-.018, .020), vec2(.0070, .0080)), box(e, vec2(.016, .020), vec2(.0070, .0080))); c = mix(c, mix(vec3(.35, .46, .56), mix(c3, vec3(1., .94, .74), .4), max(night, .6 * (1. - day))), on(g)); a = mix(a, .7, max(on(roof), max(on(wall_), on(pipe)))); }
+  { vec3 L = lampAt(); vec2 e = vec2(p.x - L.x, .405 - v.y); float t_ = clamp(e.y / .185, 0., 1.), half_ = mix(.0290, .0185, t_), tower = min(half_ - abs(e.x), min(e.y + .02, .185 - e.y)), shade = mix(.46, 1., light); vec3 cool = mix(c0 * 1.6 + .34, vec3(1.), light);
+    float band = step(.5, fract(t_ * 2.5 + .02)); vec3 body_ = mix(vec3(.97, .96, .93), vec3(.86, .28, .25), band) * shade * cool; float turn = e.x / half_; body_ *= 1.04 - .34 * smoothstep(-.5, 1., turn) - .10 * smoothstep(-.7, -1., turn); c = mix(c, body_, on(tower)); vec2 w = vec2(e.x + .001, fract(t_ * 2.5 + .52) - .5); c = mix(c, mix(vec3(.26, .32, .40), c3, night * .8), on(min(.0042 - abs(e.x), .012 - abs(e.y - .064)))); c = mix(c, mix(vec3(.26, .32, .40), c3, night * .8), on(min(.0040 - abs(e.x), .010 - abs(e.y - .138))));
+    float deck = min(.0265 - abs(e.x), .0030 - abs(e.y - .187)), room = min(.0135 - abs(e.x), min(e.y - .190, .224 - e.y)), cap_ = max(min(.0190 - abs(e.x) - (e.y - .224) * .92, e.y - .224), box(e, vec2(0., .246), vec2(.0012, .009))), rail = max(min(.0265 - abs(e.x), .0009 - abs(e.y - .199)), min(.0008 - abs(abs(e.x) - .0245), min(e.y - .187, .199 - e.y)));
+    c = mix(c, mix(vec3(.72, .84, .90), mix(c3, vec3(1., .96, .80), .6), max(night, .7 * (1. - day))), on(room)); c = mix(c, vec3(.20, .22, .28) * shade, max(on(min(.0009 - abs(abs(e.x) - .0065), min(e.y - .190, .224 - e.y))), max(on(deck), on(rail) * .9))); c = mix(c, vec3(.80, .27, .25) * shade * cool, on(cap_)); a = mix(a, .7, max(max(on(tower), on(room)), max(on(deck), on(cap_)))); }
+  return vec4(c, a); }
+`,
+    moves: `
+// one sail boat. e: from the water line, up is positive, 1 is its length
+vec4 boat(vec2 e, float one, vec3 hull, vec3 sail, vec3 jib){ if (abs(e.x) > .8 || e.y > 1.5 || e.y < -.3) return vec4(0.); vec4 o = vec4(0.); float h_ = min(.50 + .16 * e.y - abs(e.x), min(.12 - e.y, e.y + .10 - .22 * e.x * e.x)), m = min(.010 - abs(e.x - .02), min(e.y, 1.34 - e.y)), s1 = min(e.x - .05, min(e.y - .20, 1.26 - e.y - 2.35 * (e.x - .05))), s2 = min(-.01 - e.x, min(e.y - .20, 1.12 - e.y + 2.75 * e.x));
+  float i1 = smoothstep(-one, one, s1), i2 = smoothstep(-one, one, s2), im = smoothstep(-one, one, m), ih = smoothstep(-one, one, h_); o = vec4(vec3(.32, .24, .20), im); o = mix(o, vec4(sail * (1. - .20 * smoothstep(.0, .42, e.x)), 1.), i1); o = mix(o, vec4(jib * (.90 + .25 * e.x), 1.), i2); return mix(o, vec4(hull * (1. - .35 * smoothstep(.10, -.06, e.y)), 1.), ih); }
+float bird(vec2 e, float flap){ float x = abs(e.x), y = e.y + .55 * x * (1. - x) * flap - .16 * x; return min(.10 * (1. - x) + .03 - abs(y), 1. - x); }
+vec3 scene(){ vec2 p = vec2(v.x * asp, v.y), at = sun(); vec4 b = still(); vec3 c = b.rgb; float light = max(day, 1. - night); vec3 L = lampAt(), moon = mix(mix(c3, vec3(1.), .55), vec3(.86, .91, 1.), night), glow = mix(vec3(1.), vec3(.30, .92, 1.), night);
+  float th = t * .42, beam = 0.; // the light goes round: two beams, long when they point sideways, a soft flash when one points here
+  if (night > .02) { vec2 d = p - L.xy; for (int i = 0; i < 2; i++) { float q = th + 3.14159 * float(i), dir = cos(q), run = d.x * sign(dir); if (run > 0.) beam += exp(-run * (1.1 + 1.5 * (1. - abs(dir)))) * abs(dir) * smoothstep(1., .0, abs(d.y - run * .035 * sin(q)) / (.010 + run * .105)); }
+    c += c3 * (beam * .40 + exp(-length(d) * 30.) * (.40 + .55 * pow(abs(sin(th)), 6.)) + .10 * exp(-length(d) * 7.)) * night * step(v.y, SEA + .3); }
+  if (day > .5) for (int i = 0; i < 5; i++) { float k = float(i), z = .55 + .45 * h(vec2(k, 3.)); vec2 g = vec2(mod(.13 + k * .21 + t * .009 * z + .01 * sin(t * .3 + k), 1.15) * asp - .05, .20 + .16 * h(vec2(k, 7.)) + .012 * sin(t * .5 + k * 2.)), e = (p - g) / (.016 * z); if (abs(e.x) < 1.1 && abs(e.y) < 1.) c = mix(c, vec3(.30, .38, .50), .85 * smoothstep(-px / .016, px / .016, bird(e, 1. + .55 * sin(t * (4. + k) + k * 2.) * smoothstep(-.2, .5, sin(t * .37 + k * 1.7))))); }
+  float z = v.y - SEA; if (z > 0. && b.a < .5) {
+    float w0 = coast(p.x), in_out = sin(t * .52 + 1.3 * sin(p.x * 2.3) + .8 * sin(p.x * 5.1 + 1.)), edge = w0 + .021 * in_out + .011 * (tn(vec2(p.x * 7., t * .22)) - .5) + .004 * sin(p.x * 31. + t * .3), off = edge - v.y, wide = w0 + .038;
+    // sand the water has just left is dark and mirrors the sky
+    float wet = smoothstep(wide, wide - .034, v.y); vec3 shore = mix(c, mix(c * .62, c1, .30), .72 * wet); shore = mix(shore, moon, .28 * wet * exp(-pow((p.x - at.x) / .10, 2.)));
+    float inv = 1. / (z + .055); vec2 q = vec2((p.x - .5 * asp) * inv * .42, inv); float calm = smoothstep(.0, .09, z), w1 = tn(vec2(q.x * 3.1 + t * .10, q.y * 1.35 + t * .46)), w2 = tn(vec2(q.x * 7.3 - t * .16, q.y * 3.1 + t * .85)), w3 = tn(vec2(q.x * 15. + t * .2, q.y * 6.3 + t * 1.25)), wave = (w1 * .55 + w2 * .30 + w3 * .15 - .5) * calm;
+    vec3 deep = mix(c2 * mix(.60, .92, light), c0, .32), shallow = mix(mix(c2, vec3(.30, .86, .80), .62), c2 * .8 + vec3(.0, .07, .09), night), sea = mix(deep, shallow, smoothstep(.30, .02, off) * mix(.95, .60, night)); sea = mix(sea, c1, .62 * exp(-z * 17.)); sea += (mix(c1, vec3(1.), .4) - sea) * clamp(wave * 1.15, -.20, .42) * mix(.55, .34, night);
+    float path = exp(-pow((p.x - at.x) / (.026 + z * .42), 2.)), spark = smoothstep(.10, .30, wave + .06 * w3) + .35 * smoothstep(.62, .80, w2); sea = mix(sea, moon, clamp(path * (.18 + .95 * spark), 0., 1.) * mix(.72, .80, night)); sea += c3 * beam * .10 * night;
+    // waves that come in: a dark front, light through the crest, and white where it breaks
+    float k = pow(max(off, 0.) * 3.1, .62) * 4.6 + t * .155 + .30 * tn(vec2(p.x * 1.9, t * .06)) + .10 * tn(vec2(p.x * 8., t * .1)), f = fract(k), id = floor(k), near_ = smoothstep(.31, .20, off) * smoothstep(.0, .012, off), long_ = smoothstep(.34, .66, tn(vec2(p.x * 2.6 + id * 7.3, id * 3.1 + t * .02)) * .75 + .25 * tn(vec2(p.x * 9. + id * 3., id)));
+    float front = smoothstep(.62, .93, f) * (1. - smoothstep(.93, 1., f)), lip = smoothstep(.86, .96, f) * (1. - smoothstep(.985, 1., f)); sea = mix(sea, deep * .72, .50 * front * near_ * long_ * (1. - lip)); sea = mix(sea, shallow * 1.18 + .06, .65 * smoothstep(.86, .93, f) * (1. - smoothstep(.95, 1., f)) * near_ * long_);
+    float lace = tn(vec2(p.x * 46., off * 210. + t * .5)) * .55 + tn(vec2(p.x * 19. + 3., off * 90. - t * .3)) * .45, foam = lip * near_ * long_ * smoothstep(.30, .62, lace + .30 * long_) + .62 * smoothstep(.0, .42, f) * smoothstep(.42, .05, f) * near_ * long_ * smoothstep(.50, .72, lace);
+    float rim = smoothstep(.0, .003, off) * smoothstep(.017, .004, off), trail = smoothstep(.0, .01, off) * smoothstep(.055, .012, off) * smoothstep(.48, .66, lace); foam = clamp(foam + rim * .95 + trail * .75, 0., 1.); vec3 white = mix(vec3(1.), mix(c1 * 1.5 + .34, glow, .35), night); sea = mix(sea, white, foam * mix(.95, .78, night)); sea += glow * vec3(.05, .55, .72) * night * (rim * .55 + foam * .30 + .10 * near_ * front * long_);
+    c = mix(shore, sea, smoothstep(-.0015, .0015, off)); if (off < 0.) c = mix(c, c * .80, smoothstep(-.010, .0, off));
+    // spray at the foot of the cliff
+    float s = p.x / asp, foot = SEA + .012 + .105 * smoothstep(.66, .92, s); if (s > .64) { float hit = smoothstep(.022, .0, abs(v.y - foot - .012 - .006 * sin(t * .8 + p.x * 9.))) * smoothstep(.40, .64, tn(vec2(p.x * 30., v.y * 60. - t * .8))); c = mix(c, white, .75 * hit * smoothstep(.64, .67, s) * (.6 + .4 * sin(t * .8 + p.x * 7.))); } }
+  // boats: sails by day, one with a lantern at night
+  for (int i = 0; i < 2; i++) { float k = float(i), size = i == 0 ? .060 : .034; vec2 g = vec2((i == 0 ? .235 : .515) * asp + .012 * asp * sin(t * .035 + k * 2.), SEA + (i == 0 ? .058 : .018)), e = vec2(p.x - g.x, g.y - v.y + .0022 * sin(t * .9 + k * 2.) * size * 18.) / size; float lean = .045 * sin(t * .7 + k * 1.9); e = vec2(e.x + lean * e.y, e.y - lean * e.x); if (abs(e.x) < .9 && e.y > -.4 && e.y < 1.6) { vec3 tint = mix(c0 * 1.9 + .12, vec3(1.), light); vec4 o = boat(e, px / size, (i == 0 ? vec3(.24, .40, .62) : vec3(.80, .36, .30)) * tint, vec3(.99, .97, .92) * tint, (i == 0 ? vec3(.96, .62, .42) : vec3(.98, .93, .82)) * tint); c = mix(c, o.rgb, o.a); }
+    if (i == 0 && night > .02) { vec2 l = (p - g) + vec2(-.0005, size * .34); c += c3 * night * (.75 * exp(-length(l) * 190.) + .28 * exp(-length(l) * 26.)); if (z > 0.) c += c3 * night * .34 * exp(-pow((p.x - g.x) / .008, 2.)) * smoothstep(.13, .0, v.y - g.y) * step(g.y, v.y) * (.4 + .6 * tn(vec2(p.x * 40., v.y * 160. - t))); } }
+  return c; }
+`
+  };
+  // Desert oasis (3.7.0): tents by a pool under the palms, camels walking along the dune. In the light theme the same place in the sun
+  const SCENE_OASIS = {
+    both: `
+const float POOL = .812; // the far bank of the water
+vec2 sun(){ return vec2(.66 * asp, day > .5 ? .19 : mix(.38, .20, night)); }
+// four dunes, from the far one to the near: how high, where its top is, how wide. A top is sharp, its sides run out softly
+vec3 heap_(float k){ return k < .5 ? vec3(.150, .200, .27) : k < 1.5 ? vec3(.125, .820, .25) : k < 2.5 ? vec3(.110, .440, .24) : vec3(.030, .050, .30); }
+float dune(float x, float k){ vec3 q = heap_(k); float s = x / asp, d = abs(s - q.y) / q.z; return (k < .5 ? .620 : k < 1.5 ? .640 : k < 2.5 ? .700 : .745) - q.x * exp(-pow(d + .02, 1.35) * 1.5) + .006 * sin(s * 13. + k * 3.); }
+float pool(vec2 p){ vec2 e = vec2((p.x - .400 * asp) / (.205 * asp), (p.y - .862) / .052); return 1. - length(e) - .10 * n(vec2(p.x * 7., p.y * 9.)) + .035 * sin(p.x * 23. + 1.); }
+const float FIRE = .672; // across, in window widths
+`,
+    still: `
+// a palm: a bent stem in rings and nine leaves. e: from its foot, up is positive, in palm heights
+vec4 palm(vec2 e, float k, float one, vec3 leaf, vec3 deep, vec3 bright, vec3 bark, float way){ if (abs(e.x) > .62 || e.y < -.03 || e.y > 1.25) return vec4(0.); float bend = .16 * (h(vec2(k, 3.)) - .5) + .05, u = clamp(e.y / .86, 0., 1.), mid = bend * 2.4 * u * u, w = mix(.030, .015, u) * (1. + .10 * sin(e.y * 74.)) + .022 * smoothstep(.07, .0, e.y); vec4 c = vec4(bark * (1. - .40 * smoothstep(-.6, 1., (e.x - mid) / w * -way)) * (.90 + .16 * step(.0, sin(e.y * 74.))), smoothstep(-one, one, min(w - abs(e.x - mid), min(e.y + .02, .88 - e.y))));
+  vec2 top = vec2(bend * 2.4, .86); for (int i = 0; i < 9; i++) { float q = float(i), a = 3.1416 * (q / 8.) + .12 * sin(k * 5. + q * 2.7), long_ = .46 + .10 * sin(k * 3. + q * 1.9); if (i == 0 || i == 8) long_ *= .86; vec2 d = e - top, dir = vec2(cos(a), .62 * sin(a) + .16); float run = clamp(dot(d, dir) / dot(dir, dir) / long_, 0., 1.); vec2 at = dir * run * long_ - vec2(0., .62 * run * run * long_ * (.62 + .45 * abs(cos(a)))); float side = length(d - at), wide = .052 * pow(sin(3.1416 * clamp(run * .96 + .04, 0., 1.)), .55) * (1. - .55 * run), comb = .70 + .30 * smoothstep(-.4, .5, sin(run * 74. + side * 90.)), in_ = smoothstep(-one, one, wide * comb - side) * step(.004, run);
+    float up = (d.y - at.y) / max(wide, .001); vec3 l = mix(deep, leaf, smoothstep(-.8, .5, up + .4 * (q < 4.5 ? way : -way))); l = mix(l, bright, .55 * smoothstep(.25, 1., up)); c = vec4(mix(c.rgb, l, in_), max(c.a, in_)); }
+  for (int i = 0; i < 4; i++) { vec2 d = e - top - vec2(-.024 + .017 * float(i), -.030 - .012 * mod(float(i), 2.)); float in_ = smoothstep(-one, one, .015 - length(d)); c = vec4(mix(c.rgb, vec3(.62, .36, .20) * mix(.5, 1., bright.g), in_), max(c.a, in_)); }
+  return c; }
+// a tent: striped cloth over two poles, its door open on the light within
+vec4 tent(vec2 e, float one, vec3 a, vec3 b, vec3 inner, float shade, vec3 cool){ a *= cool; b *= cool; if (abs(e.x) > 1.2 || e.y < -.1 || e.y > 1.25) return vec4(0.); float x = abs(e.x), roof = .98 - .50 * smoothstep(.0, 1., x) - .10 * sin(x * 3.14) , wall_ = min(1. - x + .06 * (1. - e.y), min(e.y, roof - e.y)), in_ = smoothstep(-one, one, wall_), stripe = step(.5, fract(e.x * 3.2 * (1. + .30 * e.y) + .25)); vec3 c = mix(a, b, stripe) * shade; float eave = .47 + .02 * abs(sin(e.x * 15.)); c *= 1. - .22 * smoothstep(.03, .0, abs(e.y - eave + .03)) - .16 * smoothstep(.0, 1.1, e.x) ; if (e.y > eave) c = mix(c, a * shade * 1.10, .55);
+  float door = min(.30 * (1. - e.y / .60) + .05 - x, min(e.y, .56 - e.y)), di = smoothstep(-one, one, door); c = mix(c, inner * (1.15 - .60 * e.y - .5 * x), di); float fold = smoothstep(.055, .0, abs(door)) * step(.0, e.y) * step(e.y, .58); c = mix(c, b * shade * .95, .55 * fold * (1. - di)); vec4 o = vec4(c, in_); float flag = max(min(.012 - x, min(e.y - .9, 1.20 - e.y)), min(e.x, min(.20 - e.x, .045 - .16 * e.x - abs(e.y - 1.14)))); return mix(o, vec4(b * shade, 1.), smoothstep(-one, one, flag)); }
+vec4 scene(){ vec2 p = vec2(v.x * asp, v.y), at = sun(); float light = max(day, 1. - night), far = length(p - at), a = 1.; vec3 lamp = mix(mix(c3, vec3(1.), .45), vec3(.84, .88, 1.), night), c = mix(c0, c1, pow(smoothstep(-.02, .56, v.y), 1.35));
+  // the milky way, low over the dunes
+  if (night > .01) { vec2 m = mat2(.90, .44, -.44, .90) * (p - vec2(.36 * asp, .22)); float band = exp(-m.y * m.y * 34.), dust = fbm(m * vec2(3., 7.) + 4.); c += night * band * smoothstep(.36, .80, dust) * mix(vec3(.34, .36, .70), vec3(.74, .54, .66), smoothstep(.45, .8, fbm(m * 5. + 9.))) * .62 * smoothstep(.56, .34, v.y); c += sky(p, .50 + band * .5) * night * smoothstep(.56, .12, v.y); }
+  c = mix(c, lamp, (.52 * light + .12 * night) * exp(-far * 3.) + (.44 * light + .30 * night) * exp(-far * 12.)); float edge = mix(.044, .032, night); c = mix(c, mix(mix(c3, vec3(1., .99, .92), max(day, .5)), vec3(.96, .96, 1.) * (1. - .16 * smoothstep(.35, .7, fbm((p - at) * 60. + 3.))), night), on(edge - far));
+  // the dunes: one side in the light, the other in the shade, the edge between them winding down from the top; ripples of the wind
+  for (int i = 0; i < 4; i++) { float k = float(i), top = dune(p.x, k), up = v.y - top, in_ = on(up); if (in_ <= 0.) continue; vec3 q = heap_(k); float drop = v.y - dune(q.y * asp, k), way = q.y * asp < at.x ? -1. : 1., line_ = q.y * asp + way * -.020 * asp + (.052 * sin(drop * 15. + k * 2.) + .30 * drop * way) * asp * .55, side = (p.x - line_) * way, dark = smoothstep(-.0015 - .05 * drop, .0015 + .05 * drop, side) * smoothstep(.34, .02, drop) * smoothstep(q.z * 1.5, q.z * .5, abs(p.x / asp - q.y));
+    float rip = sin(v.y * (300. - 45. * k) + 7. * n(vec2(p.x * 6. + k, v.y * 14.)) + p.x * 14.), soft = n(vec2(p.x * 2.6 + k * 5., v.y * 8.)); vec3 sunny = mix(c2 * 1.04, vec3(1., .88, .60), .34) , shady = mix(c2 * vec3(.66, .52, .56), c0, .16 + .22 * night), s = mix(sunny, shady, dark * .88); s *= .95 + .10 * soft + .030 * rip * smoothstep(.0, .05, up) * (1. - .6 * dark); s = mix(s, c1, (.42 - .11 * k) * exp(-up * 6.)); s = mix(s, lamp, .30 * smoothstep(.005, .0, up) * (1. - dark)); s *= mix(1., .66, night); s = mix(s, s * vec3(1.05, .97, .88), smoothstep(.0, .25, up)); c = mix(c, s, in_); a = mix(a, .7, in_); }
+  float shade = mix(.40, 1., light), dark_ = mix(.38, 1., light); vec3 cool = mix(c0 * 1.6 + .34, vec3(1.), light), inner = mix(vec3(.50, .33, .26), mix(c3, vec3(1., .86, .52), .50), max(night, .45 * (1. - day)));
+  // the tents, and the palms behind and beside them
+  for (int i = 0; i < 9; i++) { float k = float(i), s = i == 0 ? .070 : i == 1 ? .232 : i == 2 ? .190 : i == 3 ? .330 : i == 4 ? .560 : i == 5 ? .598 : i == 6 ? .935 : i == 7 ? .895 : .025, tall = i == 0 ? .390 : i == 1 ? .255 : i == 2 ? .330 : i == 3 ? .205 : i == 4 ? .245 : i == 5 ? .320 : i == 6 ? .420 : i == 7 ? .300 : .290, foot = i == 0 ? .850 : i == 1 ? .806 : i == 2 ? .826 : i == 3 ? .804 : i == 4 ? .808 : i == 5 ? .834 : i == 6 ? .862 : i == 7 ? .820 : .880; float z = smoothstep(.77, .83, foot); vec3 leaf = mix(vec3(.24, .50, .34), vec3(.36, .60, .30), h(vec2(k, 8.))) * dark_ * cool; vec4 o = palm(vec2(p.x - s * asp, foot - v.y) / tall, k + 1., px / tall, leaf, leaf * .52, mix(leaf, lamp * dark_, .46), vec3(.56, .40, .28) * dark_ * cool, s < .66 ? 1. : -1.); o.rgb = mix(o.rgb, c1, .20 * (1. - z)); c = mix(c, o.rgb, o.a); a = mix(a, .7, o.a);
+    if (i == 4 || i == 5 || i == 7) { float X = i == 5 ? .772 : i == 7 ? .868 : .700, S = i == 5 ? .100 : i == 7 ? .080 : .070, F = i == 5 ? .836 : i == 7 ? .826 : .806; vec4 q = tent(vec2(p.x - X * asp, F - v.y) / S, px / S, i == 5 ? vec3(.96, .90, .80) : i == 7 ? vec3(.95, .84, .66) : vec3(.94, .90, .84), i == 5 ? vec3(.80, .32, .28) : i == 7 ? vec3(.28, .46, .58) : vec3(.86, .56, .26), inner, shade, cool); c = mix(c, q.rgb, q.a); a = mix(a, .7, q.a); } }
+  // the pool's place, grass round it, and stones round the fire
+  float w = pool(p); if (w > -.6) { float bank = smoothstep(-.34, -.06, w + .20 * n(vec2(p.x * 16., v.y * 30.)) - .10); vec3 damp = c * vec3(.74, .68, .66); c = mix(c, damp, smoothstep(-.22, -.02, w) * .7);
+    // tufts of grass: thick at the back and the sides, a few in front
+    for (int i = 0; i < 3; i++) { float k = float(i), cell = floor(p.x * 74. + k * .33), x = fract(p.x * 74. + k * .33) - .5, r = h(vec2(cell, k + 2.)), X = (cell + .5 - k * .33) / 74., half_ = sqrt(max(1. - pow((X - .400 * asp) / (.212 * asp), 2.), 0.)), foot = .862 + (k < 1.5 ? -1. : 1.) * .0545 * half_ + (k < .5 ? -.004 : .003) + .005 * r; if (half_ <= .02 || r < (k < 1.5 ? .22 : .62)) continue; float tall_ = (.018 + .028 * h(vec2(cell, k + 8.))), u = (foot - v.y) / tall_; if (u < -.1 || u > 1.) continue; float blade = 0.; for (int j = -2; j <= 2; j++) { float q = float(j); blade = max(blade, smoothstep(.10, .0, abs(x - q * .10 - q * .16 * u * u - .10 * (r - .5) * u) - .060 * (1. - u))); } vec3 g = mix(vec3(.20, .42, .26), vec3(.58, .74, .34), clamp(u + .25 * (r - .5), 0., 1.)) * dark_ * cool; c = mix(c, g, blade * step(-.05, u)); if (blade > .5) w = min(w, -.01); }
+    if (w > .0) a = .4; }
+  { vec2 f = vec2(p.x - FIRE * asp, v.y - .880); for (int i = 0; i < 7; i++) { float q = 3.1416 * (float(i) / 6.); vec2 d = f - vec2(-.026 * cos(q), .004 + .007 * sin(q)); float in_ = on(.0062 - length(d * vec2(.85, 1.15))); c = mix(c, vec3(.52, .46, .42) * shade * cool * (1.1 - 40. * d.y), in_); } for (int i = 0; i < 2; i++) { float q = float(i) * 2. - 1.; vec2 d = vec2(f.x * .94 + q * f.y * .34, f.y - q * f.x * .30 + .002); c = mix(c, vec3(.36, .23, .16) * mix(.7, 1., light), on(min(.019 - abs(d.x), .0032 - abs(d.y)))); } }
+  return vec4(c, a); }
+`,
+    moves: `
+// a camel that walks. e: from its feet, up is positive, 1 is its height
+float leg(vec2 e, float x, float go){ float u = clamp(1. - e.y / .46, 0., 1.), k = x + .13 * go * u - .05 * max(go, 0.) * sin(u * 3.1416); return min(.034 - .012 * u - abs(e.x - k), min(e.y - .02 * max(go, 0.), .48 - e.y)); }
+float camel(vec2 e, float s, bool load){ if (abs(e.x) > .95 || e.y < -.05 || e.y > 1.35) return -1.; float d = max(max(leg(e, -.24, sin(s)), leg(e, -.19, sin(s + 3.14))), max(leg(e, .22, sin(s + 1.6)), leg(e, .27, sin(s + 4.7)))); vec2 b = (e - vec2(0., .60)) / vec2(.37, .175); d = max(d, (1. - length(b)) * .17); d = max(d, .155 - length((e - vec2(-.04, .74)) * vec2(1., 1.05))); vec2 q = e - vec2(.32, .60); float n1_ = length(q - clamp(dot(q, vec2(.24, .05)) / .060, 0., 1.) * vec2(.24, .05)), n2_ = length(e - vec2(.54, .64) - clamp(dot(e - vec2(.54, .64), vec2(.05, .34)) / .118, 0., 1.) * vec2(.05, .34)); d = max(d, max(.070 - n1_, .052 - n2_)); d = max(d, (1. - length((e - vec2(.665, 1.) ) / vec2(.125, .062))) * .06); d = max(d, min(.016 - abs(e.x + .37 + .05 * sin(s * .5) * (.6 - e.y)), min(e.y - .34, .66 - e.y))); if (load) d = max(d, max(.115 - length(e - vec2(-.04, 1.)), min(.085 - .10 * (e.y - 1.) - abs(e.x + .04), min(e.y - .80, 1.10 - e.y)))); return d; }
+vec3 above(vec2 p){ return texture2D(base, vec2(p.x / asp, 1. - p.y)).rgb; }
+vec3 scene(){ vec2 p = vec2(v.x * asp, v.y), at = sun(); vec4 b = still(); vec3 c = b.rgb; float light = max(day, 1. - night), warm = max(night, .55 * (1. - day)); vec2 fire = vec2(FIRE * asp, .874); float beat = .84 + .10 * sin(t * 7.1) * sin(t * 3.3) + .10 * (tn(vec2(t * 3., 1.)) - .5) * 2.;
+  if (night > .3 && b.a > .9) { float n_ = floor(t / 19.), u = fract(t / 19.) * 19.; if (u < 1.) { vec2 s0 = vec2(.12 + .5 * h(vec2(n_, 1.)), .06 + .16 * h(vec2(n_, 2.))) * vec2(asp, 1.), dir = normalize(vec2(1., .30)), q = p - s0 - dir * u * .42; float run = dot(q, dir); c += vec3(.9, .95, 1.) * night * smoothstep(.0022, .0, abs(dot(q, vec2(-dir.y, dir.x)))) * smoothstep(-.12, .0, run) * step(run, 0.) * sin(3.1416 * u); } }
+  // camels go along the third dune, from left to right, and come again
+  for (int i = 0; i < 4; i++) { float k = float(i), X = mod(t * .0105 + .43 - k * .050, 1.24) * asp - .12 * asp, foot = dune(X, 2.) + .003, size = i == 3 ? .036 : .052; vec2 e = vec2(p.x - X, foot - v.y); if (abs(e.x) > .06 || e.y < -.01 || e.y > .08 || b.a < .5) continue; float s = (dune(X + .02, 2.) - dune(X - .02, 2.)) / .04; e = vec2(e.x, e.y - s * -e.x) / size; float in_ = smoothstep(-px / size, px / size, camel(e, t * 2.1 + k * 1.7, i == 0 || i == 2)); vec3 hide = mix(mix(c0 * .55, c2 * .45, .4), mix(vec3(.60, .41, .26), c2, .20), light); if (i != 3 && e.y > .78 && e.x < .15) hide = mix(hide, mix(vec3(.80, .32, .28), vec3(.30, .46, .62), step(1., k)) * mix(.36, 1., light), .85); c = mix(c, hide, in_); }
+  // the pool: all that stands behind it, upside down and drawn out by small waves
+  float w = pool(p); if (w > 0. && b.a < .5) { float down = p.y - POOL, r1 = tn(vec2(p.x * 7. + t * .12, p.y * 90. - t * .55)) - .5, r2 = tn(vec2(p.x * 22. - t * .2, p.y * 210. + t * .8)) - .5; vec2 q = vec2(p.x + r1 * .012 + r2 * .004, POOL - .006 - down * 2.1 + r2 * .010); vec3 m = above(vec2(q.x, max(q.y, .01))), deep = mix(mix(c0, vec3(.10, .52, .52), .55), c0 * .7, night); m = mix(m, deep, .28 + .30 * smoothstep(.0, .5, w) * light); m += mix(c1, vec3(1.), .4) * smoothstep(.22, .40, r1 + .5 * r2) * (.14 + .04 * light); m = mix(m, mix(c3, vec3(1.), .5), .75 * exp(-pow((p.x - at.x) / .030, 2.)) * smoothstep(.02, .30, r1 + r2 + .18) * mix(.55, .7, night)); m += c3 * warm * .50 * exp(-pow((p.x - fire.x) / .022, 2.)) * smoothstep(-.10, .35, r1 + .6 * r2) * smoothstep(.13, .0, down) * beat; c = mix(c, m, smoothstep(.0, .025, w)); c = mix(c, mix(c1, vec3(1.), .5), .35 * smoothstep(.035, .0, w)); }
+  // the fire, its sparks and smoke, and the light it throws
+  { vec2 f = p - fire; float d = length(f * vec2(1., 1.25)); c += c3 * warm * beat * (.42 * exp(-d * 11.) + .12 * exp(-d * 3.6)) * smoothstep(.40, .62, v.y); vec2 e = f / vec2(.0165, .052); e.y = -e.y; if (abs(e.x) < 1.6 && e.y > -.25 && e.y < 1.3) { float sway = (tn(vec2(e.y * 1.6 - t * 2.2, 4.)) - .5) * 1.5 * e.y, lick = (tn(vec2(e.x * 2.2 + 3., e.y * 2. - t * 2.9)) - .5) * .75, u = clamp(e.y, 0., 1.), half_ = .92 * pow(1. - u, .75) * smoothstep(-.20, .16, e.y), q = half_ - abs(e.x + sway) + lick * u; vec3 hot = mix(vec3(1., .36, .12), vec3(1., .74, .26), smoothstep(.02, .30, q)); hot = mix(hot, vec3(1., .97, .78), smoothstep(.30, .62, q) * (1. - .5 * u)); c = mix(c, hot, smoothstep(-.06, .10, q) * mix(.80, 1., warm)); }
+    for (int i = 0; i < 9; i++) { float k = float(i), u = fract(t * (.16 + .05 * h(vec2(k, 2.))) + k * .37); vec2 s = fire + vec2((h(vec2(k, 5.)) - .5) * .02 + .022 * sin(u * 7. + k * 2.) * u, -.03 - .17 * u); c += vec3(1., .60, .24) * smoothstep(.0021, .0, length(p - s)) * (1. - u) * (.35 + .65 * warm); }
+    float up = -f.y - .05; if (up > 0. && up < .34) { float x = f.x + .030 * sin(up * 17. - t * .7) * up * 3. - .05 * up, smoke = exp(-pow(x / (.007 + .075 * up), 2.)) * smoothstep(.34, .05, up) * (.45 + .55 * tn(vec2(x * 40., up * 22. - t * 1.1))); c = mix(c, mix(c1, vec3(.8), .35), smoke * .17); } }
+  // lanterns on a cord between the palms, and the wind that takes a little sand along
+  { float x0 = .604 * asp, x1 = .898 * asp, u = (p.x - x0) / (x1 - x0); if (u > 0. && u < 1.) { float y = mix(.676, .664, u) + .052 * u * (1. - u) * 4. * .55 + .0015 * sin(t * .8 + u * 9.); c = mix(c, vec3(.14, .11, .12), .8 * smoothstep(px, .0, abs(p.y - y) - .0006)); float k = floor(u * 6.) + .5, X = x0 + (x1 - x0) * k / 6., Y = mix(.676, .664, k / 6.) + .052 * (k / 6.) * (1. - k / 6.) * 2.2 + .013; vec2 e = p - vec2(X + .0015 * sin(t * 1.1 + k), Y); vec3 paper = mix(k < 2. ? vec3(.96, .52, .34) : k < 4. ? vec3(.98, .78, .36) : vec3(.86, .42, .46), vec3(1., .93, .72), .35 * warm); c = mix(c, paper * mix(.95, 1.10, warm), on(.0092 - length(e * vec2(1.15, 1.)))); c += c3 * warm * .30 * exp(-length(e) * 42.) * (.92 + .08 * sin(t * 2. + k * 3.)); } }
+  if (b.a > .6 && b.a < .8 && v.y > .56) { float drift = smoothstep(.60, .84, tn(vec2(p.x * 3.4 - t * .75, v.y * 46.)) * .7 + .3 * tn(vec2(p.x * 11. - t * 1.7, v.y * 90.))); c += mix(c2, vec3(1.), .5) * drift * .055 * light * smoothstep(.56, .62, v.y); }
+  return c; }
+`
+  };
+  // ---------- cities in winter (3.7.0) ----------
+  // Drammen and New York: web/cities.js paints one, by day, at sunset or at night, as wide as the screen is (up to 3840), in a
+  // worker of its own, so that nothing stops meanwhile. From then on the shader does what moves: the water with all that lies in it upside
+  // down, thin ice, smoke from the roofs, haze, snow, and over Drammen the northern lights. The lights themselves stand still.
+  // mask (and the a of `base`): 1 sky, .7 things on land, .4 water, 0 what stands in front.
+  const CITY_W = 3840, CITY_LEAST_W = 1280, CITY_SMALL_W = 960; // the widest, the narrowest, and what is enough behind glass
+  const CITY_UNITS = { city: 4, mask: 5, lamps: 6, back: 7, lback: 4 }; // `city` is only for what stands still, `lback` only for what moves
+  const sceneCity = (city, shore, sky) => ({
+    city,
+    both: `uniform sampler2D city, mask, lamps, back, lback; uniform vec3 smokes[10], sunc; uniform vec2 sun;
+const float ART = 1.77778;
+vec2 artAt(vec2 s){ float k = asp / ART; return k > 1. ? vec2(s.x, 1. - (1. - s.y) / k) : vec2(clamp(.5 - k * .5, 0., 1. - k) + s.x * k, s.y); }
+`,
+    still: `vec4 scene(){ vec2 a = artAt(v); return vec4(texture2D(city, a).rgb, texture2D(mask, a).r); }
+`,
+    moves: `float shore(float x){ return ${shore}; }
+${sky}
+float smoke(vec2 q, float s){ if (q.y < -.002 || q.y > 5. * s) return 0.; float u = q.y / s, bend = s * (.12 * u + .085 * u * u * (.7 + .4 * sin(t * .12))) + .05 * s * sin(u * 2.4 - t * .7) * smoothstep(0., 1.4, u), wide = s * (.11 + .150 * u), off = (q.x - bend) / wide; float puff_ = tn(vec2(q.x / s * 2.1, u * 1.8 - t * .50)) * .62 + tn(vec2(q.x / s * 4.3, u * 3.8 - t * .85)) * .38;
+  return exp(-off * off * 1.5) * smoothstep(.16, .72, puff_ + .30 * exp(-off * off)) * smoothstep(5., .8, u) * smoothstep(-.01, .15, u); }
+vec3 scene(){ vec4 what = still(); vec2 at = artAt(v), p = vec2(at.x * ART, at.y); vec3 c = what.rgb; float a = what.a, light = 1. - night * .75, into = p.y - shore(p.x);
+  float air = smoothstep(.72, .95, a); c += lights(p) * air + texture2D(lamps, at).rgb * (.42 + .10 * night) * (.97 + .03 * sin(t * 1.7 + p.x * 40.)) * smoothstep(.98, .72, a);
+  c += vec3(.10, .62, .42) * night * .05 * (1. - air) * smoothstep(.30, .70, tn(vec2(p.x * 1.6 - t * .02, 4.))) * smoothstep(.70, .34, p.y);
+  float wet = 1. - smoothstep(.03, .24, abs(a - .4)); if (wet > .0 && into > -.004) { into = max(into, 0.); // the river: slow, and everything lies in it upside down
+    float far = 1. / (into * 5. + .16), row = 9. * log(into + .036), small = tn(vec2(p.x * (4. + 2. * far) + t * .10, row * 2.6 + t * .24)) - .5, long_ = tn(vec2(p.x * (1.3 + far) + t * .06, row * 1.2 - t * .14)) - .5, fine_ = tn(vec2(p.x * (15. + 6. * far) + t * .22, row * 8. + t * .5)) - .5, amp = smoothstep(0., .14, into);
+    float x = p.x + (small * .008 + long_ * .014) * amp; vec2 q = vec2(x, shore(x) - into * 1.22 + (small * .014 + long_ * .018 + fine_ * .0040) * amp - .001); q.y = clamp(q.y, .003, .999); vec2 u = vec2(clamp(q.x / ART, .001, .999), q.y);
+    float air_ = 0.; vec3 r = vec3(0.), g_ = vec3(0.); for (int i = 0; i < 5; i++) { float o = (float(i) - 2.) * .013 * amp; air_ += smoothstep(.72, .95, texture2D(mask, vec2(u.x + (mod(float(i), 2.) - .5) * .0022 * amp, clamp(u.y + o * 1.4, .003, .999))).r) * .2; r += texture2D(back, vec2(u.x + (mod(float(i), 2.) - .5) * .0022 * amp, clamp(u.y + o, .003, .999))).rgb * (i == 2 ? .28 : .18); } for (int i = 0; i < 6; i++) { float o = (float(i) - 1.5) * .030 * (amp + .15); g_ += texture2D(lback, vec2(u.x + fine_ * .004 * amp, clamp(u.y + o, .003, .999))).rgb / 6.; }
+    float sky_ = air_; r += lights(q) * sky_ * 1.05;
+    vec3 deep = mix(c0, vec3(.06, .22, .32), .35) * mix(.75, 1., light), w = mix(r * mix(vec3(.80, .87, 1.), vec3(.90, .95, 1.), day), deep, .13 + .34 * smoothstep(.0, .32, into)); w += g_ * (.85 - .35 * day) * exp(-into * 3.2);
+    { float dx = (p.x - sun.x + (small * .05 + long_ * .06) * amp) / (.020 + .10 * into), spark = smoothstep(.02, .34, small + fine_ * .8 + .10); w += sunc * sun.y * exp(-dx * dx) * (.16 + .85 * spark) * (.25 + .75 * smoothstep(.0, .06, into)); } // the sun's or the moon's path
+    float glint = smoothstep(.20, .42, small + .45 * long_); w += mix(c1, c2, .5) * glint * (.035 + .06 * light) * smoothstep(.36, .0, into); w = mix(w, w * .80, smoothstep(.012, .0, into) * .7);
+    // thin ice that drifts down the river, in soft pale plates
+    float ice = tn(vec2(p.x * (2.2 + .7 * far) - t * .030, row * 3.4)) * .62 + tn(vec2(p.x * (6. + 1.6 * far) - t * .030, row * 9.)) * .38; w = mix(w, c2, smoothstep(.660, .70, ice) * .40 * smoothstep(.03, .12, into)); c = mix(c, w, wet); }
+  // frost smoke over the river and in the valley
+  float haze = tn(vec2(p.x * 1.3 - t * .020, p.y * 7. + 2.)) * .60 + tn(vec2(p.x * 3.4 - t * .032, p.y * 17.)) * .40; if (a > .02) c = mix(c, mix(c1, vec3(1.), .10 + .40 * day), smoothstep(.38, .86, haze) * (exp(-pow((p.y - .615) / .042, 2.)) * .34 + exp(-pow((p.y - shore(p.x) - .008) / .022, 2.)) * .40) * mix(.62, .85, light));
+  vec3 fume = mix(mix(c1, vec3(1.), .24 + .5 * day), c3, .12 * night); for (int i = 0; i < 10; i++) { vec3 S = smokes[i]; vec2 q = vec2(p.x - S.x, S.y - p.y); if (S.z <= 0. || q.x < -S.z || q.x > 4. * S.z || q.y < 0.) continue; c = mix(c, fume, .55 * smoke(q, S.z) * smoothstep(.0, .3, a)); }
+  for (int i = 0; i < 6; i++) { float k = float(i), near_ = step(4.5, k), g = near_ > .5 ? 4.0 : 27. - 4.6 * k, fall = .018 + .011 * k + .026 * near_; vec2 s = p; s.x += (.016 + .012 * k) * sin(t * .19 + k * 1.3) + t * .005 * (1. + k) + .012 * sin(p.y * 7. + t * .45 + k * 2.); s.y -= t * fall; s = s * g + k * 7.7; vec2 id = floor(s); float z = h(id + k * 13.); if (z > mix(.36, .28, near_)) continue;
+    vec2 to = .5 + .30 * (vec2(h(id + 3.), h(id + 9.)) - .5) + .08 * vec2(sin(t * (.6 + z) + z * 60.), cos(t * .5 + z * 40.)); float d = length(fract(s) - to), in_ = inside(to, d), size = near_ > .5 ? .055 + .045 * h(id + 15.) : (.0013 + .00058 * k + .0011 * h(id + 15.) * (.4 + .2 * k)) * g;
+    float f = (near_ > .5 ? .24 * smoothstep(size, .0, d) : exp(-d * d / (size * size) * 1.1) * (.46 + .09 * k)) * in_; c = mix(c, mix(c2, vec3(1.), .72), f); }
+  return c; }
+`
+  });
+  const CITY_LIGHTS = `vec3 lights(vec2 p){ vec3 c = vec3(0.); if (night < .02 || p.y > .62) return c; for (int i = 0; i < 3; i++) { float k = float(i), x = p.x * (.82 + .16 * k) + k * 2.7 + 5.3, fold = x + .34 * sin(x * 1.45 + t * .045 + k * 1.8) + .16 * tn(vec2(x * 1.7, t * .045 + k)), hem = .50 - .105 * k - .33 * tn(vec2(fold * .62 + t * .008, 6. + k * 3.)) + .050 * sin(fold * 3.1 + t * .035 + k), up = hem - p.y; if (up < -.03) continue;
+    float ray = tn(vec2(fold * 19. + t * .10, k)) * .52 + tn(vec2(fold * 53. - t * .08, k + 3.)) * .30 + tn(vec2(fold * 7. - t * .05, k + 7.)) * .30, some = smoothstep(.22, .66, tn(vec2(fold * .7 - t * .012, 11. + k * 5.))); float reach = 3.6 + 5.6 * (1. - ray);
+    vec3 hue = mix(vec3(.16, .95, .62), vec3(.24, .62, .92), smoothstep(.02, .20, up)); hue = mix(hue, vec3(.68, .36, .92), smoothstep(.09, .28, up + .08 * ray)); c += hue * (smoothstep(-.014, .020, up) * exp(-max(up, 0.) * reach) * (.16 + 1.25 * ray * ray) + .26 * exp(-abs(up - .008) * 60.) * ray) * some * (.80 - .17 * k); }
+  return c * night; }`;
+  const SCENE_DRAMMEN = sceneCity('drammen', '.712 + .080 * smoothstep(.60, -.05, x) + .070 * smoothstep(1.32, 1.86, x)', CITY_LIGHTS);
+  const SCENE_NEWYORK = sceneCity('newyork', '.716', 'vec3 lights(vec2 p){ return vec3(0.); }');
+
+  // ----- the painter -----
+  // The painting in use, at most one: as large as four bytes a point of it and a little more. One is painted at a time.
+  const city = { key: '', made: null, run: null, failed: '' };
+  const cityWide = () => { const k = Math.min(2, window.devicePixelRatio || 1), w = Math.max(screen.width * k, screen.height * k * 16 / 9); return Math.min(CITY_W, Math.max(CITY_LEAST_W, Math.ceil(w / 32) * 32)); };
+  const cityFree = (made) => { if (!made) return; for (const o of [made, made.low]) for (const k of Object.keys(CITY_UNITS)) { const x = o[k]; if (x && x.close) x.close(); else if (x && x.getContext) x.width = 0; } };
+  /** Paints one: done(parts) once, or done(null) when it could not be. Returns what stops it. */
+  function cityPaint(id, mode, W, done) {
+    const H = W / 16 * 9; let worker = null, off = false;
+    const here = () => { // no worker, or one without a canvas (an older system): on the page, a little at a time
+      const make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, all = Cities.paint(id, W, H, mode, make);
+      const step = () => { if (off) return; try { const until = performance.now() + ART_SLICE_MS; let r; do r = all.next(); while (!r.done && performance.now() < until); if (!r.done) { setTimeout(step, 0); return; } done(Cities.parts(r.value, make)); } catch (e) { console.warn('city', e); done(null); } };
+      setTimeout(step, 0);
+    };
+    const end = () => { if (worker) { worker.onmessage = worker.onerror = null; worker.terminate(); worker = null; } };
+    if (typeof OffscreenCanvas !== 'function' || typeof Worker !== 'function') here();
+    else {
+      worker = new Worker('cities.js');
+      worker.onmessage = ({ data }) => { end(); if (off) cityFree(data.low && data); else if (data.error) { console.warn('city', data.error); here(); } else done(data); };
+      worker.onerror = (e) => { console.warn('city', e.message); end(); if (!off) here(); };
+      worker.postMessage({ id, mode, W, H });
+    }
+    return () => { off = true; end(); };
+  }
+  const cityStop = () => { if (city.run) { city.run.stop(); city.run = null; } };
+  function cityDrop() { cityStop(); cityFree(city.made); city.made = null; city.key = ''; }
+  function cityPut(layer, key, made, low) {
+    const { gl } = layer, tex = {};
+    wallArtDrop(layer);
+    gl.activeTexture(gl.TEXTURE0); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    for (const name of Object.keys(CITY_UNITS)) {
+      const x = (low && made.low[name]) || made[name]; tex[name] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex[name]);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      if (x.data) gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, x.width, x.height, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, x.data); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, x);
+    }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    const smokes = new Float32Array(30); made.smokes.forEach((q, i) => smokes.set(q, i * 3));
+    layer.art = { key, tex, smokes }; layer.made = '';
+  }
+  /** Gives the layer the city it needs. false: it is still being painted; what was there stays, and a new drawing is asked for when it is ready. */
+  function cityFor(layer, id, mode, wide) {
+    const W = cityWide(), want = `${id} ${mode} ${W}`, low = wide <= CITY_SMALL_W, key = `${want}${low ? ' small' : ''}`;
+    if (layer.art && layer.art.key === key) return true;
+    if (city.key === want) { cityPut(layer, key, city.made, low); return true; }
+    if (city.run && city.run.key === want) return false;
+    if (city.failed === want) { wallBad.add(3 + Wall.LIVE.findIndex(([k]) => k === id)); wallLater(true); return false; }
+    cityStop();
+    const run = { key: want, stop: null }; city.run = run;
+    run.stop = cityPaint(id, mode, W, (made) => { city.run = null; if (!made) { city.failed = want; wallLater(true); return; } cityFree(city.made); Object.assign(city, { key: want, made }); wallLater(true); });
+    return false;
+  }
+  function cityDress(layer, u, id, mode) {
+    const { gl, art } = layer, q = Cities.look(id, mode);
+    for (const [name, i] of Object.entries(CITY_UNITS)) { if (!u(name)) continue; gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, art.tex[name]); gl.uniform1i(u(name), i); }
+    if (u('sun')) { gl.uniform2fv(u('sun'), q.sun); gl.uniform3fv(u('sunc'), q.sunc); gl.uniform3fv(u('smokes[0]'), art.smokes); }
+  }
+  window.heliumDiagnostics.city = () => ({ ready: city.key, painting: city.run ? city.run.key : '' });
+  // which kinds (3 + the place in Wall.LIVE) are pictures with programs of their own
+  const WALL_SCENES = { 10: SCENE_SNOW, 11: SCENE_LAKE, 12: SCENE_BLOSSOM, 13: SCENE_RAIN, 14: SCENE_PNIGHT, 15: SCENE_PSUN, 16: SCENE_PRIVER, 17: SCENE_PLAVENDER, 18: SCENE_OCEAN, 19: SCENE_OASIS, 20: SCENE_DRAMMEN, 21: SCENE_NEWYORK };
   // ---------- how things move (3.3.2) ----------
   // Three things a Mac does: scroll bars that are only there while they are needed, a soft bounce
   // at the end of a scroll, and windows that grow out of what was pressed. All three are quiet
@@ -30931,6 +32497,28 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     ]);
   }
 
+  // A card smaller than what is in it scrolls inside, without a bar: a soft edge shows that there is
+  // more above or below. One observer for the cards on show; it is let go when they are drawn anew.
+  let freeEdgeWatch = null, freeEdgeAdded = null;
+  const FREE_EDGE_LEAST = 12; // less than this is only the space under the last line
+  function freeEdge(b) {
+    const more = b.scrollHeight - b.clientHeight;
+    b.classList.toggle('above', more > 2 && b.scrollTop > 2);
+    b.classList.toggle('below', b.scrollTop < more - FREE_EDGE_LEAST);
+  }
+  function freeEdges(grid) {
+    if (freeEdgeWatch) freeEdgeWatch.disconnect();
+    if (freeEdgeAdded) freeEdgeAdded.disconnect();
+    freeEdgeWatch = new ResizeObserver((all) => { for (const b of new Set(all.map((x) => x.target.closest('.hd-body')))) if (b) freeEdge(b); });
+    freeEdgeAdded = new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) if (n.nodeType === 1) freeEdgeWatch.observe(n); }); // a card that adds a row to itself
+    for (const b of grid.querySelectorAll('.hd-body')) {
+      freeEdgeWatch.observe(b);
+      freeEdgeAdded.observe(b, { childList: true });
+      for (const n of b.children) freeEdgeWatch.observe(n);
+      b.addEventListener('scroll', () => freeEdge(b), { passive: true });
+    }
+  }
+
   // the handle at the top and the corner every card has, and its drag
   function freeWire(c) {
     const id = c.dataset.card, head = c.querySelector('.hd-head');
@@ -30965,6 +32553,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
       freePut(grid, base);
       const slot = el('div', 'hd-slot'); slot.setAttribute('aria-hidden', 'true');
       grid.append(slot);
+      page.addEventListener('scroll', wheel, { passive: true });
       d = { base, map: base, slot, box: c.getBoundingClientRect(), was: { ...base[id] } };
       c.classList.add(sizing ? 'sizing' : 'lifted');
       document.body.classList.add('hd-dragging');
@@ -30988,6 +32577,8 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
       c.style.transform = `translate(${d.box.left + (at.x - from.x) - r.left}px, ${d.box.top + (at.y - from.y) - r.top}px) scale(1.02)`;
       if (wall.gl) wallLater();
     };
+    // the wheel scrolls the page under a card that is held: the card stays at the pointer
+    const wheel = () => { if (d && !frame) frame = requestAnimationFrame(step); };
     const move = (ev) => {
       at.x = ev.clientX; at.y = ev.clientY;
       if (!d) { if (Math.hypot(at.x - from.x, at.y - from.y) < FREE_DRAG_PX) return; start(); }
@@ -30996,6 +32587,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     const end = (ok) => {
       for (const [n, f] of [['pointermove', move], ['pointerup', up], ['pointercancel', cancel]]) document.removeEventListener(n, f, true);
       document.removeEventListener('keydown', esc, true);
+      page.removeEventListener('scroll', wheel);
       if (!d) return;
       if (frame) { cancelAnimationFrame(frame); step(); cancelAnimationFrame(frame); }
       const a = c.getBoundingClientRect(), g = d;

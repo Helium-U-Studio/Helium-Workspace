@@ -131,6 +131,7 @@
       ...prColumns(w).filter((c) => c.id !== p.column).slice(0, 8).map((c) => ({ label: `Move to ${c.name}`, fn: () => pgSet(PG.toColumn(state.pages, p.id, c.id, null)) })), null,
       { label: 'Move under another page…', fn: () => pgMoveUnder(p, x, y) },
       { label: 'Move up in the tree', fn: () => pgStepTree(p, -1) }, { label: 'Move down in the tree', fn: () => pgStepTree(p, 1) }, null,
+      !hidden && { label: 'Share…', fn: () => pgShare(p) },
       !hidden && { label: 'Export as Markdown (.md)', fn: () => pgExportMd(p) },
       !hidden && { label: 'Export as a web page (.html)', fn: () => pgExportHtml(p) },
       !hidden && { label: 'Save as a template…', fn: () => saveAsTemplate(p) },
@@ -167,6 +168,11 @@
     exp.disabled = !all.length;
     exp.onclick = () => pgExportAll(w);
     bar.append(add, from, find, el('span', 'set-hint', words.length ? `${shown.length} of ${plural(all.length, 'page')}` : plural(all.length, 'page')), el('div', 'spacer'), exp);
+    // columns, or all pages as large cards, the one changed last first
+    const views = el('div', 'views pg-views');
+    for (const [v, label] of [['columns', 'Columns'], ['gallery', 'Gallery']]) { const b = el('button', state.settings.docsView === v || (v === 'columns' && state.settings.docsView !== 'gallery') ? 'active' : '', label); b.type = 'button'; b.dataset.v = v; b.onclick = () => { state.settings.docsView = v === 'gallery' ? v : undefined; save({ quiet: true }); render(); }; views.append(b); }
+    exp.before(views);
+    if (state.settings.docsView === 'gallery' && all.length) { root.append(bar, pgGallery(w, shown, all)); return root; }
     const board = el('div', 'board pg-board');
     const by = new Map(prColumns(w).map((c) => [c.id, []]));
     for (const p of shown) if (by.has(p.column)) by.get(p.column).push(p);
@@ -186,6 +192,23 @@
     }
     root.append(board);
     return root;
+  }
+  function pgGallery(w, shown, all) {
+    const kids = new Map(), name = new Map(prColumns(w).map((c) => [c.id, c.name])), box = el('div', 'pg-gallery'), key = `gallery:${w.id}`;
+    for (const p of all) if (p.parent) kids.set(p.parent, (kids.get(p.parent) || 0) + 1);
+    const list = [...shown].sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || '')));
+    list.slice(0, prLimit(key)).forEach((p, i) => {
+      const card = pgCard(p, kids.get(p.id)), noBody = pvItemHidden(p) || pvItemHidden(p, 'body'), meta = card.querySelector('.meta') || card.appendChild(el('div', 'meta'));
+      card.classList.add('large');
+      if (!i && !pgUI.filter && list.length > 2) { card.classList.add('first'); if (!noBody && !p.summary) { const t = pvPlain(p).replace(/\s+/g, ' ').trim().slice(0, 220); if (t) meta.before(el('div', 'pg-sum', t)); } }
+      meta.prepend(el('span', 'pill', name.get(p.column) || ''));
+      if (!noBody) meta.append(el('span', null, paperTime(PG.countWords(pvPlain(p)))));
+      box.append(card);
+    });
+    const more = prMore(key, list.length);
+    if (more) box.append(more);
+    if (!list.length) box.append(el('p', 'set-hint', 'No page matches.'));
+    return box;
   }
   function pgColumn(w, c, pages, kids) {
     const col = el('div', 'bl pg-col');
@@ -253,8 +276,10 @@
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
     card.setAttribute('aria-label', pvAttr(p.title || 'Untitled page', hidden ? 'sensitive' : 'title'));
-    if (p.banner && !noBody && api) { const im = el('img', 'cover'); im.src = api.docMediaUrl(p.banner); im.alt = ''; im.draggable = false; im.loading = 'lazy'; im.onerror = () => im.remove(); card.append(im); }
-    card.append(el('div', 'n pg-n', pgTitle(p)));
+    if (p.banner && !noBody && api) { const im = el('img', 'cover'); im.src = api.docMediaUrl(p.banner); im.alt = ''; im.draggable = false; im.loading = 'lazy'; im.onerror = () => im.remove(); card.append(im); } else if (!noBody && Paper.coverOf(p)) { const art = el('div', 'cover art'); art.style.backgroundImage = coverCss(p); card.append(art); }
+    const name = el('div', 'n pg-n', pgTitle(p));
+    if (!hidden && Paper.cleanIcon(p.icon)) name.prepend(el('span', 'pg-face', Paper.cleanIcon(p.icon)));
+    card.append(name);
     if (p.summary && !noBody) card.append(el('div', 'pg-sum', p.summary));
     const meta = el('div', 'meta');
     const say = (text, tip) => { const s = el('span', null, text); s.title = tip; meta.append(s); };
@@ -311,7 +336,7 @@
         const fold = el('span', 'pg-fold', kids ? (open ? '▾' : '▸') : '');
         const flip = () => { if (open) pgUI.openNodes.delete(p.id); else pgUI.openNodes.add(p.id); renderWorkspaces(null); const again = $(`.pg-row[data-page="${p.id}"]`); if (again) again.focus(); };
         fold.onclick = (e) => { if (!kids) return; e.stopPropagation(); flip(); };
-        row.append(fold, el('span', 'name', pgTitle(p)));
+        if (!pvItemHidden(p) && Paper.cleanIcon(p.icon)) row.append(fold, el('span', 'pg-face', Paper.cleanIcon(p.icon)), el('span', 'name', pgTitle(p))); else row.append(fold, el('span', 'name', pgTitle(p)));
         row.onclick = () => pgOpen(p.id);
         row.oncontextmenu = (e) => { e.preventDefault(); const r = row.getBoundingClientRect(); pgMenu(p, e.clientX || r.left + 20, e.clientY || r.bottom); };
         row.onkeydown = (e) => {

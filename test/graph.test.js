@@ -62,3 +62,16 @@ test('the layout in slices gives the same picture as all at once', () => {
   assert.strictEqual(slices, Math.ceil(G.STEPS / 25));
   assert.deepStrictEqual(G.positions(st), G.layout(g, 640, 480));
 });
+
+test('project pages: their links, what they are inside of, and links between a page and an item', () => {
+  const pages = [{ id: 'a', ws: 'w', title: 'Engine', html: '<a href="#page:b">B</a> <a href="#lib:L">notes</a>' }, { id: 'b', ws: 'w', parent: 'a', title: 'Net', html: '' }, { id: 'c', ws: 'w', parent: 'b', title: 'Packets', html: '' }, { id: 'd', ws: 'x', title: 'Other', html: '<a href="#page:gone">x</a>' }, { id: 'L', ws: 'x', title: 'Same id as an item', html: '<a href="#page:d">d</a>' }];
+  const items = [doc('L', 'Notes'), doc('M', 'More', ['L'])];
+  const g = G.build(items, { pages });
+  const name = (i) => g.nodes[i].title, lines = g.edges.map(([a, b], k) => `${[name(a), name(b)].sort().join('-')}${g.under.has(k) ? ' under' : ''}`).sort();
+  assert.deepEqual(lines, ['Engine-Net', 'Engine-Notes', 'More-Notes', 'Net-Packets under', 'Other-Same id as an item']);
+  assert.equal(g.nodes.find((n) => n.title === 'Engine').page, 'a');
+  assert.equal(g.nodes.find((n) => n.title === 'Notes').page, undefined);
+  const one = G.build(items, { pages, ws: 'w' });
+  assert.deepEqual(one.nodes.map((n) => n.title).sort(), ['Engine', 'Net', 'Notes', 'Packets']);
+  assert.deepEqual(G.build(items, { pages, q: 'net' }).nodes, []);
+});

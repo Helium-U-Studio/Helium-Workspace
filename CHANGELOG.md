@@ -2,6 +2,40 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.7.0 — 2026-12-25
+### Added
+- **Free books in Library › Online.** Press Books and search by title or author, or look through a subject. They come from Project Gutenberg, the Internet Archive, Open Library, OAPEN and Wikisource. Download one and read it offline. Needs internet to search.
+- **Documents and documentation pages look like real pages.** Each has a cover and an icon, the contents at the side, how long it takes to read, and coloured boxes for tips and warnings. Type / on an empty line to add anything.
+- **Aa**: letters, size, width, line spacing and paper (white, cream, grey or black) for all your documents. ⛶ shows only the page.
+- **Ribbon bookmarks.** Press 🔖 where you are reading. The ribbon has a small painting on it and stays with its words when the text above changes.
+- **Eight paintings for covers and ribbons**: a night with a cat, sunflowers, a river, a meadow, a harbour, lavender, autumn and a wave.
+- **Send a page to a friend.** Share… on a page gives a picture, its text, a web page, a PDF, or a Helium file that opens in their Helium with its pictures and the pages inside it.
+- **Pages in the Library’s graph**, joined to the pages inside them.
+- **Two cities in the snow: Drammen and New York.** By day, at sunset and at night. Turn on Follow the time of day to see all three. The river, the snow and the smoke move, and there are northern lights over Drammen.
+- **Eight more living backgrounds**: Painted night, Sunflower field, River lights, Lavender hills, Ocean coast, Desert oasis, Blossom garden and Rainy town. Each is another picture in the light theme, and all of them move.
+- **Games can be played large** (⤢), and the boards grow with the Widgets panel. Tic-tac-toe and Four in a row can be played by two people.
+- **Share a portfolio like a card.** Share… on a portfolio or an entry shows a picture of it to copy or save, its text, a web page, a PDF, a document, or a Helium file that a friend opens in their own Helium. Entries marked “Only for you” stay out.
+- **Two new stations.** Lo-fi hip hop: dusty boom-bap drums, chopped keys and a deep bass. Night forest: owls that call to each other over crickets and a soft wind.
+### Changed
+- **Living backgrounds are drawn in 4K** on a 4K screen. If your graphics card cannot keep up, Helium draws them a little smaller, as before.
+- **Snowfall is drawn anew as Norwegian snowfall**: steep peaks round a still fjord, red cabins with lit windows and northern lights in the water. Norwegian morning in the light theme.
+- **New hot-air balloons in Balloon lake.** Each has its own pattern, they turn slowly, and the burner lights now and then. The trees of Lantern lake have real shapes too.
+- **Desktop cards scroll inside.** A small card has no scroll bar any more, only a soft edge where there is more.
+- **Documentation can be shown as a gallery** of covers as well as in columns.
+- **Markdown files read better**: tables, nested lists, ticks, code with colours and a Copy button.
+- In a document, Export and Save as template are now under ⋯.
+- **The background window opens at once.** Its small pictures come one after another.
+### Fixed
+- **Your name was still in Settings while Private was on.** It is hidden there now, and in the greeting.
+- **The line and the corner to move and size a Desktop card scrolled away** with what was in it. They now stay at the top and in the corner, and the card stays at the pointer when you scroll while dragging it.
+- **Side by side in Glass and Water** had a glass pill over the layouts, and the one under the pointer was not marked.
+- **A stray letter in the Library’s bar**, left of a hint that did not fit.
+- **Ticking a habit on the Desktop** made its card lose its place and its handles.
+- **Portfolio was missing in the Dock** if you had changed your Dock before 3.6.0.
+### Good to know
+- Every book offered is free to keep in the USA, or made free by its publisher. Elsewhere an old book may still be in copyright.
+- Some collections are slow or busy at times. The others are shown meanwhile, and Helium says which one did not answer.
+
 ## 3.6.0 — 2026-12-25
 ### Added
 - **Portfolio, a new section.** Make as many portfolios as you like: one for each job, course or client. Fill them with entries that hold pictures, videos, links, files, dates, hours and skills, and drag them into order.

@@ -5,7 +5,7 @@
   else root.Wall = factory();
 })(typeof self !== 'undefined' ? self : this, () => {
   'use strict';
-  const LIVE = [['aurora', 'Aurora'], ['tide', 'Tide'], ['drift', 'Drift'], ['stars', 'Night sky'], ['twinkle', 'Twinkling stars'], ['sea', 'Under the sea'], ['meadow', 'Firefly meadow'], ['snow', 'Snowfall'], ['lanterns', 'Lantern lake']];
+  const LIVE = [['aurora', 'Aurora'], ['tide', 'Tide'], ['drift', 'Drift'], ['stars', 'Night sky'], ['twinkle', 'Twinkling stars'], ['sea', 'Under the sea'], ['meadow', 'Firefly meadow'], ['snow', 'Norwegian snowfall'], ['lanterns', 'Lantern lake'], ['blossom', 'Blossom garden'], ['rain', 'Rainy town'], ['pnight', 'Painted night'], ['psun', 'Sunflower field'], ['priver', 'River lights'], ['plavender', 'Lavender hills'], ['ocean', 'Ocean coast'], ['oasis', 'Desert oasis'], ['drammen', 'Drammen'], ['newyork', 'New York']];
   // [hour, sky at the top, sky at the bottom, first light, second light]
   const DAY = {
     aurora: [[0, '#050b1c', '#0b1a33', '#1fbf8f', '#5a4fd0'], [6, '#1a1c3d', '#5b3f63', '#58c9a5', '#f08a7a'], [10, '#123a5c', '#2b7a8c', '#7fe3c0', '#6fa8ff'], [15, '#12385f', '#2f6f9c', '#69dcc4', '#8f8cff'], [19, '#23173f', '#7a3a58', '#ff9a6b', '#a45fe0'], [22, '#070d22', '#10203f', '#27c79a', '#6a55dc']],
@@ -20,7 +20,23 @@
     // the sky above, the sky low down, snow, the lamp in the window
     snow: [[0, '#050a1e', '#24406e', '#7f9bd2', '#ffbf66'], [6, '#2e3468', '#f0a58e', '#c9b4d6', '#ffc27a'], [10, '#3f86c6', '#cfe6f4', '#e6f0ff', '#ffd9a0'], [15, '#4486c4', '#d8e8f2', '#e9f1ff', '#ffd49a'], [19, '#33305f', '#e88d76', '#b9a4cf', '#ffb866'], [22, '#070d26', '#2a4878', '#86a2da', '#ffc46c']],
     // the sky above, the sky low down, the hills around the lake, the light in a lantern (by day the sun)
-    lanterns: [[0, '#070a24', '#3b3f7e', '#24446a', '#ffb04a'], [6, '#363a78', '#f4a88e', '#5a7a88', '#ffbd73'], [10, '#3c8ccf', '#d9edf3', '#5f9f86', '#ffd79a'], [15, '#4189c8', '#e6ecdf', '#639c80', '#ffcf8c'], [19, '#38306c', '#f0896c', '#54627e', '#ffae58'], [22, '#0a0e2c', '#434688', '#294b72', '#ffb450']]
+    lanterns: [[0, '#070a24', '#3b3f7e', '#24446a', '#ffb04a'], [6, '#363a78', '#f4a88e', '#5a7a88', '#ffbd73'], [10, '#3c8ccf', '#d9edf3', '#5f9f86', '#ffd79a'], [15, '#4189c8', '#e6ecdf', '#639c80', '#ffcf8c'], [19, '#38306c', '#f0896c', '#54627e', '#ffae58'], [22, '#0a0e2c', '#434688', '#294b72', '#ffb450']],
+    // the sky above, the sky low down, the blossom, the light in a lantern (by day the sun)
+    blossom: [[0, '#0b0e2c', '#4a3f7e', '#c779a8', '#ffb25c'], [6, '#3e3d7e', '#f8b0a0', '#ee9fb8', '#ffc88c'], [10, '#4a9ad8', '#f3e3ea', '#f7a8c2', '#ffe0b4'], [15, '#5a9fd6', '#f8e4dc', '#f6a4bc', '#ffd8a4'], [19, '#452f70', '#f7937e', '#e887a8', '#ffb464'], [22, '#0f1236', '#544488', '#cc7eac', '#ffb660']],
+    // the clouds above, the sky low down, the wet street, the light in the windows
+    rain: [[0, '#0b1020', '#27344e', '#1c2740', '#ffb45c'], [6, '#2c3350', '#8a7f95', '#4a5068', '#ffbe74'], [10, '#5a6b82', '#a9b8c6', '#62717f', '#ffc988'], [15, '#5c6a80', '#b0b9c2', '#646f7c', '#ffc680'], [19, '#2a2a48', '#95707f', '#454560', '#ffb260'], [22, '#0e1428', '#2d3a56', '#202b46', '#ffb862']],
+    // the paintings bring their own colours; these are what they are in the main, for all that asks
+    pnight: [[0, '#0a1740', '#3d7bbd', '#0d1120', '#f9d254'], [12, '#0f2050', '#4a86c4', '#141a2e', '#f9d968']],
+    psun: [[0, '#3f49a8', '#8a62b0', '#2c3a55', '#e0843a'], [12, '#4650b0', '#9468b4', '#31405c', '#e88c40']],
+    priver: [[0, '#0d1c4e', '#4f86bf', '#173a7c', '#ffb347'], [12, '#11225a', '#578ec6', '#1c4286', '#ffbc58']],
+    plavender: [[0, '#2f3aa6', '#7a4f8e', '#4a34a8', '#d8d8f0'], [12, '#3540ae', '#805494', '#503ab0', '#e0e0f4']],
+    // the sky above, the sky low down, the sea, the lighthouse's light (by day the sun)
+    ocean: [[0, '#050a22', '#23406e', '#123a5e', '#ffd88a'], [6, '#33407e', '#f6ab92', '#3f7690', '#ffcb90'], [10, '#2f86cc', '#cfe8f2', '#1f86a6', '#ffe6b0'], [15, '#3586c8', '#dcebe8', '#2086a2', '#ffdfa4'], [19, '#392f6e', '#f58c70', '#3c5f86', '#ffbd76'], [22, '#080e2a', '#2a4878', '#16406a', '#ffd684']],
+    // the sky above, the sky low down, sand, the light of the fire (by day the sun)
+    oasis: [[0, '#0a0c2a', '#4a4080', '#9a7ea0', '#ff9a44'], [6, '#3c3f7e', '#f9b396', '#e0a47e', '#ffbe7c'], [10, '#3f8fd2', '#f2e2cc', '#e6b476', '#ffe2a8'], [15, '#468ecc', '#f6dfc0', '#e8b070', '#ffd898'], [19, '#4a2f6c', '#fb8f66', '#d98a62', '#ffa856'], [22, '#0e1032', '#544688', '#a284a4', '#ff9c48']],
+    // the cities are painted in colours of their own (cities.js); these are what they are in the main: sky above, sky low down, snow, lamps
+    drammen: [[0, '#071026', '#2c4a80', '#48629c', '#ffbe66'], [7, '#35386e', '#ffab72', '#a784ac', '#ffc277'], [12, '#4f9fe8', '#dff0fb', '#b4cdea', '#fff3d2'], [18, '#35386e', '#ffab72', '#a784ac', '#ffc277'], [22, '#071026', '#2c4a80', '#48629c', '#ffbe66']],
+    newyork: [[0, '#060c22', '#4b4675', '#48629c', '#ffbe66'], [7, '#2f3a78', '#ffa766', '#a784ac', '#ffc277'], [12, '#4f9fe8', '#dff0fb', '#b4cdea', '#fff3d2'], [18, '#2f3a78', '#ffa766', '#a784ac', '#ffc277'], [22, '#060c22', '#4b4675', '#48629c', '#ffbe66']]
   };
   // the light theme's own: clear and full, so that no white has to be laid over them
   const LIGHT = {
@@ -33,10 +49,21 @@
     sea: [[0, '#5fb6ea', '#a9dcf2', '#f4f8ff', '#ff9fb8'], [6, '#74bcec', '#ffd9c6', '#fff0dc', '#ff9a8a'], [11, '#3fc0ea', '#b4ecf0', '#ffffff', '#ff9a7a'], [16, '#46bce6', '#c4eee6', '#fffdf0', '#ffa27c'], [19, '#6f9ee6', '#ffd0b4', '#ffeccc', '#ff8f86']],
     meadow: [[0, '#8fa8f0', '#ffd9e6', '#8fc46a', '#fff3c8'], [6, '#8ab8f2', '#ffd6b8', '#93c866', '#ffe6b0'], [11, '#5cb2f2', '#e2f6ff', '#7ec850', '#fff6cf'], [16, '#62b4f0', '#f4f3d8', '#86c650', '#ffeeb4'], [19, '#8a8ee6', '#ffc396', '#90b85a', '#ffd59a']],
     snow: [[0, '#8fb0f0', '#ffe0ea', '#f4f6ff', '#ffe2b0'], [6, '#8cbcf4', '#ffd9c0', '#fff2ee', '#ffd59c'], [11, '#58a8f0', '#e4f4ff', '#fbfdff', '#fff0c8'], [16, '#62aef0', '#f6eedd', '#fffdf8', '#ffe6b0'], [19, '#8a90e6', '#ffc8a4', '#f6e2ee', '#ffd090']],
-    lanterns: [[0, '#8f9bf0', '#ffdcea', '#8fb6c8', '#ffe0a8'], [6, '#86b0f4', '#ffd8c0', '#8dbcae', '#ffd8a0'], [11, '#5cb0f2', '#eef8ff', '#74bf9c', '#fff0c4'], [16, '#66b2ee', '#fbf0d8', '#7cbd96', '#ffe8b0'], [19, '#8a8ae6', '#ffc09c', '#8aa2b0', '#ffd090']]
+    lanterns: [[0, '#8f9bf0', '#ffdcea', '#8fb6c8', '#ffe0a8'], [6, '#86b0f4', '#ffd8c0', '#8dbcae', '#ffd8a0'], [11, '#5cb0f2', '#eef8ff', '#74bf9c', '#fff0c4'], [16, '#66b2ee', '#fbf0d8', '#7cbd96', '#ffe8b0'], [19, '#8a8ae6', '#ffc09c', '#8aa2b0', '#ffd090']],
+    blossom: [[0, '#93a2f2', '#ffdcec', '#f8b0d0', '#ffe2b4'], [6, '#8cb8f6', '#ffdccc', '#fbb0c6', '#ffdcac'], [11, '#62b8f4', '#fff0f4', '#fcb2ca', '#fff2d0'], [16, '#70b8f0', '#fff0e2', '#fbacc4', '#ffeabc'], [19, '#9088e8', '#ffc2a8', '#f79cbc', '#ffd498']],
+    // the light theme's own: the rain has just gone
+    rain: [[0, '#8ea4ee', '#ffe0e4', '#a9b9d6', '#ffe0a8'], [6, '#86b4f2', '#ffdcc4', '#b2bfd0', '#ffd8a0'], [11, '#55aef0', '#eaf6ff', '#a6bccf', '#fff0c4'], [16, '#62b0ec', '#fdf0d8', '#aebccb', '#ffe8b0'], [19, '#8a86e4', '#ffc4a0', '#a99fc0', '#ffd090']],
+    pnight: [[0, '#2b79bf', '#bfe3e6', '#86b94a', '#ffe14d'], [12, '#2b79bf', '#bfe3e6', '#86b94a', '#ffe14d']],
+    psun: [[0, '#6fa6d6', '#f3e2a6', '#6f9440', '#f8c431'], [12, '#6fa6d6', '#f3e2a6', '#6f9440', '#f8c431']],
+    priver: [[0, '#86a8c9', '#f8c98c', '#7c8f45', '#fff0bd'], [12, '#86a8c9', '#f8c98c', '#7c8f45', '#fff0bd']],
+    plavender: [[0, '#5f86c9', '#ffd98a', '#8a63c4', '#fff3c0'], [12, '#5f86c9', '#ffd98a', '#8a63c4', '#fff3c0']],
+    ocean: [[0, '#8aa4f2', '#ffe0ea', '#58b8cc', '#ffe6b4'], [6, '#84b6f6', '#ffdcc8', '#52bccc', '#ffdca8'], [11, '#4fb0f4', '#e6f7ff', '#28b4c8', '#fff4cc'], [16, '#5cb2f0', '#f8f2de', '#30b2c4', '#ffeab4'], [19, '#8a88e6', '#ffc2a2', '#5a9cc0', '#ffd294']],
+    oasis: [[0, '#8c98f0', '#ffe0d8', '#f4cfa0', '#ffe2a8'], [6, '#86b2f4', '#ffdcc0', '#f6cd9a', '#ffd8a0'], [11, '#52acf2', '#f2f4f4', '#f8d498', '#fff2c8'], [16, '#60aeee', '#fdeccc', '#f8cd8c', '#ffe8b0'], [19, '#8c84e2', '#ffbe94', '#f2b684', '#ffcc86']],
+    drammen: [[0, '#4f9fe8', '#dff0fb', '#b4cdea', '#fff3d2'], [12, '#4f9fe8', '#dff0fb', '#b4cdea', '#fff3d2']],
+    newyork: [[0, '#4f9fe8', '#dff0fb', '#b4cdea', '#fff3d2'], [12, '#4f9fe8', '#dff0fb', '#b4cdea', '#fff3d2']]
   };
   /** What it is called: in the light theme some of them are another picture. */
-  const BY_DAY = { stars: 'Above the clouds', meadow: 'Summer meadow', snow: 'Snowy morning', lanterns: 'Balloon lake' };
+  const BY_DAY = { stars: 'Above the clouds', meadow: 'Summer meadow', snow: 'Norwegian morning', lanterns: 'Balloon lake', blossom: 'Blossom morning', rain: 'After the rain', pnight: 'Painted meadow', priver: 'River at sunset', plavender: 'Lavender sunset', ocean: 'Sunny coast', oasis: 'Golden dunes' };
   const nameOf = (id, light) => (light && BY_DAY[id]) || LIVE.find(([k]) => k === known(id))[1];
   const known = (id) => (LIVE.some(([k]) => k === id) ? id : 'aurora');
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));

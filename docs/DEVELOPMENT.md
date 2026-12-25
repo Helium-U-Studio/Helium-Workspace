@@ -101,10 +101,15 @@ searchable once you have opened it in the reader, Windows and macOS builds are n
 
 ```
 web/            the interface (HTML/CSS/JS)
-  src/          app.js in 111 feature files (joined by scripts/build-web.mjs)
+  src/          app.js in 126 feature files (joined by scripts/build-web.mjs)
   bridge.js     connects the page to Rust (window.calendarAPI + CozyMusic)
   looks.css     the Glass and Water looks, after styles.css (3.4)
   wall.js       the living wallpapers' colours (pure, unit-tested)
+  paper.js      covers, icons, bookmarks and the look of documents (pure, unit-tested)
+  painted.js    the paintings: strokes by rule (pure, unit-tested)
+  cities.js     Drammen and New York: the painters; also the worker they run in (pure, unit-tested)
+  markdown.js   the one Markdown reader (pure, unit-tested)
+  books.css, paper.css  the Books page; the sheet documents lie on
   sky.js        the sky behind the weather (its rules are unit-tested) (3.5)
   stats.js      statistics (pure, unit-tested against R) (3.5)
   plot.js       29 kinds of graph as SVG (pure, unit-tested) (3.5)
@@ -140,6 +145,7 @@ src-tauri/
   src/storage.rs  data file: load with recovery, migrate, atomic save
   src/search.rs   full-text index (SQLite FTS5) and its thread
   src/backup.rs   scheduled backups, restore, zip export
+  src/books.rs    online library: free books from public collections
   src/online.rs   online library: literature search and checked downloads (opt-in)
   src/library.rs  library files and text extraction
   src/vault.rs    the vault and locked files (encryption; see docs/VAULT.md)
@@ -163,8 +169,8 @@ src-tauri/
   src/stt.rs      offline speech-to-text with whisper.cpp (see docs/SPEECH.md)
   vendor/         whisper-rs-sys with MinGW build fixes
   src/audio.rs  music player thread (stations + your own songs), via rodio
-  src/synth.rs  the stations: lo-fi, late-night lo-fi, lo-fi & rain, jazz café lo-fi, seaside lo-fi, rain, storm, forest,
-                wind, fire
+  src/synth.rs  the stations: lo-fi, late-night lo-fi, lo-fi & rain, jazz café lo-fi, seaside lo-fi, lo-fi hip hop, rain, storm,
+                forest, night forest, wind, fire
 test/e2e.js     scripted check that runs inside the real app (build with --features e2e)
 test/e2e-harness/  how to run it: fixtures, stand-in services, run and select scripts (docs/TESTING.md)
 .github/workflows/build.yml     checks every push

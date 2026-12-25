@@ -72,12 +72,25 @@
       pre.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); codeEdit(pre, body); } };
     }
     loadMonaco().then((monaco) => {
+      monaco.editor.setTheme(codeTheme()); // else the first block of a dark page has the colours of a light one
       for (const pre of blocks) {
         if (!pre.isConnected) continue;
         const text = codeTextOf(pre);
         monaco.editor.colorize(text, codeLang(pre.dataset.lang)[2], { tabSize: 4 }).then((html) => { if (pre.isConnected) pre.innerHTML = html; }).catch(() => {});
       }
     }).catch(() => { /* shown as plain text */ });
+  }
+  // code that is only read: coloured, and with a button to copy it
+  function codePaint(body) {
+    for (const pre of body.querySelectorAll('pre')) {
+      const text = codeTextOf(pre), copy = el('button', 'code-copy', 'Copy');
+      copy.type = 'button';
+      copy.onclick = () => navigator.clipboard.writeText(text).then(() => { copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1200); }, () => toast('Could not copy it.'));
+      const box = el('div', 'code-box');
+      pre.replaceWith(box); box.append(pre, copy);
+      if (!pre.dataset.lang || pre.dataset.lang === 'plaintext' || text.length > CODE_MAX / 4) continue;
+      loadMonaco().then((monaco) => { if (!pre.isConnected) return null; monaco.editor.setTheme(codeTheme()); return monaco.editor.colorize(text, codeLang(pre.dataset.lang)[2], { tabSize: 4 }); }).then((html) => { if (html && pre.isConnected) pre.innerHTML = html; }).catch(() => { /* shown as plain text */ });
+    }
   }
   // a new block at the caret, then straight into the editor
   function codeInsert(body) {

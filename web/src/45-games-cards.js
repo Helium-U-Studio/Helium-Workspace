@@ -13,7 +13,7 @@
   const SEATS = ['You', 'Left', 'Across', 'Right'];
   const czPane = (id) => { const p = el('div', 'g-pane'); p.dataset.game = id; return p; };
   const czFresh = (fn, label = 'New game') => { const b = el('button', 'btn ghost wg-mini', label); b.type = 'button'; b.onclick = fn; return b; };
-  const czSeen = (tab) => !!game.card && game.card.isConnected && !$('#widgets').hidden && !document.hidden && gameState().tab === tab;
+  const czSeen = (tab) => gameSeen(tab);
   const czRec = (key, init) => { const g = gBest(); g[key] = g[key] && typeof g[key] === 'object' ? g[key] : init; return g[key]; };
   // one playing card as a button: rank and suit, red or black, or its back
   function pcard(c, opts = {}) {
@@ -30,27 +30,30 @@
   }
   const slot = (label) => { const s = el('button', 'pc slot'); s.type = 'button'; s.setAttribute('aria-label', label); return s; };
 
-  // ---- X and O ----
+  // ---- Tic-tac-toe (called X and O until 3.7.0) ----
+  // Against the computer, or two people taking turns at one board (xoLevel: 'two')
+  const xoTwo = () => gBest().xoLevel === 'two';
   function xoPaint(p) {
-    const s = gz.xo, line = new Set(s.win ? s.win.line : []), rec = czRec('xo', { w: 0, l: 0, d: 0 });
+    const s = gz.xo, two = xoTwo(), line = new Set(s.win ? s.win.line : []), rec = czRec(two ? 'xo2' : 'xo', { w: 0, l: 0, d: 0 });
+    p.dataset.turn = s.win ? '' : String(s.turn);
     p.querySelectorAll('.xo-cell').forEach((b, i) => {
       b.textContent = s.b[i] === 1 ? '✕' : s.b[i] === 2 ? '○' : '';
       b.className = 'xo-cell' + (s.b[i] ? ` p${s.b[i]}` : '') + (line.has(i) ? ' win' : '');
-      b.disabled = !!s.b[i] || !!s.win || s.turn !== 1;
-      b.setAttribute('aria-label', `Square ${i + 1}: ${s.b[i] === 1 ? 'yours' : s.b[i] === 2 ? 'the computer’s' : 'empty'}`);
+      b.disabled = !!s.b[i] || !!s.win || (s.turn !== 1 && !two);
+      b.setAttribute('aria-label', `Square ${i + 1}: ${s.b[i] ? (two ? (s.b[i] === 1 ? 'cross' : 'nought') : s.b[i] === 1 ? 'yours' : 'the computer’s') : 'empty'}`);
     });
-    p.querySelector('.xo-note').textContent = s.win ? (s.win.who === 1 ? 'You win!' : s.win.who === 2 ? 'The computer wins.' : 'A draw.') : s.turn === 1 ? 'Your turn (you are ✕): click a square or press 1–9' : 'Thinking…';
-    p.querySelector('.xo-best').textContent = `You ${rec.w} · Computer ${rec.l} · Draws ${rec.d}`;
+    p.querySelector('.xo-note').textContent = two ? (s.win ? (s.win.who ? `${s.win.who === 1 ? '✕' : '○'} wins!` : 'A draw.') : `${s.turn === 1 ? '✕' : '○'} to play`) : s.win ? (s.win.who === 1 ? 'You win!' : s.win.who === 2 ? 'The computer wins.' : 'A draw.') : s.turn === 1 ? 'Your turn (you are ✕): click a square or press 1–9' : 'Thinking…';
+    p.querySelector('.xo-best').textContent = two ? `✕ ${rec.w} · ○ ${rec.l} · Draws ${rec.d}` : `You ${rec.w} · Computer ${rec.l} · Draws ${rec.d}`;
   }
   function xoAfter(p) {
-    const s = gz.xo;
+    const s = gz.xo, two = xoTwo();
     if (s.win) {
-      const rec = czRec('xo', { w: 0, l: 0, d: 0 });
-      if (s.win.who === 1) { rec.w++; sfx('win'); petReact('Three in a row!'); } else if (s.win.who === 2) { rec.l++; sfx('lose'); } else rec.d++;
+      const rec = czRec(two ? 'xo2' : 'xo', { w: 0, l: 0, d: 0 });
+      if (two) { if (s.win.who === 1) rec.w++; else if (s.win.who === 2) rec.l++; else rec.d++; sfx('win'); } else if (s.win.who === 1) { rec.w++; sfx('win'); petReact('Three in a row!'); } else if (s.win.who === 2) { rec.l++; sfx('lose'); } else rec.d++;
       save();
     }
     xoPaint(p);
-    if (!s.win && s.turn === 2) {
+    if (!s.win && s.turn === 2 && !two) {
       clearTimeout(gz.xoTimer);
       gz.xoTimer = setTimeout(() => {
         gz.xoTimer = 0;
@@ -72,14 +75,14 @@
   function xoPane() {
     const p = czPane('xo');
     const grid = el('div', 'xo-grid');
-    const play = (i) => { if (gz.xo.turn !== 1 || gz.xo.win || gz.xo.b[i]) return; gz.xo = Games3.xo.play(gz.xo, i); sfx('click'); xoAfter(p); };
+    const play = (i) => { if ((gz.xo.turn !== 1 && !xoTwo()) || gz.xo.win || gz.xo.b[i]) return; gz.xo = Games3.xo.play(gz.xo, i); sfx('click'); xoAfter(p); };
     for (let i = 0; i < 9; i++) { const b = el('button', 'xo-cell'); b.type = 'button'; b.onclick = () => play(i); grid.append(b); }
     p.addEventListener('keydown', (e) => { if (/^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); play(Number(e.key) - 1); } });
     const level = el('select', 'input wg-mini g-level');
-    level.setAttribute('aria-label', 'How well the computer plays');
-    for (const [v, t] of [['hard', 'Never loses'], ['easy', 'Easy']]) { const o = el('option', null, t); o.value = v; level.append(o); }
-    level.value = gBest().xoLevel === 'easy' ? 'easy' : 'hard';
-    level.onchange = () => { gBest().xoLevel = level.value; save(); };
+    level.setAttribute('aria-label', 'Who plays');
+    for (const [v, t] of [['hard', 'Computer: never loses'], ['easy', 'Computer: easy'], ['two', 'Two players']]) { const o = el('option', null, t); o.value = v; level.append(o); }
+    level.value = ['easy', 'two'].includes(gBest().xoLevel) ? gBest().xoLevel : 'hard';
+    level.onchange = () => { gBest().xoLevel = level.value; save(); xoNew(p); };
     const top = el('div', 'g-top');
     top.append(el('span', 'set-hint xo-note'), level);
     const foot = el('div', 'fg-foot');
@@ -597,7 +600,7 @@
     const p = card.querySelector(`.g-pane[data-game="${tab}"]`);
     if (!p) return;
     if (tab === 'sol') { if (!gz.sol) solNew(p); else { solPaint(p); if (gz.solAt && !gz.solEnd) solClock(p); } }
-    if (tab === 'xo' && gz.xo && !gz.xo.win && gz.xo.turn === 2) xoAfter(p);
+    if (tab === 'xo' && gz.xo && !gz.xo.win && gz.xo.turn === 2 && !xoTwo()) xoAfter(p);
     if (tab === 'dice' && gz.pig && !gz.pig.win && gz.pig.turn === 2) pigAi(p);
     if (tab === 'hearts') { heartsPaint(p); heartsAi(p); }
     if (tab === 'quiz') quizPaint(p);

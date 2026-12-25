@@ -419,6 +419,30 @@ To check for growth by hand: Task Manager › Helium Workspace, note the memory,
   "Sheet charts (3.4.2)". By hand: type a block of numbers in a new sheet, watch the chart draw itself, point at it, select more
   cells than you filled and press Chart this: no empty names, and the line reaches the right side.
 
+## 3.7.0: documents, books, sharing, scenes, games
+
+- `test/folio.test.js`: what leaves in a shared portfolio, what an odd or damaged one becomes, its text.
+- `test/paper.test.js`, `test/painted.test.js`, `test/markdown.test.js`, `test/pages.test.js`, `test/graph.test.js`: covers and marks, that a painting is the same every
+  time and stays inside its picture, Markdown (tables, lists, hostile input), what leaves and arrives with a page, pages in the graph.
+- `cargo test --bin calendar books`: what each collection sends becomes books, and only free ones; words cannot carry query language. The samples of the Archive,
+  Wikisource and Gutenberg's feed are cut from real answers of 25 December 2026; those of OAPEN and Open Library follow their documentation.
+- `cargo test --bin calendar synth`: both new stations are clean and as loud as the others, voices do not pile up, and an owl is heard: a
+  clear note between 660 and 820 Hz at least six times over the wind.
+- **In the app**: "Projects documents (3.7.0)", "Sharing a page (3.7.0)", "Graph with pages (3.7.0)", "Books (3.7.0)" (against stand-ins, one of which is down), "Games (3.7.0)", "Your name under Private (3.7.0)", "Sharing a portfolio (3.7.0)", "Cards smaller than their contents (3.7.0)", and the older "Living wallpapers" and
+  "Backgrounds" with the new scenes. The habits check looks that a ticked habit keeps its card.
+- **Leaks**: open Desktop › Background and close it 100 times, then change the living background 50 times: `heliumDiagnostics.wall()` must
+  not grow, and Task Manager's GPU memory must level off.
+
+By hand, on Windows and on a Mac:
+1. Desktop › Background: the window opens at once and its small pictures fill in. Choose each of the new ones, in the dark and the light theme.
+2. Make a Desktop card with a long list (Sound mixer) small by its corner. Scroll in it: the line at the top and the corner stay. Scroll the page while you hold the card: it stays at the pointer.
+3. Portfolio › Share… › Copy image, and paste it in a chat. Then Helium file…, and open that file on another computer with Helium 3.7.0.
+4. Music › Lo-fi hip hop and Night forest, two minutes each, with headphones.
+5. Library › Online › Books, with internet: search *darwin*. Books appear from several collections. Download one EPUB and one PDF, turn the internet off, and open both.
+6. Projects › Documentation: open a page, change cover and icon, press Aa and choose Cream, type / on an empty line, press 🔖, scroll away and press the bookmark in the list.
+7. That page › Share… › Helium file…, then Import it (the button in the side bar): a second page with the same cover and pictures, in the project that is open.
+8. Widgets › Games › Chess › ⤢, play a move, Esc: the same game is back in the panel.
+
 ## 3.6.0: R, portfolios, three backgrounds, smoothness
 
 - `node --test test/rtalk.test.js`: what R prints cut into pieces anywhere, statements, half-typed lines, sheets as CSV, R Markdown.
@@ -439,7 +463,7 @@ By hand, on Windows and on a Mac:
 3. Packages › Allow installing, `ggplot2`, Install. Then `library(ggplot2); qplot(1:10, 1:10)`. Restart Helium without internet: it still works.
 4. The button above the console › R on this PC: a window of the system asks. No: nothing runs. Start › Yes: `getwd()` answers.
 5. + New report, Make the report, then each of the three buttons.
-6. Desktop › Background › Firefly meadow, Snowfall and Lantern lake, in the dark and the light theme. Scroll Settings and the Library while one moves.
+6. Desktop › Background › Firefly meadow, Norwegian snowfall, Lantern lake, Blossom garden and Rainy town, in the dark and the light theme. Scroll Settings and the Library while one moves.
 7. Portfolio: make one, add an entry with a picture and a video, Share › Save as a web page, open the file in a browser. Then Share › Print or PDF.
 8. Start dragging a card, a Desktop icon, a task and a Dock icon; press Esc while the button is still down. Then drag each once more.
 

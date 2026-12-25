@@ -33,6 +33,11 @@ pub const STATIONS: &[(&str, &str, &str)] = &[
         "Seaside lo-fi",
         "Fingerpicked guitar, a slow beat, waves coming in",
     ),
+    (
+        "lofi-hiphop",
+        "Lo-fi hip hop",
+        "Dusty boom-bap drums, chopped keys, a deep bass",
+    ),
     ("rain", "Rain on the window", "Drops tapping on the glass"),
     (
         "storm",
@@ -43,6 +48,11 @@ pub const STATIONS: &[(&str, &str, &str)] = &[
         "forest",
         "Forest",
         "Birdsong, rustling leaves, a little stream",
+    ),
+    (
+        "night-forest",
+        "Night forest",
+        "Owls calling to each other, crickets, wind in the trees",
     ),
     ("wind", "Wind", "A soft wind with slow gusts"),
     ("fire", "Fireplace", "A crackling fire"),
@@ -296,6 +306,15 @@ enum Shape {
         f: f32,
         glide: f32,
     },
+    /// an owl's hoot: a round, breathy note that sinks a little. It has its own rise and fall, so
+    /// the voice around it does not decay (`Voice::even`). `tremble`: how much it shakes at first
+    Hoot {
+        ph: f32,
+        f: f32,
+        glide: f32,
+        breath: Biquad,
+        tremble: f32,
+    },
     /// low rumble
     Thunder {
         filt: Biquad,
@@ -373,6 +392,11 @@ impl Voice {
         self.c_fast = (-1.0 / (fast_s * sr)).exp();
         self
     }
+    /// no decay of its own: the shape does it
+    fn even(mut self) -> Self {
+        self.c_long = 1.0;
+        self
+    }
     /// Returns (left, right, finished)
     #[inline]
     fn run(&mut self, rng: &mut Rng, sr: f32) -> (f32, f32, bool) {
@@ -426,6 +450,29 @@ impl Voice {
                     *ph -= 2.0 * PI;
                 }
                 ph.sin()
+            }
+            Shape::Hoot {
+                ph,
+                f,
+                glide,
+                breath,
+                tremble,
+            } => {
+                *f *= *glide;
+                *ph += 2.0 * PI * *f / sr;
+                if *ph > 2.0 * PI {
+                    *ph -= 2.0 * PI;
+                }
+                let (at, secs) = (self.age as f32 / self.life as f32, self.age as f32 / sr);
+                let swell = (at * 6.0).min(1.0) * ((1.0 - at) * 3.2).min(1.0);
+                let shake = 1.0
+                    - *tremble * (1.0 - at).powi(2) * (0.5 + 0.5 * (secs * 2.0 * PI * 13.0).cos());
+                let tone = ph.sin() + 0.13 * (2.0 * *ph).sin() + 0.04 * (3.0 * *ph).sin();
+                (tone + 0.16 * breath.run(rng.white()))
+                    * swell
+                    * swell
+                    * (3.0 - 2.0 * swell)
+                    * shake
             }
             Shape::Thunder { filt, brown } => filt.run(brown.run(rng.white())),
             Shape::Pluck { ph, inc, amp, fall } => {
@@ -487,6 +534,9 @@ enum Band {
     Trio,
     /// a guitar picked with the fingers, a shaker and a slow, quiet beat
     Guitar,
+    /// a hip hop beat: heavy kick and snare that lean back, a deep bass that goes with the kick,
+    /// and chords cut into short pieces as if they came from an old record
+    Beat,
 }
 
 const DAY: LofiCfg = LofiCfg {
@@ -597,6 +647,33 @@ const COAST: LofiCfg = LofiCfg {
     band: Band::Guitar,
 };
 
+const HIPHOP: LofiCfg = LofiCfg {
+    bpm: 82.0,
+    // Abmaj9 G7#5 Cm9 Bb13 / Fm9 Gm7 Abmaj9 G7b9
+    progs: [
+        [
+            (44.0, [60.0, 63.0, 67.0, 70.0]),
+            (43.0, [59.0, 63.0, 65.0, 69.0]),
+            (36.0, [58.0, 62.0, 63.0, 67.0]),
+            (46.0, [56.0, 62.0, 67.0, 72.0]),
+        ],
+        [
+            (41.0, [56.0, 60.0, 63.0, 67.0]),
+            (43.0, [58.0, 62.0, 65.0, 70.0]),
+            (44.0, [60.0, 63.0, 67.0, 70.0]),
+            (43.0, [59.0, 62.0, 65.0, 68.0]),
+        ],
+    ],
+    melody: [72.0, 75.0, 77.0, 79.0, 82.0, 84.0],
+    tone: 3300.0,
+    hats: 1.0,
+    swing: 0.30,
+    snare: 1500.0,
+    snare_gain: 0.30,
+    key_len: 1.5,
+    band: Band::Beat,
+};
+
 struct Lofi {
     cfg: &'static LofiCfg,
     eighth: f64, // seconds
@@ -665,6 +742,11 @@ enum Kind {
     Forest {
         next_check: f64,
     },
+    /// owls that answer each other, over crickets
+    Night {
+        next_call: f64,
+        crickets: [f64; 3],
+    },
     Wind,
     Fire {
         next_check: f64,
@@ -701,11 +783,12 @@ impl Station {
         let mut rain = None;
         let mut tone_hz = 20000.0;
         let kind = match id {
-            "lofi" | "lofi-night" | "lofi-rain" | "lofi-cafe" | "lofi-coast" => {
+            "lofi" | "lofi-night" | "lofi-rain" | "lofi-cafe" | "lofi-coast" | "lofi-hiphop" => {
                 let cfg: &'static LofiCfg = match id {
                     "lofi-night" => &NIGHT,
                     "lofi-cafe" => &CAFE,
                     "lofi-coast" => &COAST,
+                    "lofi-hiphop" => &HIPHOP,
                     _ => &DAY,
                 };
                 tone_hz = cfg.tone;
@@ -739,6 +822,20 @@ impl Station {
                     beds.push(
                         Bed::new(Noise::Pink, 0.010, vec![Biquad::bandpass(sr, 800.0, 0.5)])
                             .swell(Lfo::new(sr, 0.052, 1.0), 0.028),
+                    );
+                }
+                if cfg.band == Band::Beat {
+                    // the record under it all: hardly there, and it breathes with the turning
+                    beds.push(
+                        Bed::new(
+                            Noise::Pink,
+                            0.007,
+                            vec![
+                                Biquad::highpass(sr, 500.0, 0.7),
+                                Biquad::lowpass(sr, 3200.0, 0.7),
+                            ],
+                        )
+                        .swell(Lfo::new(sr, 0.55, 0.0), 0.002),
                     );
                 }
                 if cfg.band == Band::Trio {
@@ -792,6 +889,21 @@ impl Station {
                 );
                 Kind::Forest { next_check: 0.3 }
             }
+            "night-forest" => {
+                // wind high in the trees, leaves close by, and the dark, still air under them
+                beds.push(
+                    Bed::new(Noise::Brown, 0.20, vec![Biquad::lowpass(sr, 360.0, 0.7)])
+                        .swell(Lfo::new(sr, 0.045, 0.0), 0.12),
+                );
+                beds.push(
+                    Bed::new(Noise::Pink, 0.022, vec![Biquad::bandpass(sr, 1500.0, 0.45)])
+                        .swell(Lfo::new(sr, 0.061, 1.4), 0.017),
+                );
+                Kind::Night {
+                    next_call: 2.2,
+                    crickets: [0.4, 0.7, 1.1],
+                }
+            }
             "alarm" => Kind::Alarm { next: 0.15 },
             "fire" => {
                 beds.push(Bed::new(
@@ -826,6 +938,8 @@ impl Station {
                 "lofi-rain" => 1.3,
                 "lofi-cafe" => 1.7,
                 "lofi-coast" => 1.7,
+                "lofi-hiphop" => 1.25,
+                "night-forest" => 1.5,
                 "rain" => 1.5,
                 "storm" => 0.9,
                 "forest" => 1.6,
@@ -985,6 +1099,9 @@ impl Station {
         let (r1, r2, r3, r4, r5) = (r.f(), r.f(), r.f(), r.f(), r.f());
         if cfg.band == Band::Guitar {
             return self.guitar_step(cfg, b, s, st, eighth, root, &chord, [r1, r2, r3, r4]);
+        }
+        if cfg.band == Band::Beat {
+            return self.beat_step(cfg, b, s, eighth, root, &chord, [r1, r2, r3, r4]);
         }
         if cfg.band == Band::Trio {
             let next_root = cfg.progs[((b + 1) / 4) % 2][(b + 1) % 4].0;
@@ -1151,6 +1268,114 @@ impl Station {
         let loud = if s % 2 == 1 { 0.034 } else { 0.018 };
         let shaker = Biquad::bandpass(sr, 6200.0, 0.8);
         self.burst(Bus::Music, st, 0.06, loud * cfg.hats, shaker, -0.25);
+    }
+
+    /// One eighth note of the hip hop beat (`Band::Beat`). It is counted in sixteenths, and every
+    /// second one of those comes late: that is what makes it lean back. `b` is the bar.
+    #[allow(clippy::too_many_arguments)]
+    fn beat_step(
+        &mut self,
+        cfg: &'static LofiCfg,
+        b: usize,
+        s: u32,
+        eighth: f32,
+        root: f32,
+        chord: &[f32; 4],
+        r: [f32; 4],
+    ) {
+        // where things fall in a bar of sixteen; the second row is played in every other bar
+        const KICK: [&[u32]; 2] = [&[0, 7, 10], &[0, 3, 10, 15]];
+        const CHOP: [&[(u32, f32)]; 2] = [
+            &[(0, 2.4), (3, 0.9), (6, 1.6), (11, 2.2)], // when, and for how many eighths
+            &[(0, 1.4), (4, 1.0), (7, 2.6), (14, 0.9)],
+        ];
+        let sr = self.sr;
+        let odd = b % 2;
+        let quiet = b % 8 == 7; // the last bar before it starts again leaves some room
+        for half in 0..2u32 {
+            let at = s * 2 + half;
+            let delay = half as f32 * eighth * 0.5 * (1.0 + cfg.swing);
+            if KICK[odd].contains(&at) && !(quiet && at > 8) {
+                self.kick(delay);
+                self.burst(
+                    Bus::Music,
+                    delay,
+                    0.02,
+                    0.10,
+                    Biquad::lowpass(sr, 900.0, 0.7),
+                    0.0,
+                ); // the beater
+                let note = match at {
+                    10 => root + if r[0] < 0.5 { 7.0 } else { 0.0 },
+                    15 => root + 2.0,
+                    _ => root,
+                };
+                self.bass(delay, note, eighth * if at == 0 { 3.0 } else { 1.7 });
+            }
+            for &(when, long) in CHOP[odd] {
+                if when != at || (quiet && at > 4) {
+                    continue;
+                }
+                let vel = if at == 0 { 0.080 } else { 0.058 };
+                for (k, m) in chord.iter().enumerate() {
+                    // the later pieces come from the top of the chord, as if the record was cut there
+                    if at > 5 && k == 0 {
+                        continue;
+                    }
+                    self.key(
+                        delay + k as f32 * 0.006,
+                        *m,
+                        eighth * long * cfg.key_len,
+                        vel,
+                    );
+                }
+            }
+            // hats: all the eighths, now and then a sixteenth between them
+            let soft = [0.040, 0.020][half as usize];
+            if half == 0 || r[1] < 0.22 {
+                let f = Biquad::highpass(sr, 7200.0, 0.7);
+                let open = if at == 14 && odd == 1 { 0.16 } else { 0.035 };
+                self.burst(Bus::Music, delay, open, soft * cfg.hats, f, 0.22);
+            }
+        }
+        if s == 2 || s == 6 {
+            // a snare a hair late: its body, its wires, and the room
+            let late = 0.014;
+            let f = Biquad::bandpass(sr, cfg.snare, 0.7);
+            self.burst(Bus::Music, late, 0.17, cfg.snare_gain * 0.8, f, 0.03);
+            self.burst(
+                Bus::Music,
+                late,
+                0.09,
+                0.24,
+                Biquad::bandpass(sr, 210.0, 1.2),
+                0.0,
+            );
+            let room = Biquad::bandpass(sr, 900.0, 0.5);
+            self.burst(Bus::Music, late + 0.035, 0.34, 0.035, room, -0.3);
+        }
+        if s == 7 && r[2] < 0.35 {
+            let f = Biquad::bandpass(sr, cfg.snare * 1.3, 0.9);
+            self.burst(Bus::Music, eighth * 0.62, 0.06, 0.05, f, -0.1); // a ghost of it
+        }
+        // a few notes over the second half of a line, always from the same five
+        if b % 4 >= 2 && s % 2 == 1 && r[3] < 0.42 && !quiet {
+            let step = self.rng.range(-1.6, 1.6).round() as i32;
+            let Some(lf) = self.lofi.as_mut() else { return };
+            lf.note = (lf.note + step).clamp(0, cfg.melody.len() as i32 - 1);
+            let m = cfg.melody[lf.note as usize];
+            self.key(eighth * cfg.swing * 0.5, m, eighth * 3.4, 0.052);
+        }
+        if self.rng.f() < 0.30 {
+            let (d, dur, g, f, pan) = (
+                self.rng.range(0.0, eighth),
+                self.rng.range(0.001, 0.003),
+                self.rng.range(0.008, 0.022),
+                self.rng.range(1200.0, 3400.0),
+                self.rng.range(-0.7, 0.7),
+            );
+            self.burst(Bus::Dry, d, dur, g, Biquad::bandpass(sr, f, 0.8), pan);
+        }
     }
 
     /// One eighth note of the jazz trio (`Band::Trio`). `s` is its place in the bar, `st` how
@@ -1384,6 +1609,80 @@ impl Station {
         }
     }
 
+    /// One hoot, and the wood giving it back three times, each softer and from further round
+    #[allow(clippy::too_many_arguments)]
+    fn hoot(&mut self, delay: f32, f0: f32, f1: f32, dur: f32, gain: f32, pan: f32, tremble: f32) {
+        const BACK: [(f32, f32, f32); 4] = [
+            (0.0, 1.0, 1.0),
+            (0.21, 0.20, -0.5),
+            (0.43, 0.11, 0.7),
+            (0.74, 0.055, -0.9),
+        ];
+        let sr = self.sr;
+        for (late, soft, side) in BACK {
+            let shape = Shape::Hoot {
+                ph: 0.0,
+                f: f0,
+                glide: (f1 / f0).powf(1.0 / (dur * sr)),
+                breath: Biquad::bandpass(sr, f0 * 1.05, 6.0),
+                tremble,
+            };
+            let to = if late > 0.0 { side } else { pan };
+            let v = Voice::new(sr, shape, Bus::Dry, delay + late, 0.0, dur, gain * soft, to);
+            self.add(v.even());
+        }
+    }
+    /// A tawny owl calls, and often another answers from further off. Returns how long it takes
+    fn owls(&mut self) -> f64 {
+        let side = if self.rng.f() < 0.5 { -1.0 } else { 1.0 };
+        let (f, near) = (self.rng.range(690.0, 790.0), self.rng.range(0.085, 0.13));
+        let pan = side * self.rng.range(0.25, 0.6);
+        // "hooo", a silence, a short "hu", and the long one that starts shaking and grows still
+        let rest = self.rng.range(1.5, 2.6);
+        self.hoot(0.0, f * 1.02, f * 0.97, 0.85, near, pan, 0.0);
+        self.hoot(0.95 + rest, f * 0.95, f * 0.94, 0.16, near * 0.6, pan, 0.0);
+        self.hoot(1.45 + rest, f, f * 0.95, 1.5, near * 1.05, pan, 0.85);
+        let mut end = 3.0 + rest;
+        if self.rng.f() < 0.6 {
+            let (other, far) = (-side * self.rng.range(0.5, 0.9), near * 0.5);
+            if self.rng.f() < 0.5 {
+                // the sharp "ke-wick" of the other one
+                let g = self.rng.range(1050.0, 1200.0);
+                self.hoot(end + 0.7, g, g * 1.25, 0.13, far * 0.7, other, 0.0);
+                self.hoot(end + 0.92, g * 1.2, g * 1.75, 0.24, far * 0.8, other, 0.0);
+                end += 1.4;
+            } else {
+                // or a bigger, lower owl, a long way off
+                let g = self.rng.range(330.0, 390.0);
+                for (at, long) in [(0.8, 0.5), (1.55, 0.22), (1.95, 0.7)] {
+                    self.hoot(end + at, g, g * 0.94, long, far * 1.2, other, 0.0);
+                }
+                end += 2.8;
+            }
+        }
+        end as f64
+    }
+    /// One chirp of cricket `k`: three or four short strokes of its wings
+    fn cricket(&mut self, k: usize) {
+        let sr = self.sr;
+        let (f, pan, gain) = [
+            (4150.0, -0.75, 0.011),
+            (4480.0, 0.6, 0.009),
+            (3900.0, 0.15, 0.005),
+        ][k];
+        let strokes = if self.rng.f() < 0.3 { 4 } else { 3 };
+        let g = gain * self.rng.range(0.75, 1.0);
+        for i in 0..strokes {
+            let shape = Shape::Chirp {
+                ph: 0.0,
+                f,
+                glide: 0.985f32.powf(1.0 / (0.022 * sr)),
+            };
+            let at = i as f32 * 0.036;
+            self.add(Voice::new(sr, shape, Bus::Dry, at, 0.006, 0.045, g, pan));
+        }
+    }
+
     fn schedule(&mut self) {
         if let Some(lf) = &self.lofi {
             if self.t >= lf.next_step {
@@ -1418,6 +1717,34 @@ impl Station {
                     self.bird();
                     for v in &mut self.voices[before..] {
                         v.delay += (d * self.sr) as u32;
+                    }
+                }
+            }
+            Kind::Night {
+                next_call,
+                crickets,
+            } => {
+                let owl = t >= *next_call;
+                let mut sings = [false; 3];
+                for (k, at) in crickets.iter_mut().enumerate() {
+                    if t >= *at {
+                        // they stop together for a while now and then, and start again one by one
+                        let still = self.rng.f() < 0.03;
+                        *at += if still {
+                            self.rng.range(4.0, 9.0)
+                        } else {
+                            [0.62, 0.81, 1.07][k] * self.rng.range(0.94, 1.08)
+                        } as f64;
+                        sings[k] = true;
+                    }
+                }
+                for (k, _) in sings.iter().enumerate().filter(|(_, on)| **on) {
+                    self.cricket(k);
+                }
+                if owl {
+                    let wait = self.owls() + self.rng.range(7.0, 19.0) as f64;
+                    if let Kind::Night { next_call, .. } = &mut self.kind {
+                        *next_call = t + wait;
                     }
                 }
             }
@@ -1627,9 +1954,11 @@ mod tests {
             "lofi-rain",
             "lofi-cafe",
             "lofi-coast",
+            "lofi-hiphop",
             "storm",
             "fire",
             "forest",
+            "night-forest",
         ] {
             let mut st = Station::new(id, 48000, 7).unwrap();
             let mut most = 0;
@@ -1640,6 +1969,42 @@ mod tests {
             assert!(most < 120, "{id}: {most} voices at once");
             println!("{id:10} at most {most} voices at once");
         }
+    }
+
+    /// The night forest: an owl is heard in the first seconds, its note is a clear one where a
+    /// tawny owl's is, and it is quiet again between the calls
+    #[test]
+    fn owls_call_in_the_night_forest() {
+        let (l, r) = render("night-forest", 14.0);
+        let x: Vec<f32> = l.iter().zip(&r).map(|(a, b)| a + b).collect();
+        let near = |from: f32, f0: f64, f1: f64| {
+            // the strongest tone between f0 and f1 in a third of a second, against all of the sound
+            let a = &x[(from * 48000.0) as usize..][..16000];
+            let (mut best, mut at) = (0.0f64, 0.0f64);
+            let mut f = f0;
+            while f < f1 {
+                let w = 2.0 * std::f64::consts::PI * f / 48000.0;
+                let (mut re, mut im) = (0.0, 0.0);
+                for (i, s) in a.iter().enumerate() {
+                    re += *s as f64 * (w * i as f64).cos();
+                    im += *s as f64 * (w * i as f64).sin();
+                }
+                let p = (re * re + im * im).sqrt() * 2.0 / a.len() as f64;
+                if p > best {
+                    (best, at) = (p, f);
+                }
+                f += 3.0;
+            }
+            (best, at)
+        };
+        let (call, f) = near(2.45, 600.0, 900.0);
+        let (still, _) = near(1.2, 600.0, 900.0);
+        println!("owl: {call:.4} at {f:.0} Hz, before it {still:.4}");
+        assert!((660.0..820.0).contains(&f), "an owl at {f} Hz");
+        assert!(
+            call > still * 6.0,
+            "the owl is lost in the wind: {call} and {still}"
+        );
     }
 
     /// Rain must be noisy and impulsive (drops), not tonal: no narrow spectral peaks.

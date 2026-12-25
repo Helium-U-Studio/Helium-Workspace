@@ -175,6 +175,22 @@ Added in 3.4.1 (all optional; schema stays 9):
 | `settings.prefs.widgetsW` | 320 to 1000 (px) | width of the Widgets panel; missing means 440 |
 | `settings.prefs.widgetSizes` | `{ clock: { w: 2, h: 2 }, weather: { w: 2, h: 600 } }` | `w` in columns; `h` in columns for the square widgets, in px for the others (missing: as high as what is in it) |
 
+### Added in 3.7.0 (all optional; schema stays 9)
+
+| Key or place | Value | Notes |
+|---|---|---|
+| `settings.prefs.deskBg.live` | may be `"blossom"`, `"rain"`, `"pnight"`, `"psun"`, `"priver"`, `"plavender"`, `"ocean"`, `"oasis"`, `"drammen"` or `"newyork"` | an older Helium shows Aurora. `"snow"` is another picture since 3.7.0, with the same name in the file |
+| `desktop.look.dockHas` | the sections there were when `dockSecs` was saved | missing: all but Portfolio. A section not in it is added to `dockSecs` once |
+| `pages[]`, `library.items[]` | `cover`: a name from `web/paper.js` or `"none"`; `icon`: an emoji or two letters; `marks`: at most 24 `{ id, n, words, cover, at, ch? }` | `cover` missing: Helium chooses one from the id. A mark's place is the block whose first words are `words`, nearest to number `n`; `ch` is the chapter of a book. A page's `banner` (a picture) is shown before its `cover` |
+| `settings.prefs.docLook` | `{ font: "sans"\|"serif"\|"round"\|"mono", size, width: "narrow"\|"normal"\|"wide", space: "tight"\|"normal"\|"airy", paper: "auto"\|"white"\|"cream"\|"grey"\|"black", side }` | missing: as at first |
+| `settings.prefs.docsView` | `"gallery"` | missing: columns |
+| `<blockquote data-kind>` in written HTML | `tip`, `note`, `idea`, `warn` or `danger` | a coloured box; an older Helium shows a quote. Exported to Markdown as `> [!TIP]` and so on |
+| `settings.prefs.onlineView` | `"books"` | missing: papers |
+| `settings.prefs.bookSources` | `{ gutenberg, archive, openlibrary, oapen, wikisource }` | only `false` matters: that collection is off |
+| `library.items[].origin.source` | may be `"archive"`, `"oapen"` or `"wikisource"` | a book from there |
+| `settings.games` | `xoLevel` and `fourLevel` may be `"two"`; `xo2` and `four2` hold the score of two people | |
+| music station | may be `"lofi-hiphop"` or `"night-forest"` | an older Helium cannot play it |
+
 ### Added in 3.6.0 (all optional; schema stays 9)
 
 | Key or place | Value | Notes |
@@ -383,7 +399,11 @@ Library › Code's files, as ordinary files and folders (decision 016); sealed l
 - `lock-reminders.json`: `[{ at (ms), title, body }]`, the next 14 days of reminders, readable so the lock screen can ring them.
 
 ## Share files (2.7)
-`.helium` (JSON `{ format: "helium-share", version: 1 or 2, kind: "event"|"board"|"deck"|"life"|"notebook", items, files? }`) and `.helium-enc` (`{ format: "helium-share-enc", version: 1, kdf, salt, nonce, sealed }`, the same JSON sealed). See decision 014.
+`.helium` (JSON `{ format: "helium-share", version: 1 or 2, kind: "event"|"board"|"deck"|"life"|"notebook"|"folio"|"page", items, files? }`) and `.helium-enc` (`{ format: "helium-share-enc", version: 1, kdf, salt, nonce, sealed }`, the same JSON sealed). See decision 014.
+
+Kind `folio` (3.7.0): `items` is `{ folio }`, one portfolio in the shape of `folios` above, without the entries marked `own`, without `files` (Library items) and `hide`. On import every id is new, its words are cleaned as always, and pictures that did not come along are dropped. An older Helium says that it does not know the kind.
+
+Kind `page` (3.7.0): `items` is `{ pages }`, the page first and then those inside it, in the shape of `pages` above, without `ws`, `column`, `cards` and `marks`. Their pictures are in `files`. On import every id is new, `parent` is kept only when that page came along, the pages go into the project that is open, HTML is cleaned as always, and every picture is looked at (`docmedia.rs`) and gets a new name.
 
 Version 2 (2.7.0-alpha.2) adds attachments: an event, card or Life Note in `items` may have `attach: [{ file, kind, name }]` and a flashcard `frontImg` / `backImg`; `files` is `{ "<file name>": { data (base64), size } }`, 30 MB in all before base64. On import each file is copied into `media/` under a new name; an attachment whose file is not in `files`, or is not a picture, video or sound, is dropped. A file with no attachments is written as version 1, which older Helium builds can open. Example:
 

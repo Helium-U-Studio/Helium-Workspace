@@ -7,6 +7,7 @@
 
 mod audio;
 mod backup;
+mod books;
 mod bytecode;
 mod code;
 mod devlinks;
@@ -219,6 +220,12 @@ const SEARCH_LIMIT: u32 = 30;
 #[tauri::command]
 async fn online_search(source: String, query: String, newest: bool) -> Result<Value, String> {
     off_the_pool(move || online::search(&source, &query, newest)).await
+}
+
+/// Free books from public archives (books.rs): one page from one source.
+#[tauri::command]
+async fn online_books(ask: books::Ask) -> Result<Value, String> {
+    off_the_pool(move || books::find(&ask)).await
 }
 
 /// Runs network work on a blocking thread. These calls wait on other computers (and pause on
@@ -4074,6 +4081,7 @@ fn main() {
                     library_search,
                     search_query,
                     online_search,
+                    online_books,
                     online_download,
                     online_download_stop,
                     youtube_titles,

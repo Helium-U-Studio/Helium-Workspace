@@ -10,7 +10,9 @@ Standard library only, so it runs on any Python 3.8+.
 """
 import base64
 import hashlib
+import io
 import json
+import zipfile
 import os
 import sys
 import threading
@@ -273,6 +275,38 @@ def _gutenberg(h, q):
     return h.send_json(GUTENBERG)
 
 
+# Library › Online › Books (src-tauri/src/books.rs)
+def book_epub(title):
+    """A small real EPUB: one chapter whose heading is the title."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("mimetype", "application/epub+zip")
+        z.writestr("META-INF/container.xml", '<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        z.writestr("book.opf", f'<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata><dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">{title}</dc:title></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>')
+        z.writestr("c1.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>{title}</title></head><body><h1>{title}</h1><p>It was the first book anyone kept.</p></body></html>')
+    return out.getvalue()
+
+
+@get("/archive")
+def _archive(h, q):
+    if "NOT access-restricted-item:true" not in q["q"][0] or "TO 1929-12-31]" not in q["q"][0]:
+        return h.send(400, "the question must keep to old, unrestricted books")
+    page = int(q["page"][0])
+    docs = [{"identifier": f"origin{page}{i}", "title": f"Origin of things, part {page}{i}", "creator": "Darwin, Charles, 1809-1882", "year": 1859 + i, "description": "<b>Scanned</b> by a library"} for i in range(3)]
+    docs += [{"identifier": "toonew", "title": "A new book", "year": 2001}, {"identifier": "shelley", "title": "Frankenstein", "creator": "Shelley, Mary", "year": 1831}]
+    return h.send_json({"response": {"numFound": 40, "docs": docs}})
+
+
+@get("/oapen")
+def _oapen(h, q):
+    return h.send(500, "down for the evening")
+
+
+@get("/wikisource")
+def _wikisource(h, q):
+    return h.send_json({"query": {"search": [{"title": "The Yellow Wallpaper", "pageid": 5, "snippet": "The Yellow Wallpaper (1892) by\u00a0Charlotte Gilman 5The story"}, {"title": "The Yellow Wallpaper/Part 1", "pageid": 6}]}})
+
+
 @get("/pubmed/esearch.fcgi")
 def _esearch(h, q):
     return h.send_json({"esearchresult": {"count": "2", "idlist": ["1001", "1002"]}})
@@ -377,6 +411,8 @@ def _file_pdf(h, q):
 
 @get("/file.epub")
 def _file_epub(h, q):
+    if "ws-export.wmcloud.org" in q.get("from", [""])[0]:
+        return h.send(200, book_epub("The Yellow Wallpaper"), "application/epub+zip")
     return h.send(200, "<html><body>Please sign in</body></html>", "text/html")
 
 

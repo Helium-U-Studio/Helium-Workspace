@@ -1,6 +1,6 @@
   // ---------- share files (2.7): .helium, and .helium-enc with a password (share.rs) ----------
-  // One item (an event or task, a board with its cards, a flashcard deck, a Life Note or a Lab
-  // notebook entry) saved as a file a friend with Helium can open. Ids are made fresh on the way
+  // One item (an event or task, a board with its cards, a flashcard deck, a Life Note, a Lab
+  // notebook entry, a portfolio or a project page) saved as a file a friend with Helium can open. Ids are made fresh on the way
   // in, and everything read from a file is checked like the data file is.
   // Version 2 (2.7 test 2) can carry the item's pictures, videos and sounds: `files` holds them in
   // base64 (share.rs packs them, 30 MB in all at most), and attachments refer to them by name.
@@ -9,7 +9,7 @@
   const SHARE_FORMAT = 'helium-share';
   const SHARE_VERSION = 2;
   const SHARE_ATTACH_MAX = 20; // on one event, card or Life Note
-  const SHARE_KINDS = { event: 'event or task', board: 'board', deck: 'flashcard deck', life: 'Life Note', notebook: 'notebook entry' };
+  const SHARE_KINDS = { event: 'event or task', board: 'board', deck: 'flashcard deck', life: 'Life Note', notebook: 'notebook entry', folio: 'portfolio', page: 'page' };
   const SHARE_MAX_ITEMS = 5000;
   const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
   const dateLike = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(v) ? v : '');
@@ -23,13 +23,17 @@
     const add = (o) => { for (const a of (o && o.attach) || []) out.push(a.file); };
     add(it.event); add(it.life);
     for (const c of Array.isArray(it.cards) ? it.cards : []) { add(c); if (c.frontImg) out.push(c.frontImg); if (c.backImg) out.push(c.backImg); }
-    return [...new Set(out.filter((x) => typeof x === 'string'))];
+    if (it.folio) { out.push(it.folio.cover); for (const x of Array.isArray(it.folio.items) ? it.folio.items : []) for (const m of (x && Array.isArray(x.media) && x.media) || []) out.push(m && m.file); }
+    for (const p of Array.isArray(it.pages) ? it.pages : []) if (p) out.push(...PG.filesIn(p));
+    return [...new Set(out.filter((x) => typeof x === 'string' && x))];
   }
   // the same document with the references left out (sharing without attachments)
   function shareDropFiles(doc) {
     const d = JSON.parse(JSON.stringify(doc));
     const it = d.items || {};
     for (const o of [it.event, it.life, ...(Array.isArray(it.cards) ? it.cards : [])]) if (o) { delete o.attach; delete o.frontImg; delete o.backImg; }
+    if (it.folio) { it.folio.cover = ''; for (const x of it.folio.items) x.media = []; }
+    if (it.pages) for (const p of it.pages) { delete p.banner; p.html = p.html.replace(/<img\b[^>]*\bdata-file=[^>]*>/g, ''); }
     delete d.files;
     d.version = 1; // nothing in it needs version 2
     return d;
@@ -38,6 +42,7 @@
   async function shareUnpackFiles(doc) {
     const map = new Map();
     const files = doc && doc.files && typeof doc.files === 'object' ? doc.files : {};
+    if (doc && doc.kind === 'page') return pgUnpack(shareFileNames(doc), files);
     if (!api || !api.shareUnpack) return map;
     for (const name of shareFileNames(doc)) {
       const f = files[name];
@@ -57,10 +62,12 @@
       items = { board: { name: item.name, lists: item.lists.map((l) => ({ id: l.id, name: l.name })) }, cards: cards.map((c) => ({ ...shareEvent(c), list: c.list })) };
     } else if (kind === 'deck') items = { deck: { name: item.name }, cards: FLASH().cards.filter((c) => c.deck === item.id).map((c) => ({ front: c.front, back: c.back, ...(c.frontImg ? { frontImg: c.frontImg } : {}), ...(c.backImg ? { backImg: c.backImg } : {}) })) };
     else if (kind === 'life') items = { life: withAttach({ title: item.title, html: item.html, tags: item.tags || [] }, item.attach) };
+    else if (kind === 'folio') items = { folio: Folio.toShare(item) };
+    else if (kind === 'page') items = { pages: PG.toShare(vPages().filter((p) => p.id === item.id || (!pvItemHidden(p) && !pvItemHidden(p, 'body') && !p.sensitive)), item.id, item.inside) }; // a Sensitive page inside does not leave with it
     else if (kind === 'notebook') items = { entry: { title: item.title, date: item.date, tags: item.tags, body: item.body } };
     return { format: SHARE_FORMAT, version: SHARE_VERSION, app: 'Helium Workspace', publisher: 'Helium U Studios', kind, created: new Date().toISOString(), items };
   }
-  const shareTitle = (kind, item) => (kind === 'event' || kind === 'life' || kind === 'notebook' ? item.title : item.name) || 'Shared';
+  const shareTitle = (kind, item) => (kind === 'event' || kind === 'life' || kind === 'notebook' || kind === 'page' ? item.title : item.name) || 'Shared';
 
   // "Share as a file…": a plain .helium, or a .helium-enc with a password of its own
   function shareAsFile(kind, item) {
@@ -83,16 +90,18 @@
       const fLab = el('label', 'lock-tick'); fLab.htmlFor = 'share-files';
       fLab.append(fTick, document.createTextNode(` Include its pictures, videos and sounds (${plural(names.length, 'file')}, up to 30 MB in all)`));
       fLab.hidden = !names.length;
-      box.append(el('p', null, `A file your friend opens in Helium (Import › Helium share file). It holds this ${SHARE_KINDS[kind]} only.`), fLab, lab, pws, msg, foot);
+      box.append(el('p', null, `A file your friend opens in Helium (Import › Helium share file). It holds this ${SHARE_KINDS[kind]} only.${kind === 'folio' ? ' Entries marked “Only for you” and files from your Library are not in it.' : kind === 'page' ? ' The cards it is linked to, and your bookmarks, are not in it.' : ''}`), fLab, lab, pws, msg, foot);
       box.onsubmit = async (e) => {
         e.preventDefault();
         let doc, skipped = 0;
         if (names.length && fTick.checked) {
           go.disabled = true; msg.textContent = 'Packing the files…';
           try {
-            const packed = await api.sharePack(names);
+            const packed = kind === 'page' ? await pgPack(names) : await api.sharePack(names);
             doc = { ...doc0, files: packed.files || {} };
-            skipped = (packed.skipped || []).length;
+            // pictures of a portfolio that did not fit go in smaller, as they do on its web page
+            const left = kind === 'folio' ? await pfPackSmall(item, packed) : packed.skipped || [];
+            skipped = left.length;
           } catch (err) { msg.textContent = String(err && err.message || err); go.disabled = false; return; }
           go.disabled = false; msg.textContent = '';
         } else doc = shareDropFiles(doc0);
@@ -238,9 +247,30 @@
       save(); undoable(`Added “${n.title}” to the Lab notebook.`, before);
       return { done: `Added “${n.title}” to the Lab notebook.` };
     }
+    if (doc.kind === 'folio') {
+      if (state.folios.length >= Folio.MAX.folios) return { error: `there is room for ${Folio.MAX.folios} portfolios.` };
+      const p = Folio.fromShare(it.folio, { id: uid, html: (h) => sanitize(str(h, Folio.MAX.html)), file: (n) => files.get(n), now: new Date().toISOString() });
+      if (!p) return { error: 'the portfolio in it is damaged.' };
+      state.folios.push(p); pfUI.id = p.id; pfUI.words = pfUI.skill = '';
+      if (state.mode !== 'portfolio') setMode('portfolio');
+      save(); render(); undoable(`Added the portfolio “${p.name}” with ${pfCount(p.items.length)}.`, before);
+      return { done: `Added the portfolio “${p.name}”.` };
+    }
+    if (doc.kind === 'page') {
+      if (!state.workspaces.length) state.workspaces.push({ id: uid(), name: 'Shared', boards: [] });
+      const w = prNow() || state.workspaces[0], got = PG.fromShare(it.pages, { id: uid, html: (h) => sanitize(h, { pages: true }), file: (n) => (files.has(n) ? files.get(n).file : ''), ws: w.id, column: prColumns(w)[0].id, now: new Date().toISOString() });
+      if (!got) return { error: 'the page in it is damaged.' };
+      const pos = state.pages.reduce((m, p) => (p.ws === w.id ? Math.max(m, p.pos + 1, p.order + 1) : m), 0);
+      for (const p of got) { p.pos += pos; p.order += pos; if (Paper.cleanIcon(p.icon)) p.icon = Paper.cleanIcon(p.icon); else delete p.icon; }
+      state.pages.push(...got);
+      const first = got.find((p) => !p.parent);
+      save(); undoable(`Added the page “${first.title || 'Untitled page'}” to “${w.name}”.`, before);
+      pgOpen(first.id);
+      return { done: `Added the page “${first.title || 'Untitled page'}” to “${w.name}”.` };
+    }
     return { error: 'it holds something this version does not know.' };
   }
-  window.heliumDiagnostics.share = { doc: (kind, i) => shareDoc(kind, kind === 'event' ? state.events[i] : kind === 'deck' ? FLASH().decks[i] : kind === 'life' ? LIFE().posts[i] : kind === 'notebook' ? state.lab.notebook[i] : allBoards()[i].b), add: (doc) => shareAdd(doc), import: () => importShare(), names: (doc) => shareFileNames(doc), addWithFiles: async (doc) => shareAdd(doc, await shareUnpackFiles(doc)) };
+  window.heliumDiagnostics.share = { doc: (kind, i) => shareDoc(kind, kind === 'event' ? state.events[i] : kind === 'deck' ? FLASH().decks[i] : kind === 'life' ? LIFE().posts[i] : kind === 'notebook' ? state.lab.notebook[i] : kind === 'folio' ? state.folios[i] : kind === 'page' ? { ...state.pages[i], inside: true } : allBoards()[i].b), add: (doc) => shareAdd(doc), import: () => importShare(), names: (doc) => shareFileNames(doc), addWithFiles: async (doc) => shareAdd(doc, await shareUnpackFiles(doc)) };
   // for the scripted tests: open the Share as a file dialog for an event id or a deck, and make a deck
   window.shareAsFileForTest = (kind, x) => shareAsFile(kind, kind === 'event' ? state.events.find((e) => e.id === x) : x);
   window.shareDeckForTest = (name, pairs) => { const d = { id: uid(), name }; FLASH().decks.push(d); for (const [f, b] of pairs) addFlashCard(d.id, f, b); save(); return d; };

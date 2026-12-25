@@ -402,8 +402,54 @@
     gamePaint();
     if (!wasWon && G2048.won(g.board)) petReact('2048!');
   }
+  // is this game on the screen now: in Widgets, or large. What runs by a clock stops when it is not
+  const gameSeen = (tab) => !!game.card && game.card.isConnected && (!$('#widgets').hidden || !!game.big) && !document.hidden && gameState().tab === tab;
+  // ----- large (3.7.0) -----
+  // The card itself moves into a window over the page, so a game goes on where it was; closing puts it back.
+  // Every board grows as a whole (CSS zoom) until it fills the room there is. In a widget that was pulled wide it grows too.
+  const GAME_ROOM = 330, GAME_ZOOM = [1, 3.4]; // the width the boards were made for; how much smaller or larger they may get
+  function gameFit() {
+    const card = game.card, p = card && card.querySelector('.g-pane:not([hidden])');
+    if (!p || !card.isConnected) return;
+    p.style.zoom = '';
+    const box = game.big ? game.big.querySelector('.gb-room') : card, wide = (box.clientWidth - (game.big ? 24 : 32)) / GAME_ROOM;
+    let k = wide;
+    if (game.big) { p.style.width = `${GAME_ROOM}px`; k = Math.min(wide, (box.clientHeight - card.querySelector('.wg-head').offsetHeight - 56) / Math.max(120, p.offsetHeight)); } else p.style.width = '';
+    k = Math.max(GAME_ZOOM[0], Math.min(GAME_ZOOM[1], k)); if (game.big && Math.min(wide, k) < 1) k = Math.max(0.6, Math.min(wide, k));
+    p.style.zoom = k > 1.04 || k < 0.98 ? k.toFixed(3) : '';
+  }
+  function gameLarge() {
+    if (game.big) return gameSmall();
+    const card = game.card, over = el('div', 'overlay game-big'), box = el('div', 'modal gb-box'), room = el('div', 'gb-room'), was = document.activeElement;
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Games');
+    game.hold = el('section', 'wg gb-hold'); game.hold.append(el('h3', null, 'Games'), el('p', 'set-hint', 'Playing in the large window.'));
+    const back = el('button', 'btn ghost wg-mini', 'Bring it back'); back.type = 'button'; back.onclick = gameSmall; game.hold.append(back);
+    game.hold.style.cssText = card.style.cssText; if (card.dataset.wg) game.hold.dataset.wg = card.dataset.wg; // the same room in the panel, so nothing there moves
+    card.replaceWith(game.hold);
+    game.big = over; game.was = was;
+    room.append(card); box.append(room); over.append(box); document.body.append(over);
+    over.addEventListener('pointerdown', (e) => { if (e.target === over) gameSmall(); });
+    game.esc = (e) => { if (e.key === 'Escape' && !(gz.solSel || cz2.sel >= 0 || cz2.promo)) { // what is picked up in a game is put down first
+      e.preventDefault(); e.stopImmediatePropagation(); gameSmall(); } };
+    window.addEventListener('keydown', game.esc, true);
+    game.watch = new ResizeObserver(() => gameFit()); game.watch.observe(room);
+    game.largeBtn.textContent = '⤡'; game.largeBtn.title = 'Back to Widgets (Esc)'; game.largeBtn.setAttribute('aria-label', game.largeBtn.title);
+    gameFit();
+    const first = card.querySelector('.g-pane:not([hidden]) [tabindex="0"], .g-pane:not([hidden]) button:not(:disabled)'); if (first) first.focus();
+    return undefined;
+  }
+  function gameSmall() {
+    if (!game.big) return;
+    const over = game.big; game.watch.disconnect(); window.removeEventListener('keydown', game.esc, true); game.big = game.watch = game.esc = null;
+    if (game.hold.isConnected) game.hold.replaceWith(game.card);
+    game.hold = null; over.remove();
+    game.largeBtn.textContent = '⤢'; game.largeBtn.title = 'Play large'; game.largeBtn.setAttribute('aria-label', 'Play large');
+    gameFit(); gamesShow(game.card, gameState().tab);
+    if (game.was && game.was.isConnected) game.was.focus();
+    game.was = null;
+  }
   function gamesCard() {
-    if (game.card) { gamePaint(); gamesShow(game.card, gameState().tab); return game.card; }
+    if (game.card) { gamePaint(); if (game.big) return game.hold; gamesShow(game.card, gameState().tab); return game.card; }
     const card = el('section', 'wg');
     game.card = card;
     const head = el('div', 'wg-head');
@@ -417,7 +463,8 @@
     undo.onclick = undoMove;
     const tools = el('div', 'g-tools');
     tools.append(undo, fresh);
-    head.append(el('h3', null, 'Games'), gamesTabs(card));
+    const large = el('button', 'icon-btn g-large', '⤢'); large.type = 'button'; large.title = 'Play large'; large.setAttribute('aria-label', 'Play large'); large.onclick = gameLarge; game.largeBtn = large;
+    head.append(el('h3', null, 'Games'), large, gamesTabs(card));
     const board = el('div', 'g-board');
     board.tabIndex = 0;
     board.setAttribute('role', 'application');

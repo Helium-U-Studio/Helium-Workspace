@@ -5,6 +5,7 @@
   'use strict';
 
   const Refs = root.Refs || (typeof require === 'function' ? require('./refs.js') : null);
+  const pageLinks = (html) => (root.Pages || require('./pages.js')).linksIn(html); // pages.js is loaded after this file
   const MAX_NODES = 500;
   const STEPS = 300;
 
@@ -16,28 +17,35 @@
   }
 
   /**
-   * items: Library items ({ id, title, html, shelf }). Returns { nodes: [{ id, title, shelf, degree }],
-   * edges: [[a, b]] (indexes into nodes, each pair once), alone (linked to nothing), capped }.
+   * items: Library items ({ id, title, html, shelf }). Returns { nodes: [{ id, title, shelf, degree, page?, ws? }],
+   * edges: [[a, b]] (indexes into nodes, each pair once), under (the edges that only say "is inside"),
+   * alone (linked to nothing), capped }.
    * Only items that link or are linked are drawn; the most linked are kept when over the cap.
    */
-  function build(items, { shelf = '', q = '' } = {}) {
+  // `pages` (3.7.0): project pages, with their own links and the page each one is inside of. Their ids are
+  // written page:ID here, so that a page and an item never meet. `ws`: only this project's pages, and
+  // what they link to; `shelf`: only this shelf's items.
+  const pageKey = (id) => `page:${id}`;
+  function build(items, { shelf = '', q = '', pages = [], ws = '' } = {}) {
     const byId = new Map(items.filter((i) => i && i.id).map((i) => [i.id, i]));
-    const pairs = new Set();
+    for (const p of pages) if (p && p.id) byId.set(pageKey(p.id), { id: pageKey(p.id), title: p.title || 'Untitled page', html: p.html, page: p.id, ws: p.ws, icon: p.icon, cover: p.cover, of: p, up: p.parent ? pageKey(p.parent) : '' });
+    const pairs = new Set(), inside = new Set(), linked = new Set(); // a real link counts for more than being inside
+    const pair = (x, y) => { const k = x < y ? `${x}\u0001${y}` : `${y}\u0001${x}`; pairs.add(k); return k; };
     for (const it of byId.values()) {
+      if (it.up && byId.has(it.up) && it.up !== it.id) inside.add(pair(it.id, it.up));
       if (!it.html) continue;
-      for (const to of Refs.linksIn(it.html)) {
-        if (to === it.id || !byId.has(to)) continue;
-        const [a, b] = it.id < to ? [it.id, to] : [to, it.id];
-        pairs.add(`${a}\u0001${b}`);
-      }
+      for (const to of Refs.linksIn(it.html)) if (to !== it.id && byId.has(to)) linked.add(pair(it.id, to));
+      if (it.page) for (const to of pageLinks(it.html).map(pageKey)) if (to !== it.id && byId.has(to)) linked.add(pair(it.id, to));
     }
-    const want = (it) => (!shelf || it.shelf === shelf) && (!q || (it.title || '').toLowerCase().includes(q.toLowerCase()));
+    const near = new Set(); // with one project: what its pages link to comes along
+    if (ws) for (const k of pairs) { const [a, b] = k.split('\u0001'); if (byId.get(a).ws === ws) near.add(b); if (byId.get(b).ws === ws) near.add(a); }
+    const want = (it) => (!shelf || it.shelf === shelf) && (!ws || it.ws === ws || near.has(it.id)) && (!q || (it.title || '').toLowerCase().includes(q.toLowerCase()));
     const degree = new Map();
     const kept = [];
     for (const p of pairs) {
       const [a, b] = p.split('\u0001');
       if (!want(byId.get(a)) || !want(byId.get(b))) continue;
-      kept.push([a, b]);
+      kept.push([a, b, inside.has(p) && !linked.has(p)]);
       degree.set(a, (degree.get(a) || 0) + 1);
       degree.set(b, (degree.get(b) || 0) + 1);
     }
@@ -45,10 +53,11 @@
     const capped = ids.length > MAX_NODES;
     ids = ids.slice(0, MAX_NODES);
     const at = new Map(ids.map((id, i) => [id, i]));
-    const nodes = ids.map((id) => ({ id, title: byId.get(id).title || '(untitled)', shelf: byId.get(id).shelf || '', degree: degree.get(id) }));
-    const edges = kept.filter(([a, b]) => at.has(a) && at.has(b)).map(([a, b]) => [at.get(a), at.get(b)]);
+    const nodes = ids.map((id) => ({ id, title: byId.get(id).title || '(untitled)', shelf: byId.get(id).shelf || '', degree: degree.get(id), ...(byId.get(id).page ? { page: byId.get(id).page, ws: byId.get(id).ws } : {}) }));
+    const shown = kept.filter(([a, b]) => at.has(a) && at.has(b)), edges = shown.map(([a, b]) => [at.get(a), at.get(b)]);
+    const under = new Set(shown.flatMap(([, , i], k) => (i ? [k] : []))); // lines that say "is inside", not "links to"
     const alone = [...byId.values()].filter((it) => want(it) && !degree.has(it.id)).length;
-    return { nodes, edges, alone, capped };
+    return { nodes, edges, under, alone, capped };
   }
 
   /**

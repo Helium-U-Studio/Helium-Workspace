@@ -57,6 +57,7 @@ flowchart LR
 | `synth.rs` | sample generation; pure, no I/O | allocate per sample |
 | `hangprobe.rs` | Windows-only stack snapshot of the window thread | run unless the window is frozen |
 | `search.rs` | the full-text index (`index.sqlite`), its one writer thread, queries | be treated as a source of truth |
+| `books.rs` | free books (3.7.0): one page of results from one of five collections, reduced to the same shape as `online.rs` | ask while the online library is off (the page does not call it); download: that is `online.rs` |
 | `online.rs` | the online library: one search per source, replies reduced to one result shape with an access label, downloads checked and saved through `library.rs` | run unless the page asks; send anything but the search words; pass a non-https address on |
 | `player.rs` | the separate YouTube player process: claiming the start request, the local token-checked connection, the player window | let anything but YouTube's embed address load, or listen beyond 127.0.0.1 |
 | `stt.rs` | offline speech-to-text: finds the model, the checked one-time download, whisper.cpp jobs with a stop flag, the CPU check (docs/SPEECH.md) | keep the model loaded between jobs |
@@ -452,6 +453,32 @@ are `download` when not marked in copyright and an EPUB or text file exists (dec
 The terminal launcher (`open_terminal`) spawns PowerShell by its full system path with a fixed
 command line and waits for the launcher on a short-lived thread. No text from the page or the
 data file reaches a shell.
+
+### Free books (3.7.0, decision 068)
+`28c-books.js` is the page (`bookUI` holds what was asked and found; nothing of it is saved), `books.rs` asks. Results go through `litClean`
+like those of papers, downloads through the one Downloads list, so a book in the Library is an ordinary item with an `origin`.
+
+```mermaid
+sequenceDiagram
+  participant P as 28c-books.js
+  participant B as books.rs (async pool)
+  participant S as five collections
+  participant D as 28b-downloads.js / online.rs
+  P->>B: online_books(source, words or subject, page), once for each collection
+  B->>S: one request each, at least 400 ms apart for the same one
+  alt it answers
+    S-->>B: JSON or a feed
+    B-->>P: items (only free ones), more?
+    P->>P: put up at once; the same book twice becomes one with a second link
+  else no answer, an error, or no internet
+    B-->>P: a sentence
+    P->>P: shown by the collection's name; the others go on
+  end
+  P->>D: Download (link, second links)
+  D->>D: checked to be a real PDF, EPUB or text, then into the Library
+```
+
+A newer question raises `bookUI.seq`; answers to an older one are dropped.
 
 ## YouTube playlist control
 
@@ -1351,6 +1378,27 @@ sequenceDiagram
     S->>P: save dialog, and how many were left out
 ```
 
+**Sharing it (3.7.0).** `pfShare(p, entry?)` is the window; `Folio.toShare` and `Folio.only` make the copy that leaves, `Folio.plain` its
+text, `pfCardDraw` its picture (1200 × 630, on a canvas). The Helium file goes the way of every share file:
+
+```mermaid
+sequenceDiagram
+    participant S as pfShare (55)
+    participant H as 48-share.js
+    participant R as share.rs
+    participant F as Folio
+    S->>H: shareAsFile('folio', portfolio)
+    H->>F: toShare: without own, Library files and hide
+    H->>R: share_pack(names of its pictures)
+    alt some are too large
+        H->>S: pfPackSmall: those again, smaller
+    end
+    H->>R: written to where the person says, sealed if there is a password
+    Note over H,F: the friend's Helium
+    H->>F: fromShare: cleaned, new ids, only pictures that came along
+    F-->>H: a portfolio, or null if it is damaged
+```
+
 A dragged entry is one of the drags `19b-drag-end.js` watches. The browser does not always send `dragend` (the dragged card was
 redrawn, or Esc in WebView2): the next movement or press without a drag going on ends it, and every section's drag state with it.
 
@@ -1771,6 +1819,40 @@ A picture's life: in use → (no page names it at start-up) → `.unused/` → b
 - **A dialog that writes into text being edited** passes `stay: true` to `askName`, which skips the usual
   redraw: a redraw would replace the text's element and the caret with it.
 
+### The sheet (3.7.0, decision 066)
+Everything that is read or written lies on one sheet. `05c-paper.js` builds its parts, `paper.css` draws it, and who uses it supplies the text.
+
+```mermaid
+flowchart LR
+  subgraph pure["Pure, tested in Node"]
+    PJ["paper.js: covers, icons, marks, time to read"]
+    PT["painted.js: strokes of the paintings"]
+    MD["markdown.js: Markdown to HTML"]
+    PG["pages.js: toShare, fromShare"]
+  end
+  PE["06d page editor"] --> S["05c-paper.js: the sheet"]
+  DE["26 document editor"] --> S
+  RD["18 readers: md, txt, epub"] --> S
+  S --> PJ
+  S --> PA["05d-painted.js: paints on a canvas"] --> PT
+  RD --> MD
+  RR["R reports, Quick Look"] --> MD
+  SH["06g page share"] --> PG
+  SH --> PA
+  SH --> F["48-share.js: the file"]
+```
+
+- **Who owns what.** A page or document owns `cover`, `icon` and `marks`; the look belongs to the settings. The sheet holds no data: `paperTop` and
+  `paperMarks` are given functions to read and to change it.
+- **Following the reading** (`paperFollow`) is one listener of the pane, one frame at a time. The ribbons are drawn again by a `ResizeObserver`
+  of the text, which disconnects itself when the sheet has left the page.
+- **One small window** at a time (`paperPop`); its two listeners on the document go with it.
+- **Text from outside** is cleaned by `sanitize` before it is put in. `markdown.js` escapes first and makes only its own tags.
+
+**Sending a page.** `Pages.toShare` makes the copy that leaves (new ids, no cards or bookmarks, links to pages that do not come along become plain
+words), `pgPack` adds the pictures up to 30 MB, `Pages.fromShare` makes pages of this Helium out of what arrives, and `docmedia.rs` looks at every
+picture and names it anew.
+
 ## Internet's browser bar, pop-ups and downloads (3.3.1, decision 049)
 `60b-browser-bar.js` (page) and `watch.rs` (Rust). The page cannot read a tab; it hears about it.
 
@@ -1900,9 +1982,52 @@ without end for the price of two reads. Under the sea keeps the water, the reef 
 plankton are worked out for each picture, and only near where they are. Lantern lake (3.6.0) keeps all that
 stands above the water in `base` and asks for it twice, the second time upside down and bent by the waves. Its lanterns are worked out
 once a picture in `Wall.lanterns` and handed over in fours by height, so that a point of the picture only looks at the fours that reach it.
-Firefly meadow and Snowfall (3.6.0) keep sky, woods, hut and
-snow in `base`; grass, fireflies, butterflies, flakes, smoke and lamps move. A glow in a grid of cells ends inside its cell
+Firefly meadow (3.6.0) keeps sky and woods in `base`; grass, fireflies and butterflies move. A glow in a grid of cells ends inside its cell
 (`inside` in WALL_HEAD), or its square shows.
+
+**Scenes with programs of their own (3.7.0, decision 065).** The large scenes (`76c` snow, `76d` lake, `76e` blossom, `76f` rain; listed in
+`76z-scenes.js`) are not part of the shared shader. Ocean (`76h`) and oasis (`76i`) are made the same way. The four painted ones (`76g`, decision 067) get their picture from `web/painted.js`: painted once on a canvas in slices of a few milliseconds, sent to the card with a map of its strokes' directions, and moved along them. Each has two programs: `still` makes `base`, `moves` draws the rest.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Asked: wallPrograms(layer, kind)
+  Asked --> Compiling: both handed to the driver
+  Compiling --> Compiling: not ready, null; what was shown stays, asked again next frame
+  Compiling --> Ready: linked; kept in this layer until it is thrown away
+  Compiling --> Bad: failed; written to the log, Aurora is drawn instead
+  Ready --> [*]: another scene, or the wallpaper is turned off
+```
+
+`KHR_parallel_shader_compile` lets the page ask whether the driver is done without waiting for it. The small pictures of the chooser
+(`wallThumbsDraw`) are drawn one by one between frames by the same rule and kept for as long as Helium is open.
+
+**Cities (3.7.0, decision 069).** `web/cities.js` paints Drammen and New York, as wide as the screen (1280 to 3840), and is also the script of
+the worker it runs in. `76j-scene-cities.js` starts the worker, hands the pictures to the card and holds the shader for what moves.
+
+```mermaid
+sequenceDiagram
+  participant W as wallPaper (page)
+  participant C as cityFor / cityPaint
+  participant K as worker cities.js
+  participant G as graphics card
+  W->>C: city, light by the hour, size
+  alt this layer has it
+    C-->>W: true, draw
+  else painted already
+    C->>G: textures (cityPut); the soft layer gets the 960 px copy
+    C-->>W: true, draw
+  else not yet
+    C->>K: {id, mode, W, H}; one before it is stopped (terminate)
+    C-->>W: false: what was shown stays
+    K-->>C: picture, mask, lamps, mirror pictures, where smoke rises (handed over, not copied)
+    C->>C: worker ends; the old painting is closed; a new drawing is asked for
+  end
+  Note over C,K: no OffscreenCanvas, or the worker fails: painted on the page, 7 ms at a time.<br/>If that fails too, Aurora is drawn (wallBad)
+```
+
+Who owns what: `city` holds at most one painting (about 45 MB at 3840 px, 12 MB at 1920) and one running painter. Choosing another background
+lets both go (`cityDrop`). A layer owns its textures; `wallArtDrop` deletes them, and closing the layer gives back its whole context.
+The colours come from `Cities.look`, not from `wall.js`, since painting and water must match; `wall.js` has near colours for where only CSS is possible.
 
 **Two canvases.** `back` is behind the page and does not move. `cards` lies in the scrolled Desktop, is a little taller than what
 is seen, and is scrolled by the browser together with the words, so a pane cannot come apart from them. What is seen through a
@@ -1969,6 +2094,8 @@ while it is on. The same file slides the highlight in a row of buttons.
 ## Cards placed by hand (3.3.2)
 `78-free-cards.js` and `web/cardgrid.js` (pure, tested: nothing ever overlaps, places are whole units inside 12 columns). The
 first drag reads the places from the screen, so nothing jumps. A drag works on a copy of the places; Escape drops it.
+A card is `.hd-head`, `.hd-body` and `.hd-grip`. Only `.hd-body` scrolls (3.7.0), so the handles stay; `freeEdges` marks with one
+`ResizeObserver` for all cards where there is more, and lets the one before go when the Desktop is drawn anew.
 
 ```mermaid
 sequenceDiagram
@@ -2042,6 +2169,11 @@ sequenceDiagram
 - `83-widget-faces.js` holds the list of widgets (`WIDGETS`) and which show (`widgetIds`). A clock's hands are CSS animations
   with a negative delay, so a clock has no timer.
 - `web/quotes.js` (pure, tested) picks the line of the day. Each has a source, or none, which shows as "attributed".
+
+## A game played large (3.7.0)
+`gameLarge` (`32-pet-games.js`) moves the games' own card into a window over the page and leaves a placeholder of the same height, so the game that is
+running is the same elements and timers; `gameSmall` puts it back. A `ResizeObserver` (one, disconnected on the way back) sets `zoom` on the board so
+that it fills the room. Esc is heard before the page hears it, unless a card or a chess piece is picked up: that is put down first.
 
 ## The Widgets panel (3.5.0)
 `83b-widget-edit.js`. The body is a grid with rows of 4 px. Each widget takes as many as it is high (`wgPack`), so cards of

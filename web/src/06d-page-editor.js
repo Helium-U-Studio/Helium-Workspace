@@ -77,7 +77,8 @@
   function pgEditor(w, p) {
     const now = () => pageById(p.id) || p; // undo puts new objects in place of the old
     const touch = () => { now().updated = new Date().toISOString(); save(); };
-    const root = el('div', 'pg-edit');
+    const root = el('div', 'pg-edit paper-root');
+    paperWear();
     root.dataset.page = p.id;
 
     // ---- where it is
@@ -100,32 +101,16 @@
     more.title = 'More: duplicate, move, export, template, delete';
     more.setAttribute('aria-label', more.title);
     more.onclick = () => { const r = more.getBoundingClientRect(); pgMenu(now(), r.left, r.bottom + 4); };
-    top.append(el('div', 'spacer'), el('span', 'set-hint pg-count'), col, more);
+    let marks = null; // the ribbons, once the page is on the screen
+    const send = el('button', 'btn ghost', 'Share…');
+    send.title = 'Send this page to someone, or save it as a file';
+    send.onclick = () => pgShare(now());
+    top.append(el('div', 'spacer'), el('span', 'set-hint paper-left'), el('span', 'set-hint pg-count'), col, ...paperTools(() => marks && marks.put()), send, more);
 
     // ---- the page itself
     const paper = el('div', 'pg-paper');
-    const banner = el('div', 'pg-banner' + (p.banner ? '' : ' none'));
-    const setBanner = async (files) => { const [name] = await pgKeepPictures(files.slice(0, 1)); if (!name) return; const before = snapshot(); now().banner = name; touch(); render(); undoable('Changed the banner', before); };
-    if (p.banner && api) {
-      const im = el('img');
-      im.src = api.docMediaUrl(p.banner);
-      im.alt = '';
-      im.draggable = false;
-      im.onerror = () => { im.remove(); banner.classList.add('gone'); };
-      banner.append(im);
-    }
-    const bAdd = el('button', 'btn ghost', p.banner ? 'Change banner' : '+ Add a banner');
-    bAdd.onclick = () => pgPick(setBanner);
-    banner.append(bAdd);
-    if (p.banner) {
-      const bOff = el('button', 'btn ghost', 'Remove');
-      bOff.setAttribute('aria-label', 'Remove the banner');
-      bOff.onclick = () => { const before = snapshot(); now().banner = null; touch(); render(); undoable('Removed the banner', before); };
-      banner.append(bOff);
-    }
-    banner.ondragover = (e) => { if (hasFiles(e)) { e.preventDefault(); banner.classList.add('drop'); } };
-    banner.ondragleave = () => banner.classList.remove('drop');
-    banner.ondrop = (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); banner.classList.remove('drop'); setBanner([...e.dataTransfer.files]); };
+    const setBanner = async (files) => { const [name] = await pgKeepPictures(files.slice(0, 1)); if (!name) return; const before = snapshot(); now().banner = name; touch(); render(); undoable('Changed the cover', before); };
+    const { banner, icon } = paperTop({ doc: p, picture: p.banner && api ? api.docMediaUrl(p.banner) : '', onPicture: setBanner, set: (change, words) => { const before = snapshot(); Object.assign(now(), change); touch(); render(); undoable(words, before); } });
 
     const grow = (t) => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; };
     const line = (cls, value, max, label, set) => {
@@ -147,13 +132,22 @@
     const side = el('div', 'pg-side');
     pgBody(body, p, now, touch);
     const tools = pgTools(body, now);
-    paper.append(banner, title, sum, body);
+    const facts = el('div', 'paper-facts');
+    const kids = PG.withChildren(state.pages, p.id).size - 1, col0 = prColumns(w).find((c) => c.id === p.column);
+    facts.append(paperFact(col0 ? col0.name : '', 'Column', 'pill'), paperFact('', 'About how long it takes to read', 'pg-mins'), paperFact(`Changed ${ago(p.updated)}`, p.updated ? new Date(p.updated).toLocaleString() : ''), ...(p.cards.length ? [paperFact(plural(p.cards.length, 'card'), 'Cards linked to this page')] : []), ...(kids ? [paperFact(`${plural(kids, 'page')} inside`, 'Pages inside this one')] : []));
+    paper.append(banner, icon, title, sum, facts, body);
     const pane = el('div', 'pg-pane');
     pane.append(paper);
     pgSide(side, w, p, now, touch, body);
     const mid = el('div', 'pg-mid');
     mid.append(pane, side);
     root.append(top, tools, mid);
+    paperSlash(body, [['Picture', 'image photo', '▧', () => pgPick((files) => body.pgPut(files), true)], ['Link to a page', 'internal', '↗', () => { const c = document.getSelection(), at = c.rangeCount ? c.getRangeAt(0).getBoundingClientRect() : body.getBoundingClientRect(); pgLinkPage(body, now(), at.left, at.bottom + 6); }]]);
+    queueMicrotask(() => { // it is on the page now
+      if (!root.isConnected) return;
+      paperFollow(pane, body, () => PG.countWords(body.innerText));
+      marks = paperMarks(pane, body, { get: () => now().marks, set: (m) => { now().marks = m; save(); } });
+    });
     // Esc while writing only steps out of the text; pressed again it goes back to the cards
     root.onkeydown = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { if (e.target !== back && e.target.closest('.pg-paper')) { e.preventDefault(); e.stopPropagation(); return back.focus(); } e.preventDefault(); e.stopPropagation(); prSection('docs'); const c = $(`.pg-card[data-page="${p.id}"]`); if (c) c.focus(); } };
     return root;
@@ -171,7 +165,7 @@
     body.setAttribute('role', 'textbox');
     body.setAttribute('aria-multiline', 'true');
     body.setAttribute('aria-label', 'Page text');
-    body.dataset.placeholder = 'Start writing, or paste from Google Docs, Word or Markdown notes…';
+    body.dataset.placeholder = 'Start writing, press / for blocks, or paste from Google Docs, Word or Markdown…';
     body.innerHTML = sanitize(p.html, { pages: true });
     pgHydrate(body);
     codeUpgrade(body);
@@ -270,6 +264,7 @@
     };
     tool('☑ Checklist', 'Checklist (Ctrl + Enter ticks a line)', () => pgChecklist(body));
     tool('Picture ▾', 'Add a picture, or change the one that is selected', (x, y) => showMenu(x, y, pgPicRows(body, now)));
+    tool('Callout ▾', 'A box for a tip, a note or a warning; or change the one you are in', (x, y) => showMenu(x, y, paperCalloutRows(body)));
     tool('Link', 'Turn the selected text into a web link', () => askName({ heading: 'Add a link', stay: true, name: '', maxLength: 500, placeholder: 'https://…', onSave: (text) => {
       const url = safeLink(text);
       if (!url) return toast('That doesn’t look like a web address.');
@@ -316,9 +311,11 @@
   // ---- beside the page: outline, cards, pages inside, linked from
   function pgOutline(body) {
     const box = $('.pg-outline'), count = $('.pg-count');
-    if (count) count.textContent = plural(PG.countWords(body.innerText), 'word');
+    const words = PG.countWords(body.innerText), mins = $('.pg-mins');
+    if (count) count.textContent = plural(words, 'word');
+    if (mins) mins.textContent = paperTime(words);
     if (!box) return;
-    const heads = [...body.querySelectorAll('h1, h2, h3')].filter((h) => h.textContent.trim()).slice(0, 200);
+    const heads = paperHeads(body);
     box.replaceChildren(...heads.map((h) => {
       const b = el('button', `pg-out ${h.tagName.toLowerCase()}`, h.textContent.trim().slice(0, 80));
       b.onclick = () => h.scrollIntoView({ block: 'start', behavior: document.body.classList.contains('calm') ? 'auto' : 'smooth' });
@@ -328,7 +325,9 @@
   }
   function pgSide(side, w, p, now, touch, body) {
     const part = (name, ...kids) => { const s = el('section', 'pg-part'); s.append(el('h3', null, name), ...kids); side.append(s); };
-    part('Outline', el('div', 'pg-outline'));
+    part('On this page', el('div', 'pg-outline'));
+    part('Bookmarks', el('div', 'pg-marks'));
+    side.lastElementChild.hidden = true;
     const cards = el('div', 'pg-cards');
     for (const id of p.cards) {
       const ev = byId(id);
@@ -402,12 +401,11 @@
       const blob = await r.blob();
       return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
     };
-    let lost = 0, banner = '';
+    let lost = 0, cover = '';
     if (api) {
       for (const im of t.content.querySelectorAll('img[data-file]')) { try { im.src = await data(im.dataset.file); } catch { lost++; im.remove(); } }
-      if (p.banner) { try { banner = `<img class="banner" alt="" src="${await data(p.banner)}">`; } catch { lost++; } }
+      if (p.banner) { try { cover = `<img alt="" src="${await data(p.banner)}">`; } catch { lost++; } }
     }
-    const title = escH(p.title || 'Untitled page');
-    await exportText(`${pgFileName(p.title)}.html`, () => `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>${title}</title>\n<style>body{max-width:780px;margin:40px auto;padding:0 16px;font:16px/1.65 system-ui,sans-serif}img{max-width:100%;border-radius:6px}img[data-size=s]{width:35%}img[data-size=m]{width:65%}.banner{width:100%;height:220px;object-fit:cover}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:6px 10px;vertical-align:top}li[data-check]{list-style:none}li[data-check]::before{content:"☐ "}li[data-check="1"]::before{content:"☑ "}pre{background:#f3f3f5;padding:12px;overflow:auto}</style></head>\n<body>${banner}<h1>${title}</h1>\n${p.summary ? `<p><em>${escH(p.summary)}</em></p>\n` : ''}${t.innerHTML}\n</body></html>\n`);
+    await exportText(`${pgFileName(p.title)}.html`, () => paperFile({ title: p.title || 'Untitled page', line: p.summary, icon: Paper.cleanIcon(p.icon), cover: cover || paperCoverFile(p), html: t.innerHTML }));
     if (lost) toast(`${plural(lost, 'picture')} could not be found and ${lost === 1 ? 'is' : 'are'} not in the file.`);
   }

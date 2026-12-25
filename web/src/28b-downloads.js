@@ -153,6 +153,7 @@
       if (focus) $('#dl-close').focus();
     }
     for (const n of document.querySelectorAll('.lit-dl[data-lit-dl]')) { const d = dlFor(n.dataset.litDl); if (d) litDlFill(n, d); }
+    bookProgress();
     dlBadge();
   }
   function dlBadge() {

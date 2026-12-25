@@ -183,6 +183,43 @@
   const backlinks = (pages, id) => pages.filter((p) => p.id !== id && linksIn(p.html).includes(id));
   function countWords(text) { return (String(text || '').match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length; }
 
+  // ----- sending pages to someone (3.7.0) -----
+  // What leaves: the page, and with `inside` those under it, as { id, parent, title, summary, html, banner, icon,
+  // cover }. The ids are only for the links between them. What it links outside of what is sent becomes plain
+  // words; its cards, column and bookmarks stay here.
+  const SHARE_PAGES = 400;
+  function toShare(pages, id, inside) {
+    const root_ = pages.find((p) => p.id === id);
+    if (!root_) return null;
+    const tree = treeOf(pages, root_.ws), list = [];
+    const walk = (p, parent, n) => { if (list.length >= SHARE_PAGES) return; list.push([p, parent, n]); if (inside) (tree.get(p.id) || []).forEach((k, i) => walk(k, p.id, i)); };
+    walk(root_, null, 0);
+    const names = new Map(list.map(([p], i) => [p.id, `p${i + 1}`]));
+    return list.map(([p, parent]) => ({ id: names.get(p.id), parent: parent ? names.get(parent) : null, title: str(p.title, TITLE_MAX), summary: str(p.summary, SUMMARY_MAX), html: reLink(p.html, (x) => names.get(x) || ''), ...(fileOk(p.banner) ? { banner: p.banner } : {}), ...(p.icon ? { icon: str(p.icon, 40) } : {}), ...(p.cover ? { cover: str(p.cover, 20) } : {}) }));
+  }
+  // the links of a page's text, each to the id `to` gives; where it gives none the words stay
+  function reLink(html, to) {
+    return String(html || '').replace(/<a\b[^>]*\bhref="#(page|lib):([^"]*)"[^>]*>([\s\S]*?)<\/a>/g, (m, kind, id, words) => { const n = kind === 'page' ? to(id) : ''; return n && linkHref(n) ? `<a href="${linkHref(n)}">${words}</a>` : words; });
+  }
+  /** Pages from a share file as pages of this Helium, or null when there are none in it.
+   *  o: { id() a new id, html(text) cleans it, file(name) the new name of a picture or '', ws, column, now } */
+  function fromShare(v, o) {
+    const src = (Array.isArray(v) ? v : []).filter((p) => p && typeof p === 'object' && typeof p.id === 'string' && p.id).slice(0, SHARE_PAGES);
+    if (!src.length) return null;
+    const ids = new Map();
+    for (const p of src) if (!ids.has(p.id)) ids.set(p.id, o.id());
+    const seen = new Set(), out = [];
+    for (const p of src) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      const banner = o.file(str(p.banner, 60));
+      // pictures first (a name of ours, or none), then the links, then what cleans everything
+      const html = str(p.html, HTML_MAX).replace(/<img\b[^>]*>/gi, (m) => { const f = /\bdata-file="([^"]*)"/.exec(m), to = f ? o.file(f[1]) : ''; return fileOk(to) ? m.replace(f[0], `data-file="${to}"`) : ''; });
+      out.push({ id: ids.get(p.id), ws: o.ws, parent: typeof p.parent === 'string' && p.parent !== p.id && ids.has(p.parent) ? ids.get(p.parent) : null, pos: out.length, column: o.column, order: out.length, title: str(p.title, TITLE_MAX), summary: str(p.summary, SUMMARY_MAX), banner: fileOk(banner) ? banner : null, html: o.html(reLink(html, (x) => ids.get(x) || '')), cards: [], ...(typeof p.icon === 'string' && p.icon ? { icon: p.icon.slice(0, 40) } : {}), ...(typeof p.cover === 'string' && /^[a-z]{1,20}$/.test(p.cover) ? { cover: p.cover } : {}), created: o.now, updated: o.now });
+    }
+    return cleanPages(out, new Map([[o.ws, [{ id: o.column, name: '' }]]])); // no loops, whatever was in the file
+  }
+
   // ----- figures over cards -----
   // `rows` everywhere below: [{ id, title, board, list, done, due 'YYYY-MM-DD' | '', priority, milestone, updated }]
   const share = (done, total) => (total ? Math.round((done / total) * 100) : 0);
@@ -253,7 +290,7 @@
     return out;
   }
 
-  const api = { TITLE_MAX, SUMMARY_MAX, NAME_MAX, COLUMNS_MAX, CARDS_MAX, HTML_MAX, DEFAULT_COLUMNS, SORTS, fileOk, linkId, linkHref, cleanColumns, cleanPages, treeOf, withChildren, pathOf, canNest, nest, removePage, removeTree, inColumn, toColumn, removeColumn, moveColumn, filesIn, linksIn, backlinks, countWords, summary, progressOf, sortRows, filterRows, span, offset, months, addDays };
+  const api = { TITLE_MAX, SUMMARY_MAX, NAME_MAX, COLUMNS_MAX, CARDS_MAX, HTML_MAX, DEFAULT_COLUMNS, SORTS, fileOk, linkId, linkHref, cleanColumns, cleanPages, treeOf, withChildren, pathOf, canNest, nest, removePage, removeTree, inColumn, toColumn, removeColumn, moveColumn, filesIn, linksIn, backlinks, toShare, fromShare, SHARE_PAGES, countWords, summary, progressOf, sortRows, filterRows, span, offset, months, addDays };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Pages = api;
 })(typeof self !== 'undefined' ? self : this);

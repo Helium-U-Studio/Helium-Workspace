@@ -161,7 +161,7 @@
     q('#music-pop .add-task').click();
     await wait(900);
     const tracks = [...document.querySelectorAll('.mp-track .mp-name')].map((n) => n.textContent);
-    await check('music: Rust lists the stations and a song added through Rust', st.length === 10 && tracks.includes('Song A'), `${st.length} stations, songs: ${tracks.join(', ')}`);
+    await check('music: Rust lists the stations and a song added through Rust', st.length === 12 && tracks.includes('Song A'), `${st.length} stations, songs: ${tracks.join(', ')}`);
   });
 
   await safe('music: playing works, or fails politely when there is no sound device', async () => {
@@ -606,7 +606,7 @@
     await back(); await open('Report');
     const docx = q('.lib-page').textContent;
     await back(); await open('Welcome');
-    const md = !!q('.lib-page h1') && document.querySelectorAll('.lib-page li').length > 3;
+    const md = !!q('.pg-paper h1') && document.querySelectorAll('.lib-page li').length > 3;
     await back();
     const pos = (await (async () => { await wait(1800); return inv('load_data'); })()).library.items.find((x) => x.title === 'Tiny book').pos;
     await check('library: any file goes in; search looks inside files; viewers work',
@@ -1009,7 +1009,7 @@
     const doc = d.library.items.find((x) => x.title === 'Lab diary');
     const clean = doc && doc.html === '<h1>Day one</h1><p>Plated the <b>streptomyces</b> cultures. See <a href="https://example.org/protocol">the protocol</a> and this.</p>';
     const hit = (await waitIndex('streptomyces', (rs) => rs.length === 1)).results.map((r) => `${r.kind}:${r.title}`).join();
-    [...document.querySelectorAll('.doc-editor .lib-bar .btn')].find((b) => b.textContent === 'Export .md').click(); await wait(900);
+    [...document.querySelectorAll('.doc-editor .lib-bar .btn')].find((b) => b.textContent === '⋯').click(); await wait(200); [...document.querySelectorAll('#ctx-menu .ctx-item')].find((b) => b.textContent === 'Export .md').click(); await wait(900);
     const exported = q('#toast').textContent;
     [...document.querySelectorAll('.doc-editor .lib-bar .btn')].find((b) => b.textContent === '← Library').click(); await wait(250);
     const s1 = q('.lib-search'); s1.value = 'streptomyces'; s1.dispatchEvent(new Event('input')); await wait(500);
@@ -1027,7 +1027,7 @@
     key('z'); await wait(600);
     const back = (await inv('load_data')).library.items.some((x) => x.title === 'Lab diary' && x.written);
     await check('library: a document written in the app saves, is cleaned, is searchable and exports',
-      titleFocused && selects === 3 && /Picture\|Link\|Link to item\|Unlink$/.test(tools) && clean && hit === 'library:Lab diary' && exported === 'Saved.' && listed === 'DOC:Lab diary' && reopened === 'https://example.org/protocol' && gone && back,
+      titleFocused && selects === 3 && /Picture\|Link\|Link to item\|Unlink\|☑ Checklist\|Callout ▾$/.test(tools) && clean && hit === 'library:Lab diary' && exported === 'Saved.' && listed === 'DOC:Lab diary' && reopened === 'https://example.org/protocol' && gone && back,
       `title focused ${titleFocused}; tools ${selects} lists + [${tools}]; cleaned ${clean}${clean ? '' : ' -> ' + (doc && doc.html)}; Ctrl+K index [${hit}]; export "${exported}"; library search [${listed}]; reopened link ${reopened}; delete ${gone}, undo ${back}`);
   });
 
@@ -1593,7 +1593,7 @@
     const fromTpl = q('.doc-title').value === 'Paper summary' && /<h2>The question<\/h2>/.test(q('.doc-body').innerHTML);
     q('.doc-title').value = 'Phage paper notes'; q('.doc-title').dispatchEvent(new Event('input'));
     // save this layout as my own template
-    barBtn('Save as template').click(); await wait(200);
+    barBtn('⋯').click(); await wait(200); menu().find((b) => b.textContent === 'Save as template').click(); await wait(200);
     q('#name-input').value = 'My layout'; q('#name-form').requestSubmit(); await wait(400);
     // link to another Library item: one match goes straight in
     const body = q('.doc-body'); body.focus();
@@ -1831,7 +1831,7 @@
     q('#widgets-close').click(); await wait(150);
     await check('Widgets: fidget toys spin, bounce and pop, and stop when the panel closes; Snipping Tool buttons',
       tabs === 'Spinner,Ball,Pop' && flicked && stillTurning && keyFlick && sameCard && thrown && inside && runningBefore && stopsWhenClosed && resumes && rests && count === '3 of 30 popped' && soundBtn === 'Sound on' && /All popped/.test(all) && reset && /Snip the screen|Screenshot tool/.test(snip) && /only set up for Windows and macOS/.test(snipSays),
-      `tabs ${tabs}; flick keeps it turning ${flicked}/${stillTurning}; Space flicks ${keyFlick}; card kept across repaints ${sameCard}; throw moves the ball ${thrown}, stays inside ${inside}; loop stops when the panel closes ${stopsWhenClosed}, resumes ${resumes}, ball comes to rest and the loop ends ${rests}; "${count}" -> "${all}" -> reset ${reset}; ${snip}; on this test machine: "${snipSays}"`);
+      `tabs ${tabs}; flick keeps it turning ${flicked}/${stillTurning}; Space flicks ${keyFlick}; card kept across repaints ${sameCard}; throw moves the ball ${thrown}, stays inside ${inside}; loop stops when the panel closes ${stopsWhenClosed}, resumes ${resumes}, ball comes to rest and the loop ends ${rests}; "${count}" -> "${all}" -> reset ${reset}; button ${soundBtn}; ${snip}; on this test machine: "${snipSays}"`);
   });
 
   await safe('slow network calls do not hold up saving or anything else', async () => {
@@ -2177,7 +2177,7 @@
     tab('2048'); await wait(50);
     q('#widgets-close').click(); await wait(150);
     await check('Games: Minesweeper, Snake and Pairs play, keep their best, and Snake stops when hidden',
-      tabs === '2048,Mines,Sudoku,Words,Pairs,Spot it,Quiz,X and O,Four in a row,Chess,Dice,Solitaire,Snap,Hearts,Snake,Blocks' && opened && flagged && ate && paused && kept && resumed && wrongShown && turnedBack && won && best,
+      tabs === '2048,Mines,Sudoku,Words,Pairs,Spot it,Quiz,Tic-tac-toe,Four in a row,Chess,Dice,Solitaire,Snap,Hearts,Snake,Blocks' && opened && flagged && ate && paused && kept && resumed && wrongShown && turnedBack && won && best,
       `tabs ${tabs}; first click opens a safe area ${opened}; right-click flags ${flagged}; snake eats ${ate}; closing the panel stops its timer ${paused}; kept ${kept}; Space resumes ${resumed}; a wrong pair shows ${wrongShown} then turns back ${turnedBack}; all pairs found ${won}; best results saved ${best}`);
   });
 
@@ -3613,8 +3613,20 @@
     q('[data-mode=desktop]').click(); await wait(200);
   });
 
+  await safe('Sharing a portfolio (3.7.0): a picture, text, a Helium file with its pictures that opens again; what is only for you stays home', async () => {
+    const o = {}, P = pf360, d = window.heliumDiagnostics; q('[data-mode=portfolio]').click(); await wait(300); (q('.pf-kind[data-kind=work]') || { click: () => { P.btn(/^\+ New portfolio/, q('#side-portfolio')).click(); } }).click(); await wait(200); [...document.querySelectorAll('.ctx-item')].find((b) => /^Work/.test(b.textContent))?.click(); await wait(250);
+    P.set(q('.pf-name'), 'To share'); P.set(q('.pf-line'), 'What I made'); await P.add(0, { title: 'Bridge', from: '2026-02', tags: 'steel', html: '<p>Long</p>', file: await P.pic('#4668c8', 1400, 900), link: 'example.com/bridge' }); await P.add(1, { title: 'My secret', own: true, file: await P.pic('#c84646', 900, 900) });
+    P.btn(/^Share…$/, q('.pf-bar')).click(); await wait(200); const cv = q('.pf-share canvas'), at = (x, y) => [...cv.getContext('2d').getImageData(x, y, 1, 1).data]; for (let i = 0; i < 60 && at(900, 120)[2] < 120; i++) await wait(100); o.window = ['img', 'text', 'helium', 'web', 'pdf', 'png', 'doc'].every((k) => q(`[data-pfshare=${k}]`)) && /One entry is marked/.test(q('.pf-share').textContent); o.picture = at(900, 120)[2] > 120 && cv.toDataURL('image/png').length > 20000;
+    q('[data-pfshare=helium]').click(); await wait(250); o.dialog = /portfolio only/.test(document.body.textContent) && /1 file/.test(q('label[for=share-files]').textContent); [...document.querySelectorAll('.overlay button')].filter((b) => b.textContent === 'Cancel' && b.offsetParent).pop()?.click(); await wait(100);
+    const i = (await P.data()).findIndex((p) => p.name === 'To share'), doc = d.share.doc('folio', i), text = JSON.stringify(doc); o.home = !/secret/i.test(text) && doc.kind === 'folio'; const names = d.share.names(doc); doc.files = (await inv('share_pack', { files: names })).files; o.packed = names.length === 1 && Object.keys(doc.files).length === 1;
+    const n = d.folio().n, r = await d.share.addWithFiles(JSON.parse(JSON.stringify(doc))); await wait(300); const all = await P.data(), got = all[all.length - 1], was = all[i]; o.opened = /Added the portfolio/.test(r.done || '') && d.folio().n === n + 1 && got.name === 'To share' && got.items.length === 1 && got.id !== was.id && got.items[0].id !== was.items[0].id && got.items[0].media[0].file !== was.items[0].media[0].file; const im = q('.pf-card img.pf-pic'); await im.decode().catch(() => {}); o.shows = im.naturalWidth === 1400;
+    const forged = JSON.parse(JSON.stringify(doc)); forged.files = {}; forged.items.folio.items[0].html = '<img src=x onerror="window.pfBad=2"><script>1</script>'; forged.items.folio.links = [{ label: 'x', url: 'javascript:alert(1)' }]; await d.share.addWithFiles(forged); await wait(200); const f = (await P.data()).pop(); o.forged = !f.items[0].media.length && !f.links.length && !/onerror|script/i.test(f.items[0].html) && !window.pfBad; o.refused = !!d.share.add({ ...forged, items: { folio: 4 } }).error;
+    q('.pf-card').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 500, clientY: 400 })); await wait(100); [...document.querySelectorAll('.ctx-item')].find((b) => /^Share…/.test(b.textContent)).click(); await wait(200); o.one = /Share this entry/.test(q('.pf-share').textContent); q('.pf-share').closest('.overlay').remove(); await wait(60);
+    await check('Sharing a portfolio (3.7.0): a picture, text, a Helium file with its pictures that opens again; what is only for you stays home', Object.values(o).every(Boolean), JSON.stringify(o)); q('[data-mode=desktop]').click(); await wait(200);
+  });
+
   await safe('A drag ended with Esc (3.6.0): a drag whose end is never told leaves nothing behind and the next one works', async () => {
-    const o = {}, d = window.heliumDiagnostics; q('[data-mode=portfolio]').click(); await wait(250); if (!q('.pf-card')) { if (q('.pf-kind')) q('.pf-kind').click(); await wait(200); await pf360.add(0, { title: 'One' }); await pf360.add(0, { title: 'Two' }); }
+    const o = {}, d = window.heliumDiagnostics; q('[data-mode=portfolio]').click(); await wait(250); if (!q('.pf-card')) { if (q('.pf-kind')) q('.pf-kind').click(); await wait(200); await pf360.add(0, { title: 'One' }); await pf360.add(0, { title: 'Two' }); } if (document.querySelectorAll('.pf-card').length < 2) await pf360.add(0, { title: 'Another' });
     const c = q('.pf-card'), dt = new DataTransfer(); c.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true, cancelable: true })); await wait(30); o.began = !!d.folio().drag && c.classList.contains('dragging'); await wait(320);
     document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 300, clientY: 300 })); await wait(60); o.over = !d.folio().drag && !q('.dragging');
     const all = document.querySelectorAll('.pf-card'), first = all[0].dataset.item, dt2 = new DataTransfer(); all[1].dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt2, bubbles: true, cancelable: true })); all[0].dispatchEvent(new DragEvent('dragover', { dataTransfer: dt2, bubbles: true, cancelable: true })); all[0].dispatchEvent(new DragEvent('drop', { dataTransfer: dt2, bubbles: true, cancelable: true })); await wait(150); o.next = document.querySelectorAll('.pf-card')[1].dataset.item === first;
@@ -3638,7 +3650,7 @@
     const pic = (name) => [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === name), slide = (key, v) => { const r = q(`.dbg [data-dbg=${key}]`); r.value = String(v); r.dispatchEvent(new Event('input')); };
     await at332.look('water'); q('#mode [data-mode=desktop]').click(); await wait(400); D.wallFocus(true);
     await open(); pic('Night sky').click(); await wait(300);
-    const shown = ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars'].every((n) => /^url\("data:image\/jpeg/.test(pic(n).style.backgroundImage));
+    const shown = await at332.until(() => ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars'].every((n) => /^url\("data:image\/jpeg/.test(pic(n).style.backgroundImage)), 20000); // they come one by one (3.7.0)
     // its first drawing is the slowest: until it is there, not a fixed time
     const whole = () => { const now = D.wall(); return !!now.size && now.size[2] === now.size[0] && now.kind === 'live'; }, full = await at332.until(whole, 8000), w = D.wall();
     const grain = () => { let sum = 0; for (let x = 0; x < 44; x++) { const at = innerWidth * (0.3 + 0.65 * x / 44), a = D.wallPixel(at, 24), b = D.wallPixel(at + 2, 24); sum += Math.abs(a[0] - b[0]) + Math.abs(a[2] - b[2]); } return sum; };
@@ -3811,11 +3823,11 @@
     q('#mode [data-mode=desktop]').click(); await wait(300);
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
     const seen = [];
-    for (const name of ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars', 'Under the sea', 'Firefly meadow', 'Snowfall', 'Lantern lake']) {
+    for (const name of ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars', 'Under the sea', 'Firefly meadow', 'Norwegian snowfall', 'Lantern lake', 'Blossom garden', 'Rainy town', 'Painted night', 'Sunflower field', 'River lights', 'Lavender hills', 'Ocean coast', 'Desert oasis', 'Drammen', 'New York']) {
       [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === name).click(); await wait(500);
       seen.push([D.deskBg().setting.live, W().gl && W().on, JSON.stringify(D.wallPixel(Math.round(innerWidth * 0.6), 120))]);
     }
-    const four = seen.map((s) => s[0]).join() === 'aurora,tide,drift,stars,twinkle,sea,meadow,snow,lanterns' && seen.every((s) => s[1]) && new Set(seen.map((s) => s[2])).size >= 3;
+    const four = seen.map((s) => s[0]).join() === 'aurora,tide,drift,stars,twinkle,sea,meadow,snow,lanterns,blossom,rain,pnight,psun,priver,plavender,ocean,oasis,drammen,newyork' && seen.every((s) => s[1]) && new Set(seen.map((s) => s[2])).size >= 3;
     const day = /Follow the time of day/.test(q('.dbg').textContent);
     [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await wait(200);
     const t0 = W().time; await wait(900); const t1 = W().time;
@@ -3844,6 +3856,63 @@
     await check('Living wallpapers (3.3.2): picked from Background, they move, also behind another window, stand still with less motion, and go without a trace',
       four && day && moves && gone && behind && again && calm && safeBg && works && mem[2] - mem[1] < 60 && off,
       `four different ${four} ${seen.map((s) => s[2]).join(' ')}; day ${day}; moves ${moves}; not in Calendar ${gone}; moves behind another app ${behind}, goes on ${again}; less motion ${calm}; cleaned ${safeBg}; 36 times: works ${works}, memory ${mem.join(' → ')} MB; off ${off}`);
+  });
+
+  await safe('Living backgrounds and memory (3.7.0): going through all of them again and again does not add up', async () => {
+    const D = window.heliumDiagnostics; q('#mode [data-mode=desktop]').click(); await wait(300); D.wallFocus(true);
+    const was = JSON.stringify(D.deskBg().setting), mem = [await inv('test_mem')];
+    [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
+    const names = [...document.querySelectorAll('.dbg-sw')].map((b) => b.textContent).slice(-19);
+    for (let r = 0; r < 4; r++) { for (const n of names) { [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === n).click(); await wait(450); } [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === 'Aurora').click(); await wait(4000); mem.push(await inv('test_mem')); } // each round is measured at the same background, when the last city's canvases have been cleared away
+    [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === 'Aurora').click(); await wait(1500); mem.push(await inv('test_mem'));
+    [...document.querySelectorAll('.dbg .btn')].find((b) => b.textContent === 'Reset' || b.textContent === 'Done').click(); await wait(200);
+    await check('Living backgrounds and memory (3.7.0): going through all of them again and again does not add up', names.length === 19 && mem[4] - mem[2] < 120, `MB: ${mem.map(Math.round).join(' -> ')}; ${names.join()}; was ${was}`);
+  });
+
+  await safe('Cities (3.7.0): Drammen and New York are painted beside the page, and are let go when another background is chosen', async () => {
+    const D = window.heliumDiagnostics; q('#mode [data-mode=desktop]').click(); await wait(300); D.wallFocus(true);
+    const pick = async (name) => { [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === name).click(); }, until = async (f, ms = 60000) => { const t = performance.now(); while (!f() && performance.now() - t < ms) await wait(50); return f(); };
+    [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
+    // while one is painted, the page goes on: the longest time between two ticks of a clock
+    let longest = 0, last = performance.now(); const clock = setInterval(() => { const n = performance.now(); longest = Math.max(longest, n - last); last = n; }, 10), found = [];
+    for (const [name, id] of [['Drammen', 'drammen'], ['New York', 'newyork']]) { await pick(name); const ready = await until(() => D.city().ready.startsWith(id)); await wait(600); const a = D.wallPixel(Math.round(innerWidth * 0.5), Math.round(innerHeight * 0.3)); found.push([ready, D.city().ready, D.city().painting, D.wall().gl, JSON.stringify(a)]); }
+    clearInterval(clock); await pick('Drammen'); await wait(60); await pick('New York'); await wait(60); await pick('Drammen'); // three in a row: only the last is painted
+    const last3 = await until(() => D.city().ready.startsWith('drammen') && !D.city().painting);
+    const small = await until(() => ['drammen', 'newyork'].every((k) => /^url/.test(document.querySelector(`.dbg-sw[data-live="${k}"]`).style.background)));
+    await pick('Aurora'); await wait(500); const gone = D.city().ready === '' && D.city().painting === '';
+    [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === 'Default').click(); await wait(100);
+    [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await wait(200);
+    await check('Cities (3.7.0): Drammen and New York are painted beside the page, and are let go when another background is chosen',
+      found.every((f) => f[0] && f[3] && !f[2]) && found[0][4] !== found[1][4] && last3 && small && gone, `${JSON.stringify(found)}; three in a row ${last3}; small pictures ${small}; let go ${gone}; longest wait of the page ${Math.round(longest)} ms`);
+  });
+
+  await safe('Cards smaller than their contents (3.7.0): only the inside scrolls, without a bar; the line to drag by and the corner stay; a new section joins a saved Dock; the layouts of Side by side are in no pill', async () => {
+    const D = window.heliumDiagnostics, had = JSON.stringify(D.freeCards());
+    await at332.look('water'); q('#mode [data-mode=desktop]').click(); await wait(300);
+    const card = () => q('.hd-card[data-card=tasks]'), body = () => card().querySelector('.hd-body'), box = (n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); };
+    const filler = document.createElement('div'); filler.style.cssText = 'height:900px'; filler.dataset.filler = '1';
+    const grip = card().querySelector('.hd-grip'); grip.scrollIntoView({ block: 'center' }); await wait(200);
+    const g = grip.getBoundingClientRect();
+    await at332.drag(grip, [[g.left - 20, g.top - 20], [g.left + 5, g.top - 60], [g.left + 5, g.top - 62]]); await wait(400);
+    const free = D.freeCards().free;
+    body().append(filler); card().scrollIntoView({ block: 'center' });
+    const soft = await at332.until(() => body().classList.contains('below'), 4000);
+    const at = () => [box(card()), box(card().querySelector('.hd-dots')), box(card().querySelector('.hd-grip')), box(card().querySelector('.hd-head'))].join('|'), before = at();
+    body().scrollTop = 400; const moved = await at332.until(() => body().scrollTop > 300 && body().classList.contains('above'), 4000);
+    const still = before === at() && card().scrollTop === 0 && getComputedStyle(card()).overflowY === 'hidden', noBar = body().offsetWidth === body().clientWidth;
+    const c = box(card()), k = box(card().querySelector('.hd-grip')), corner = Math.abs(c[0] + c[2] - k[0] - k[2]) <= 2 && Math.abs(c[1] + c[3] - k[1] - k[3]) <= 2;
+    filler.remove();
+    // Side by side: the box round the layouts has no glass of its own, and the one pressed next is blue
+    q('#btn-split').click(); await wait(250);
+    const cs = getComputedStyle(q('#split-pop .split-bar')), plain = cs.boxShadow === 'none' && /rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor) && cs.borderTopWidth === '0px';
+    q('#btn-split').click(); await wait(150);
+    // a Dock saved before there was a Portfolio gets it once; taken off after that, it stays off
+    const dockOf = (look) => D.cleanDesktop({ look }).look.dockSecs.join(), older = dockOf({ dockSecs: ['calendar', 'settings'] }) === 'calendar,portfolio,settings' && dockOf({ dockSecs: ['calendar', 'settings'], dockHas: D.cleanDesktop({}).look.dockHas }) === 'calendar,settings' && dockOf({ dockSecs: [] }) === '';
+    // as it was
+    const was = JSON.parse(had); if (!was.free) { card().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 400 })); await wait(150); at332.menu('Lay the cards out by themselves').click(); await wait(300); }
+    const back = D.freeCards().free === was.free; await at332.look('current');
+    await check('Cards smaller than their contents (3.7.0): only the inside scrolls, without a bar; the line to drag by and the corner stay; a new section joins a saved Dock; the layouts of Side by side are in no pill',
+      free && soft && moved && still && noBar && corner && plain && older && back, `placed ${free}; soft edge ${soft}, scrolls ${moved}; handles stay ${still}, in the corner ${corner}; no bar ${noBar}; Side by side ${plain}; Dock ${older}; put back ${back}`);
   });
 
   await safe('Cards placed by hand (3.3.2): the first drag moves nothing else; put anywhere, pulled larger, by keyboard and menu; kept, undone, and laid out by themselves again', async () => {
@@ -5111,7 +5180,7 @@
     const scroller = getComputedStyle(q('.dt-wrap')).overflowY === 'auto';
     // the background picker
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
-    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 16 && document.activeElement && !!document.activeElement.closest('.dbg');
+    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 26 && document.activeElement && !!document.activeElement.closest('.dbg');
     [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === 'Lagoon').click(); await wait(150);
     const d1 = window.heliumDiagnostics.deskBg();
     const grad = d1.view === 'gradient' && d1.css.includes('#2f9fb8') && getComputedStyle(q('#view')).backgroundImage.includes('linear-gradient') && q('.dbg-sw[title=Lagoon]').getAttribute('aria-pressed') === 'true';
@@ -5197,7 +5266,7 @@
       JSON.stringify({ none, urls, wid, refused, item, side, at, blocked, badId, badUrl, removed }));
   });
 
-  await safe('2.7 games: grouped tabs; X and O, Dice, Solitaire, Snap and Hearts play by the rules; their waiting stops when you leave; sounds play', async () => {
+  await safe('2.7 games: grouped tabs; Tic-tac-toe, Dice, Solitaire, Snap and Hearts play by the rules; their waiting stops when you leave; sounds play', async () => {
     if (!q('#widgets').classList.contains('open')) q('#btn-widgets').click();
     await wait(400);
     const Z = () => window.heliumDiagnostics.games3();
@@ -5211,7 +5280,7 @@
     [...document.querySelectorAll('.g-group')].find((b) => b.textContent === 'Puzzles').click(); await wait(150);
     [...document.querySelectorAll('.g-group')].find((b) => b.textContent === 'Cards').click(); await wait(150);
     const remembers = window.heliumDiagnostics.games().tab === 'hearts';
-    // X and O: the computer never loses; play until the game ends
+    // Tic-tac-toe: the computer never loses; play until the game ends
     const xo = await tab('xo');
     for (let k = 0; k < 12 && !Z().xo.win; k++) {
       await until(() => Z().xo.turn === 1 || Z().xo.win, 3000);
@@ -5289,7 +5358,7 @@
     // sounds were made for the card and dice games
     const k = window.heliumDiagnostics.sfx();
     const sounds = k.card > 0 && k.dice > 0 && k.deal > 0 && k.snap > 0;
-    await check('2.7 games: grouped tabs; X and O, Dice, Solitaire, Snap and Hearts play by the rules; their waiting stops when you leave; sounds play',
+    await check('2.7 games: grouped tabs; Tic-tac-toe, Dice, Solitaire, Snap and Hearts play by the rules; their waiting stops when you leave; sounds play',
       cardsGroup && remembers && xoDone && xoNote && rolled && pigBack && dealt && drew && selected && stacked && finishShown && solWon && running && snapped && wrong && paused && passing && passed && twoTricks && heartsStopped && sounds,
       JSON.stringify({ cardsGroup, remembers, xoDone, xoNote, rolled, pigBack, dealt, drew, selected, stacked, finishShown, solWon, running, snapped, wrong, paused, passing, passed, twoTricks, played, heartsStopped, sounds, k, z: Z() }));
   });
@@ -5370,12 +5439,13 @@
   // a real PNG (1 x 1), pasted and dropped as a file would be
   const prPng = () => new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0))], 'shot.png', { type: 'image/png' });
   const prPaste = (body, html, text, files = []) => { const dt = new DataTransfer(); if (html) dt.setData('text/html', html); if (text) dt.setData('text/plain', text); files.forEach((f) => dt.items.add(f)); body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); };
+  const keyDown = (node, k) => node.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
   const prTab = async (id) => { q(`.pr-tabs [data-proj=${id}]`).click(); await wait(150); };
   const prType = (sel, v) => { const n = q(sel); n.focus(); n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); };
   const prCaretEnd = (body) => { body.focus(); const r = document.createRange(); r.selectNodeContents(body); r.collapse(false); const s = document.getSelection(); s.removeAllRanges(); s.addRange(r); };
   const prName = async (text) => { q('#name-input').value = text; q('#name-form').requestSubmit(); await wait(150); };
   const prMenu = async (label) => { const b = [...document.querySelectorAll('#ctx-menu .ctx-item')].find((x) => x.textContent.startsWith(label)); if (!b) throw new Error(`no menu row “${label}”: ${q('#ctx-menu').textContent}`); b.click(); await wait(200); };
-  const prCard = (title) => [...document.querySelectorAll('.pg-card')].find((c) => c.querySelector('.pg-n').textContent === title);
+  const prCard = (title) => [...document.querySelectorAll('.pg-card')].find((c) => c.querySelector('.pg-n').textContent.endsWith(title)); // its icon stands before it
   const prColOf = (title) => { const c = prCard(title); return c ? c.closest('.pg-col').querySelector('.name').textContent : ''; };
 
   await safe('Projects (3.1): a new project; pages with banner, description, text and pictures are saved', async () => {
@@ -5592,6 +5662,100 @@
     const slowest = Math.max(...Object.values(took));
     await check('Projects (3.1): ten thousand cards and two thousand pages stay quick, and opening a page 100 times leaves nothing behind', cut && slowest < 1200 && n0 === n1 && clean,
       `ms to draw ${JSON.stringify(took)}, parts ${JSON.stringify(parts)}; long lists cut ${cut}; elements ${n0} -> ${n1}; project deleted whole ${clean}`);
+  });
+
+  await safe('Projects documents (3.7.0): cover and icon, Aa, “/” and callouts, contents, ribbons that find their place again, only the page, the gallery', async () => {
+    const o = {}, D = window.heliumDiagnostics, pop = (t) => [...document.querySelectorAll('.paper-pop button')].find((b) => b.textContent === t || b.title === t);
+    q('[data-mode=boards]').click(); await wait(200); await prTab('docs'); q('.pr-tabs [data-proj=docs]').focus(); document.activeElement.blur();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true, cancelable: true })); await wait(250);
+    prType('.pg-title', 'Field guide'); let body = q('.pg-body');
+    prCaretEnd(body); prPaste(body, `<h2>First part</h2>${'<p>Some words about the first part, enough of them to fill a line or two of the page.</p>'.repeat(14)}<h2>Second part</h2>${'<p>And some about the second one, which is further down than anyone can see at once.</p>'.repeat(14)}<p>The very last line</p>`); await wait(300);
+    const pg = async () => (await inv('load_data')).pages.find((x) => x.title === 'Field guide');
+    // cover, icon
+    q('.pg-banner .btn').click(); await wait(200); o.covers = document.querySelectorAll('.paper-covers .cv-one').length === 20; q('.cv-one[data-cover=river]').click(); await wait(400); o.painted = /url\(/.test(q('.pg-banner').style.backgroundImage);
+    q('.pg-icon').click(); await wait(100); const own = q('.paper-icons input'); own.value = '🦊'; keyDown(own, 'Enter'); await wait(300); o.icon = q('.pg-icon').textContent === '🦊';
+    // Aa: letters and paper, for every document, and back
+    q('.paper-aab').click(); await wait(100); q('[data-aa=paper-cream]').click(); q('[data-aa=font-serif]').click(); await wait(300); o.look = D.paper().look.paper === 'cream' && D.paper().look.font === 'serif' && getComputedStyle(q('.pg-paper')).backgroundColor !== 'rgba(0, 0, 0, 0)' && (await inv('load_data')).settings.prefs.docLook !== undefined;
+    pop('As it was at first').click(); await wait(100); keyDown(document.activeElement, 'Escape'); await wait(100); o.closed = !D.paper().pop && D.paper().look.paper === 'auto';
+    body = q('.pg-body'); const pane = q('.pg-pane'); // drawn again with its new cover and icon
+    // "/" finds a block; a callout is kept; Enter on its empty line leaves it
+    const last = body.lastElementChild; last.after(Object.assign(document.createElement('p'), { innerHTML: '<br>' })); prCaretEnd(body.lastElementChild); body.focus(); { const r = document.createRange(); r.setStart(body.lastElementChild, 0); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    document.execCommand('insertText', false, '/'); await wait(100); o.slash = document.querySelectorAll('.paper-slash .sl-row').length > 12; document.execCommand('insertText', false, 'care'); await wait(100); o.narrowed = [...document.querySelectorAll('.sl-row')].map((b) => b.lastChild.textContent).join() === 'Careful'; keyDown(body, 'Enter'); await wait(200);
+    document.execCommand('insertText', false, 'Mind the step'); await wait(500); o.callout = /<blockquote data-kind="warn">/.test((await pg()).html) && !q('.paper-slash') && !/\/care/.test(body.textContent);
+    // contents, how long, and the ribbon
+    o.outline = [...document.querySelectorAll('.pg-outline .pg-out')].map((b) => b.textContent).join() === 'First part,Second part' && /min read/.test(q('.paper-facts').textContent);
+    const second = [...body.querySelectorAll('h2')][1]; pane.scrollTop += second.getBoundingClientRect().top - pane.getBoundingClientRect().top - 80; await wait(400); for (let i = 0; i < 20 && !q('.pg-outline .pg-out.on'); i++) await wait(100); o.follows = (q('.pg-outline .pg-out.on') || {}).textContent === 'Second part' && /min left|Read to the end|^$/.test(q('.paper-left').textContent);
+    q('.paper-markb').click(); await wait(400); const m = (await pg()).marks || []; o.ribbon = m.length === 1 && document.querySelectorAll('.rb-ribbon').length === 1 && document.querySelectorAll('.rb-row').length === 1; const words = m[0] && m[0].words;
+    q('.paper-markb').click(); await wait(100); o.once = ((await pg()).marks || []).length === 1;
+    // text put in above it: the ribbon stays with its words
+    { const r = document.createRange(); r.setStart(body, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } prPaste(body, '<p>New at the top</p><p>And another</p>'); await wait(500);
+    pane.scrollTop = 0; await wait(150); q('.rb-row').click(); for (let i = 0; i < 20 && !q('.rb-here'); i++) await wait(50); const here = q('.rb-here'); o.finds = !!here && here.textContent.startsWith(words.slice(0, 12)); await wait(700); o.jumps = pane.scrollTop > 200;
+    q('.rb-ribbon').click(); await wait(150); pop('Remove').click(); await wait(400); o.removed = !((await pg()).marks || []).length && !q('.rb-ribbon');
+    // only the page
+    q('.paper-focusb').click(); await wait(200); o.only = D.paper().focus && !q('.topbar')?.offsetParent; q('.paper-focusb').click(); await wait(200); o.back = !D.paper().focus;
+    const saved = await pg(); o.kept = saved.cover === 'river' && saved.icon === '🦊';
+    q('.pg-crumbs .btn').click(); await wait(300); [...document.querySelectorAll('.pg-views button')].find((b) => b.textContent === 'Gallery').click(); await wait(300); const g = [...document.querySelectorAll('.pg-card')].find((c) => /Field guide/.test(c.textContent)); o.gallery = !!g && !document.querySelector('.pg-col'); [...document.querySelectorAll('.pg-views button')].find((b) => b.textContent === 'Columns').click(); await wait(200); o.columns = !!q('.pg-col');
+    await check('Projects documents (3.7.0): cover and icon, Aa, “/” and callouts, contents, ribbons that find their place again, only the page, the gallery', Object.values(o).every(Boolean), JSON.stringify(o));
+  });
+
+  await safe('Sharing a page (3.7.0): picture, text, a Helium file with the pages inside it and their pictures, opened again; what is forged is cleaned', async () => {
+    const o = {}, D = window.heliumDiagnostics; let d = await inv('load_data'); const at = d.pages.findIndex((x) => x.title === 'Field guide'), root = d.pages[at];
+    prCard('Field guide').click(); await wait(300); const body = q('.pg-body'); prCaretEnd(body); prPaste(body, '', '', [prPng()]); for (let i = 0; i < 40 && !q('.pg-body img[data-file]'); i++) await wait(50); await wait(600);
+    [...document.querySelectorAll('.pg-side .pr-more')].find((b) => /page inside|\+ Page/i.test(b.textContent)).click(); await wait(300); if (!q('#name-overlay').hidden) await prName('Inside it'); else prType('.pg-title', 'Inside it'); await wait(600);
+    d = await inv('load_data'); o.child = d.pages.some((x) => x.title === 'Inside it' && x.parent === root.id);
+    const open = async (t) => { for (let i = 0; i < 4 && q('.pg-edit'); i++) { q('.pg-crumbs .btn').click(); await wait(200); } prCard(t).click(); await wait(300); };
+    await open('Field guide'); [...document.querySelectorAll('.pg-edit button')].find((b) => /^Share…$/.test(b.textContent)).click(); await wait(300);
+    const cv = q('.pf-share canvas'), px = (x, y) => [...cv.getContext('2d').getImageData(x, y, 1, 1).data]; for (let i = 0; i < 60 && px(600, 120).slice(0, 3).join() === '23,27,39'; i++) await wait(100); o.window = ['img', 'text', 'helium', 'web', 'pdf', 'png'].every((k) => q(`[data-pgshare=${k}]`)) && /1 page inside/.test(q('.pf-share').textContent); o.picture = cv.toDataURL('image/png').length > 30000;
+    q('[data-pgshare=text]').click(); await wait(300); q('.pf-share').closest('.overlay').remove();
+    const doc = D.share.doc('page', at), n = d.pages.length, names = D.share.names(doc); o.kind = doc.kind === 'page' && doc.items.pages.length === 2; o.noCards = !JSON.stringify(doc).includes('"cards":["');
+    const packed = await D.sharePack(names); doc.files = packed.files; o.files = names.length === 1 && Object.keys(doc.files).length === 1;
+    const r = await D.share.addWithFiles(JSON.parse(JSON.stringify(doc))); await wait(700); d = await inv('load_data'); const got = d.pages.slice(n), a = got.find((x) => x.title === 'Field guide'), b = got.find((x) => x.title === 'Inside it');
+    o.opened = !r.error && got.length === 2 && a && b && b.parent === a.id && a.id !== root.id && a.cover === 'river' && a.icon === '🦊' && /data-kind="warn"/.test(a.html); const f = a && /data-file="([^"]+)"/.exec(a.html); o.ownPicture = !!f && f[1] !== names[0];
+    const bad = JSON.parse(JSON.stringify(doc)); bad.files = {}; bad.items.pages[0].html = '<p>x</p><img src=x onerror="window.pgBad=1"><script>1</script><a href="javascript:1">y</a>'; bad.items.pages[0].title = 'Forged'; bad.items.pages[0].parent = 'nowhere'; await D.share.addWithFiles(bad); await wait(500); const fg = (await inv('load_data')).pages.find((x) => x.title === 'Forged'); o.forged = !!fg && !/onerror|script|javascript/i.test(fg.html) && !window.pgBad; o.refused = !!D.share.add({ ...doc, items: { pages: 7 } }).error;
+    await check('Sharing a page (3.7.0): picture, text, a Helium file with the pages inside it and their pictures, opened again; what is forged is cleaned', Object.values(o).every(Boolean), JSON.stringify(o) + (r.error || ''));
+  });
+
+  await safe('Graph with pages (3.7.0): pages are squares joined to the ones inside them, one project at a time, and open their page', async () => {
+    const o = {}, D = window.heliumDiagnostics; q('[data-mode=library]').click(); await wait(200); q('[data-lib-tab=graph]').click(); await wait(500); const g = D.graph(); o.pages = g.pages >= 4 && g.under >= 2 && /page/.test(g.note);
+    q('.gr-node[data-page]').dispatchEvent(new MouseEvent('click', { bubbles: true })); await wait(500); o.opens = !!q('.pg-edit') || !!q('.pg-title'); q('[data-mode=library]').click(); await wait(200); q('[data-lib-tab=shelves]').click(); await wait(150);
+    await check('Graph with pages (3.7.0): pages are squares joined to the ones inside them, one project at a time, and open their page', Object.values(o).every(Boolean), JSON.stringify([o, g]));
+  });
+
+  await safe('Books (3.7.0): free books from every collection as they come, one down does not stop the rest; a subject, more, a download that reads offline', async () => {
+    const o = {}, D = window.heliumDiagnostics, until = async (f) => { for (let i = 0; i < 80 && !f(); i++) await wait(100); return f(); };
+    q('[data-mode=library]').click(); await wait(200); q('[data-lib-tab=online]').click(); await wait(300); if (q('.lit-off')) { q('.lit-off .btn').click(); await wait(300); }
+    const papers = !!q('#lit-q'); q('.lit-switch [data-lit=books]').click(); await wait(300); o.switch = papers && !!q('#bw-q') && !q('#lit-q') && document.querySelectorAll('.bw-sub').length > 20 && document.querySelectorAll('[data-book-source]').length === 5 && !D.books().items.length;
+    q('#bw-q').value = 'origin'; q('#bw-q').dispatchEvent(new Event('input')); q('form.lib-bar').requestSubmit(); await until(() => D.books().for && !D.books().busy); let b = D.books(); const from = (s) => b.items.filter((x) => x.source === s).length;
+    o.found = from('archive') >= 3 && from('openlibrary') === 1 && from('wikisource') === 1 && b.items.some((x) => x.title === 'Frankenstein') && !b.items.some((x) => /new book|catalogue record|Part 1/.test(x.title)); o.down = b.notes.length === 1 && /OAPEN/.test(b.notes[0]); o.once = b.items.filter((x) => x.title === 'Frankenstein').length === 1;
+    const n = b.items.length; q('#bw-more').click(); await until(() => D.books().page === 2 && !D.books().busy); b = D.books(); o.more = b.items.length > n && b.items.length === new Set(b.items.map((x) => x.title)).size;
+    const card = () => [...document.querySelectorAll('.bw')].find((x) => /Yellow Wallpaper/.test(x.textContent)); card().click(); await wait(200); o.about = /Charlotte Gilman/.test(q('.bw-pop').textContent) && /1892/.test(q('.bw-pop').textContent) && document.activeElement.textContent === 'Download';
+    q('.bw-pop .btn.primary').click(); await until(() => card() && card().dataset.st === 'have'); const it = (await (async () => { await wait(500); return inv('load_data'); })()).library.items.find((x) => x.title === 'The Yellow Wallpaper'); o.saved = !!it && it.ext === 'epub' && it.shelf === 'Books' && it.origin.source === 'wikisource';
+    card().click(); await wait(900); o.reads = /first book anyone kept/.test((q('.lib-page') || {}).textContent || ''); const back = [...document.querySelectorAll('.lib-bar .btn')].find((x) => x.textContent === '← Library'); if (back) back.click(); await wait(200);
+    q('[data-lib-tab=online]').click(); await wait(300); o.stays = D.books().on && D.books().items.length === b.items.length; [...document.querySelectorAll('.bw-head .btn')][0].click(); await wait(200); o.mine = /Books you have downloaded/.test(q('#bw-body').textContent) && !!card();
+    q('[data-subject=botany]').click(); await until(() => D.books().for === 'Botany' && !D.books().busy); o.subject = D.books().items.length > 2 && !D.books().items.some((x) => x.source === 'wikisource');
+    q('[data-book-source=oapen]').click(); await wait(400); o.off = (await inv('load_data')).settings.prefs.bookSources.oapen === false; q('[data-book-source=oapen]').click();
+    q('.bw-head .btn').click(); await wait(150); q('.lit-switch [data-lit=papers]').click(); await wait(200); o.papers = !!q('#lit-q'); q('[data-lib-tab=shelves]').click(); await wait(150);
+    await check('Books (3.7.0): free books from every collection as they come, one down does not stop the rest; a subject, more, a download that reads offline', Object.values(o).every(Boolean), JSON.stringify([o, b.notes, b.items.map((x) => x.source + ':' + x.title)]));
+  });
+
+  await safe('Games (3.7.0): played large and put back with the game as it was; tic-tac-toe and Four in a row for two people', async () => {
+    const o = {}, open = !q('#widgets').hidden && q('#widgets').offsetParent; if (!open) { q('#btn-widgets').click(); await wait(500); }
+    const tab = async (id) => { for (const g of document.querySelectorAll('.g-group')) { if (q(`.g-tab[data-game=${id}]`)?.offsetParent) break; g.click(); await wait(80); } q(`.g-tab[data-game=${id}]`).click(); await wait(200); };
+    const two = async (id) => { const s = q(`.g-pane[data-game=${id}] select`); s.value = 'two'; s.dispatchEvent(new Event('change')); await wait(150); };
+    await tab('four'); await two('four'); const small = q('.g-pane[data-game=four]').getBoundingClientRect().width; q('.g-large').click(); await wait(300); o.large = !!q('.game-big') && q('.g-pane[data-game=four]').getBoundingClientRect().width > small * 1.4 && !!q('.gb-hold');
+    for (const c of [3, 4, 3, 4, 3, 4, 3]) { document.querySelectorAll('.fo-col')[c].click(); await wait(120); } o.four = /wins|won/i.test(q('.fo-note').textContent); const note = q('.fo-note').textContent;
+    keyDown(document.body, 'Escape'); await wait(300); o.back = !q('.game-big') && !q('.gb-hold') && !!q('#widgets .g-pane') && q('.fo-note').textContent === note;
+    await tab('xo'); await two('xo'); for (const c of [0, 4, 1, 8, 2]) { document.querySelectorAll('.xo-cell')[c].click(); await wait(80); } o.xo = /wins|won/i.test(q('.g-pane[data-game=xo]').textContent);
+    for (const id of ['four', 'xo']) { await tab(id); const s = q(`.g-pane[data-game=${id}] select`); s.value = s.options[0].value; s.dispatchEvent(new Event('change')); await wait(80); } if (!open) { q('#btn-widgets').click(); await wait(200); }
+    await check('Games (3.7.0): played large and put back with the game as it was; tic-tac-toe and Four in a row for two people', Object.values(o).every(Boolean), JSON.stringify([o, note]));
+  });
+
+  await safe('Your name under Private (3.7.0): not in Settings, not in the greeting, not in the page at all', async () => {
+    const o = {}; q('[data-mode=settings]').click(); await wait(300); const inp = [...document.querySelectorAll('#view input[type=text], #view input:not([type])')].find((i) => /name/i.test(i.closest('.set-row')?.textContent || '')); o.field = !!inp; const was = inp ? inp.value : '';
+    if (inp) { inp.value = 'Zebedee'; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); } await wait(300); q('[data-mode=desktop]').click(); await wait(300); o.greets = /Zebedee/.test(q('.hd-greet').textContent);
+    q('#btn-private').click(); await wait(400); const seen = () => /Zebedee/.test(document.body.innerHTML) || [...document.querySelectorAll('input, textarea')].some((i) => /Zebedee/.test(i.value)); o.desktop = !seen(); q('[data-mode=settings]').click(); await wait(300); o.settings = !seen(); q('#btn-private').click(); await wait(300); [...document.querySelectorAll('.overlay button')].find((b) => b.textContent === 'Show' && b.offsetParent).click(); await wait(500);
+    q('[data-mode=settings]').click(); await wait(300); const again = [...document.querySelectorAll('#view input')].find((i) => i.value === 'Zebedee'); o.comesBack = !!again; if (again) { again.value = was; again.dispatchEvent(new Event('input', { bubbles: true })); again.dispatchEvent(new Event('change', { bubbles: true })); } await wait(200); q('[data-mode=calendar]').click(); await wait(150);
+    await check('Your name under Private (3.7.0): not in Settings, not in the greeting, not in the page at all', Object.values(o).every(Boolean), JSON.stringify(o));
   });
 
   await safe('Library documents: Link to item works when several items match (3.1)', async () => {
@@ -5898,7 +6062,7 @@
     const H = () => window.heliumDiagnostics.habits();
     const added = H().length === 1 && H()[0].name === 'Read 20 pages';
     q('.hd-card.hd-habits .hb-dot.today').click(); await wait(150);
-    const ticked = H()[0].log.length === 1 && H()[0].streak === 1 && /1 of 1 today/.test(q('.hd-card.hd-habits').textContent);
+    const ticked = H()[0].log.length === 1 && H()[0].streak === 1 && /1 of 1 today/.test(q('.hd-card.hd-habits').textContent) && q('.hd-card.hd-habits') === card && !!card.querySelector('.hd-grip') && !!card.querySelector('.hd-dots'); // the same card, with its handles (3.7.0)
     const inWidgets = (q('#btn-widgets').click(), await wait(300), !!q('#widgets-body .hb .hb-row'));
     q('#widgets-close').click(); await wait(100);
     // high contrast and less motion from Settings

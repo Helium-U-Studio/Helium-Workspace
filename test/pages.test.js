@@ -1,6 +1,7 @@
 // Projects (3.1): pages, columns, the tree, the Backlog, the Overview and the Roadmap's scale
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const quick = require('./quick.js');
 const P = require('../web/pages.js');
 
 let n = 0;
@@ -150,5 +151,5 @@ test('ten thousand pages and cards stay quick', () => {
   const t = performance.now();
   P.cleanPages(p, new Map([['w', cols]])); P.nest(p, 'p9000', 'p3', null); P.toColumn(p, 'p1', 'b', null);
   P.sortRows(Array.from({ length: 10000 }, (_, i) => row(`r${i}`, { due: `2027-01-${String((i % 28) + 1).padStart(2, '0')}` })), 'due', 'asc');
-  assert.ok(performance.now() - t < 1500, `${Math.round(performance.now() - t)} ms`);
+  quick(t, 1500);
 });

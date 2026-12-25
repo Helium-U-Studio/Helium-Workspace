@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const quick = require('./quick.js');
 const { sudoku, blocks, four, words, spot } = require('../web/games2.js');
 
 const seeded = (seed) => () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
@@ -9,13 +10,13 @@ test('sudoku: a full board is valid, every puzzle has one solution and the right
     const full = sudoku.fill(seeded(seed));
     assert.ok(sudoku.solved(full), `seed ${seed}: full board valid`);
     for (const level of sudoku.LEVELS) {
-      const t = Date.now();
+      const t = performance.now();
       const p = sudoku.make(level, seeded(seed * 7));
       assert.strictEqual(sudoku.count(p.puzzle, 2), 1, `seed ${seed} ${level}: unique`);
       const givens = p.puzzle.filter(Boolean).length;
       assert.ok(givens >= { easy: 40, medium: 32, hard: 26 }[level], `${level}: ${givens} givens`);
       assert.ok(p.puzzle.every((v, i) => !v || v === p.solution[i]), 'givens match the solution');
-      assert.ok(Date.now() - t < 3000, `${level} made in ${Date.now() - t} ms`);
+      quick(t, 3000, level);
     }
   }
 });

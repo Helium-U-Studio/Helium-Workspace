@@ -2,6 +2,7 @@
 // The assistants' editing rules (3.3, decision 048): web/assist-text.js, assist-kinds.js, assist.js
 const test = require('node:test');
 const assert = require('node:assert');
+const quick = require('./quick.js');
 const T = require('../web/assist-text.js');
 const { KINDS, AREAS } = require('../web/assist-kinds.js');
 const A = require('../web/assist.js');
@@ -56,7 +57,7 @@ test('assist text: Markdown becomes rich text, with nothing in it able to run or
   assert.deepStrictEqual(T.toHtml('![one](picture:2) ![no](picture:9)', ['<img 1>', '<img 2>']), { html: '<p><img 2> no</p>', used: 1 });
   assert.strictEqual(h('snake_case_name and 2 * 3 * 4'), '<p>snake_case_name and 2 * 3 * 4</p>');
   assert.strictEqual(T.line('a\u202Eb\u0000\n c', 10), 'ab c', 'no control characters, no reversed text, one line');
-  const t0 = Date.now(); T.toHtml('*'.repeat(20000)); T.toHtml('['.repeat(20000)); T.toHtml('`'.repeat(5000)); T.toHtml('| '.repeat(5000)); assert.ok(Date.now() - t0 < 3000, 'odd input does not hang it');
+  const t0 = performance.now(); T.toHtml('*'.repeat(20000)); T.toHtml('['.repeat(20000)); T.toHtml('`'.repeat(5000)); T.toHtml('| '.repeat(5000)); quick(t0, 3000, 'odd input does not hang it');
 });
 
 test('assist: a card and every one of its drop-down lists', () => {
@@ -265,9 +266,9 @@ test('assist: finding, with words, containers, dates and pages of results; sheet
 
 test('assist: a question with 10,000 cards in the data stays quick', () => {
   const d = data(); for (let i = 0; i < 10000; i++) d.events.push(card(`z${i}`, `Card ${i}`, 'l1', { order: i + 3 }));
-  const t0 = Date.now();
+  const t0 = performance.now();
   run(d, Array.from({ length: 100 }, (_, i) => ({ action: 'update', kind: 'card', id: `z${i}`, fields: { priority: 'High', category: 'Work' } })));
-  const ms = Date.now() - t0;
-  assert.ok(ms < 5000, `${ms} ms`);
+  const ms = Math.round(performance.now() - t0);
+  quick(t0, 5000);
   console.log(`# 100 changes among 10,000 cards: ${ms} ms`);
 });

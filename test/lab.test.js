@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const quick = require('./quick.js');
 const L = require('../web/lab.js');
 const T = require('../web/traits.js');
 
@@ -39,9 +40,9 @@ test('sequences: ORFs on both strands with 1-based positions; Tm', () => {
   // a long random sequence finishes quickly
   let rnd = 7;
   const big = Array.from({ length: 200000 }, () => 'ACGT'[(rnd = (rnd * 1103515245 + 12345) % 2147483648) % 4]).join('');
-  const t = Date.now();
+  const t = performance.now();
   L.orfs(big, { minAa: 50 });
-  assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
+  quick(t, 3000);
   assert.strictEqual(L.tm('ATGC'), 12, 'Wallace: 2(A+T) + 4(G+C)');
   assert.ok(close(L.tm('ATGCATGCATGCATGCATGC'), 64.9 + (41 * (10 - 16.4)) / 20));
 });

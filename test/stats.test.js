@@ -1,5 +1,6 @@
 // The statistics against R 4.3.3 (test/data/stats-r.json, printed by test/data/stats-r.R).
 const test = require('node:test'), assert = require('node:assert');
+const quick = require('./quick.js');
 const fs = require('node:fs'), path = require('node:path');
 const S = require('../web/stats.js');
 const R = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'stats-r.json'), 'utf8'));
@@ -71,7 +72,7 @@ test('the quick normal curve is the exact one', () => {
 });
 test('ten groups are compared in no time', () => {
   const g = Array.from({ length: 10 }, (_, i) => Array.from({ length: 20 }, (_, j) => Math.sin(i * 7 + j * 3) + i * 0.1));
-  for (const how of Object.keys(S.POST)) { const t = Date.now(); S.posthoc(g, how); assert.ok(Date.now() - t < 1500, `${how}: ${Date.now() - t} ms`); }
+  for (const how of Object.keys(S.POST)) { const t = performance.now(); S.posthoc(g, how); quick(t, 1500, how); }
 });
 test('Shapiro-Wilk', () => {
   for (const [k, v] of [['sw3', [1, 2, 4]], ['sw4', A], ['sw7', E1], ['sw16', G4.flat()], ['swExp', Array.from({ length: 40 }, (_, i) => Number((-Math.log(1 - (i + 0.5) / 40)).toFixed(4)))]]) { const r = S.shapiro(v); same(k, [r.stat, r.p], 1e-5); }

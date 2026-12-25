@@ -1,5 +1,6 @@
 // Plate reader files (web/plate.js), in the layouts machines write.
 const test = require('node:test'), assert = require('node:assert');
+const quick = require('./quick.js');
 const P = require('../web/plate.js');
 const short = (r) => [r.layout, r.wells.join(), r.times && r.times.map((t) => Number(t.toFixed(4))), r.data[r.wells[0]]];
 
@@ -30,7 +31,7 @@ test('to a sheet: replicate columns, blanks taken off', () => {
   assert.deepStrictEqual(P.toRows(P.read('Well,OD\nA1,1\nA2,2\nA3,3'), { A1: 'x', A2: 'x', A3: 'y' }), [['x', 'y'], ['1', '3'], ['2', '']]); assert.deepStrictEqual(P.toRows(p, {}), []);
 });
 test('anything else is refused in words, and quickly', () => {
-  for (const t of ['', 'hello', '1,2,3\n4,5,6', '\u0000\u0001\u0002', '{"a":1}', 'x'.repeat(200000), 'a,b\n'.repeat(20000)]) { const t0 = Date.now(); assert.match(P.read(t).error || '', /No wells were found/); assert.ok(Date.now() - t0 < 1500); }
+  for (const t of ['', 'hello', '1,2,3\n4,5,6', '\u0000\u0001\u0002', '{"a":1}', 'x'.repeat(200000), 'a,b\n'.repeat(20000)]) { const t0 = performance.now(); assert.match(P.read(t).error || '', /No wells were found/); quick(t0, 1500); }
   let seed = 9; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, bits = ['A1', 'B2', 'H12', '1', '2', '3', '0.5', 'Time', '0:10:00', ',', ',', ',', '\t', ';', '\n', '\n', 'A', 'B', '"', '<>', ''];
   for (let i = 0; i < 3000; i++) { const r = P.read(Array.from({ length: 60 }, () => bits[Math.floor(rnd() * bits.length)]).join('')); if (!r.error) for (const w of r.wells) assert.strictEqual(r.data[w].length, r.times ? r.times.length : r.data[r.wells[0]].length); }
 });

@@ -491,3 +491,14 @@ By hand, on Windows and on a Mac:
 
 **Leaks**: open and close Widgets 100 times with the weather on, then let it rest: `heliumDiagnostics.wxSky().draws` must not rise
 with the panel closed, and Task Manager must show no growth. Do the same with a sheet and its graph.
+
+## 3.7.1: places, sharper backgrounds, Read aloud
+- **Unit**: `test/places.test.js` (every place in every light painted to the end; nobody in them; how fast things move; nothing appears in view; ribbons and stars of the painted skies), `test/cities.test.js`, `test/wall.test.js` (a saved `ocean` becomes `valley`), and `cargo test` for `aloud.rs`.
+- **In the app**: "Cities and places (3.7.0, 3.7.1)", "Living backgrounds and memory (3.7.0)", "Read aloud, spoken by Helium itself (3.7.1)" (with a stand-in for the voice).
+- **By hand, on Windows** (the voice cannot be tested elsewhere):
+  1. Open a note with some text and press 🔊. The voice is clear, without an echo.
+  2. Press Pause, then Play: it goes on with the same sentence. Press Stop: it is quiet at once.
+  3. Choose another voice and another speed while it reads. Both are heard from the next sentence.
+  4. Open a PDF, press Read aloud, go to another section: it stops.
+- **By hand, backgrounds**: Desktop › Background. Choose each one in the light and in the dark theme. The picture is sharp, moves evenly, and nobody is in it. The computer's Task Manager shows the fast graphics card at work with Moving background on Smooth.
+- **Leaks**: choose all 22 backgrounds four times over. `heliumDiagnostics.city()` holds one painting at most, and memory settles after the second round.

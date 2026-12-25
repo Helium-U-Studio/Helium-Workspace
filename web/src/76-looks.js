@@ -19,23 +19,26 @@
   // lets all of them go; nothing runs while the window is minimised.
   const LOOKS = [['current', 'Helium'], ['glass', 'Glass'], ['water', 'Water']];
   const LOOK_CLEAR = [['clear', 'Clear'], ['balanced', 'Balanced'], ['frosted', 'Frosted']];
-  // how a moving background is drawn: [ms between drawings, share of the screen's pixels]. It starts
-  // at the first and goes down a step when the computer cannot keep up. Never far down: it should
-  // stay sharp (3.4.0 went to 0.4 on every computer, by mistake). Drawings are counted in the
-  // screen's own frames (3.6): a timer of 33 ms fell now two, now three frames apart, and looked it
-  const WALL_STEPS = [[1000 / 60, 1], [1000 / 30, 1], [50, 1], [50, 0.75]];
-  const WALL_NO_CARD = [120, 0.5]; // the "graphics card" is the processor
-  const WALL_AGAIN_MS = 60 * 1000; // a step up is tried again after this, then after twice as long…
+  // How a moving background is drawn: [ms between drawings, at most this many pixels wide]. It starts at the first and goes down a step
+  // when the graphics card cannot keep up: first a little smaller (and sharpened, WALL_COPY), and only then fewer drawings, since a
+  // stutter is seen sooner than a softer line (3.7.1; before, it was half as many at once, and then 20 a second at three quarters
+  // of the size). Steps that are the same on this screen are left out (wallSteps). Drawings are counted in the screen's own
+  // frames (3.6): a timer of 33 ms fell now two, now three frames apart, and looked it
+  const WALL_STEPS = [[1000 / 60, 3840], [1000 / 60, 2560], [1000 / 60, 1920], [1000 / 30, 2560], [1000 / 30, 1920], [1000 / 30, 1440]];
+  const WALL_NO_CARD = [120, 3840, 0.5]; // the "graphics card" is the processor: half the size too
+  const WALL_AGAIN_MS = 10 * 1000; // a step up is tried again after this, then after twice as long…
+  const WALL_AGAIN_MOST_MS = 2 * 60 * 1000; // …but never later than this
+  const WALL_START_MS = 4000; // so long after Helium, a background or a look has just been opened nothing is judged
+  const WALL_LOOK_AT = 60; // drawings looked at before it is judged
+  const WALL_LATE = 0.35; // share of them that came late: too much
   const WALL_ELSEWHERE_MS = 1000 / 30; // outside the Desktop fewer drawings do
   const WALL_BEHIND_MS = 50; // …and fewer still behind another program's window
-  const WALL_SHARE = 0.4; // of the time between two drawings, what the graphics card may work on one: the rest is for the page
+  const WALL_SHARE = 0.35; // of the time between two drawings: if the graphics card works less than this on one, late ones are not its fault
   const WALL_LOOK_MS = 250; // where the panes are is asked again this often, besides after every change
   // It never waits for what you do. For this long after a scroll or a press its speed is only not
   // judged: a late drawing then says nothing about the computer
   const WALL_BUSY_MS = 160;
   const WALL_PRESS_MS = 450;
-  const WALL_FULL_W = 3840; // living wallpapers are drawn at the screen's own size, up to this…
-  const WALL_LESS_W = 2560; // …or up to this once the graphics card had to be asked for less
   const WALL_BEHIND_W = 480; // what is only seen softly, through a card
   const WALL_PIC_W = 2048; // your own picture, at most this wide on the graphics card
   const WALL_GAS = 0.7; // the night sky's gas has no hard edges, so it is kept a little smaller
@@ -44,7 +47,7 @@
   const WALL_DAY_MS = 5 * 60 * 1000; // a still picture of a living wallpaper follows the clock this often
   const WALL_PANES = 80; // panes drawn at once; more than a full Desktop has
   const WALL_SPARE = 260; // px of cards drawn above and below what is seen, for a fast scroll
-  const WALL_SLOW_MS = 13; // drawings this much later than asked for, for a while: draw less
+  const WALL_SLOW_MS = 13; // a drawing this much later than asked for is late
   const WALL_FIXED = '.sidebar, body.look-glass:not(.fs-hide) > .titlebar, body.sheet > #view';
   const WALL_CARDS = '.hd-card, .hd-find, .hd-act, .web-bar, .pj-strip, .dt-panel';
   const seeThroughMQ = window.matchMedia('(prefers-reduced-transparency: reduce)');
@@ -53,7 +56,7 @@
   const lookSet = () => (LOOKS.some(([k]) => k === state.settings.look) ? state.settings.look : 'current');
   const lookNow = () => (state.settings.contrast === 'high' || seeThroughMQ.matches ? 'current' : lookSet());
   const lookClear = () => (LOOK_CLEAR.some(([k]) => k === state.settings.lookClear) ? state.settings.lookClear : 'balanced');
-  const wall = { box: null, hold: null, back: null, cards: null, gl: null, raf: 0, timer: 0, day: 0, time: 40, last: 0, scale: 1, slow: 0, prev: 0, frame: 0, hz: 1000 / 60, skip: 0, measured: 0, every: 1000 / 60, due: 1000 / 60, level: 0, since: 0, again: WALL_AGAIN_MS, noCard: false, media: null, parked: 0, draws: 0, broken: false, watch: null, settle: 0, blurred: false, busy: 0, follow: 0, lay: true, fixed: [], move: null };
+  const wall = { box: null, hold: null, back: null, cards: null, gl: null, raf: 0, timer: 0, day: 0, time: 40, last: 0, scale: 1, cap: 3840, seenN: 0, lateN: 0, from: 0, shown: 0, shownAt: 0, rate: 0, prev: 0, frame: 0, hz: 1000 / 60, skip: 0, measured: 0, every: 1000 / 60, due: 1000 / 60, level: 0, since: 0, again: WALL_AGAIN_MS, noCard: false, media: null, parked: 0, draws: 0, broken: false, watch: null, settle: 0, blurred: false, busy: 0, follow: 0, lay: true, fixed: [], move: null };
 
   function lookApply() {
     const look = lookNow(), b = document.body.classList;
@@ -83,6 +86,7 @@
     // every section but the Desktop lies on one sheet; a part of a split view lies on its window's
     document.body.classList.toggle('sheet', look !== 'current' && state.mode !== 'desktop' && !PANE);
     if (!on) return wallPark();
+    wall.from = performance.now() + WALL_START_MS;
     clearTimeout(wall.parked); wall.parked = 0;
     if (wall.box && !wall.box.isConnected) { document.body.prepend(wall.box); wall.lay = true; }
     if (!wall.box) { wall.box = el('div'); wall.box.id = 'wall'; wall.box.setAttribute('aria-hidden', 'true'); document.body.prepend(wall.box); }
@@ -366,7 +370,12 @@ void main(){ vec3 c;
   gl_FragColor = vec4(mix(clamp(c, 0., 1.), bg, dim), 1.); }`;
   const WALL_BLUR = `precision highp float; varying vec2 v; uniform sampler2D src; uniform vec2 step_;
 void main(){ vec2 p = vec2(v.x, 1. - v.y); vec4 c = texture2D(src, p) * .204; c += (texture2D(src, p + step_ * 1.41) + texture2D(src, p - step_ * 1.41)) * .304; c += (texture2D(src, p + step_ * 3.29) + texture2D(src, p - step_ * 3.29)) * .094; gl_FragColor = c; }`;
-  const WALL_COPY = 'precision mediump float; varying vec2 v; uniform sampler2D src; void main(){ gl_FragColor = vec4(texture2D(src, vec2(v.x, 1. - v.y)).rgb, 1.); }';
+  // The picture on the canvas. Drawn smaller than the screen it is made larger here, and its lines are sharpened (crisp, 0 to 1),
+  // never beyond what lies round a point, so that no bright rims appear
+  const WALL_COPY = `precision mediump float; varying vec2 v; uniform sampler2D src; uniform vec2 one; uniform float crisp;
+void main(){ vec2 p = vec2(v.x, 1. - v.y); vec3 c = texture2D(src, p).rgb;
+  if (crisp > .02) { vec3 a = texture2D(src, p + vec2(one.x, 0.)).rgb, b = texture2D(src, p - vec2(one.x, 0.)).rgb, d = texture2D(src, p + vec2(0., one.y)).rgb, e = texture2D(src, p - vec2(0., one.y)).rgb, low = min(c, min(min(a, b), min(d, e))), high = max(c, max(max(a, b), max(d, e))); c = clamp(c + (c - (a + b + d + e) * .25) * 1.5 * crisp, low, high); }
+  gl_FragColor = vec4(c, 1.); }`;
   // One pane: a rectangle a little larger than it (`grow`: its shadow), so nothing is worked out
   // where there is no pane. p is in the canvas's own CSS pixels; `org` is where the canvas is in
   // the window, `win` the window's size: the wallpaper is found through them.
@@ -409,7 +418,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   // one canvas with its programs and textures. Contexts cannot share, so each has the wallpaper
   function wallLayer() {
     const canvas = el('canvas');
-    const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
+    const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: state.settings.wallPace === 'calm' ? 'low-power' : 'high-performance' });
     if (!gl) return null;
     const program = (vert, frag) => {
       const p = gl.createProgram();
@@ -425,6 +434,8 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     };
     const layer = { canvas, gl, program, scene: null, next: null, side: gl.getExtension('KHR_parallel_shader_compile'), tex: {}, pic: null, stale: true, seen: null, made: '', clock: gl.getExtension('EXT_disjoint_timer_query'), asked: null, ms: 0 };
     const info = gl.getExtension('WEBGL_debug_renderer_info');
+    // "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x2503) Direct3D11 vs_5_0 ps_5_0, D3D11)" -> "NVIDIA GeForce RTX 3060"
+    layer.card = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)).replace(/^ANGLE \([^,]*, (.*)\)$/, '$1').replace(/\s*(\(0x|Direct3D|OpenGL|Metal|,).*$/i, '').replace(/^ANGLE Metal Renderer: /i, '').trim().slice(0, 60) : '';
     layer.noCard = !!info && /swiftshader|llvmpipe|softpipe|basic render|software/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
     // all are started before the first is asked about: the driver works on them side by side
     Object.assign(layer, { paper: program(WALL_VERT, WALL_PAPER), blur: program(WALL_VERT, WALL_BLUR), base: program(WALL_VERT, WALL_BASE), rows: program(WALL_VERT, WALL_ROWS), pane: program(WALL_PANE_VERT, WALL_PANE), copy: program(WALL_VERT, WALL_COPY) });
@@ -461,7 +472,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
       if (!wall.back) {
         const back = wallLayer();
         if (!back) throw new Error('no WebGL');
-        Object.assign(wall, { back, gl: back.gl, slow: 0, lay: true, noCard: back.noCard });
+        Object.assign(wall, { back, gl: back.gl, lay: true, noCard: back.noCard, from: performance.now() + WALL_START_MS });
         wallStep(wall.level);
         wall.box.append(back.canvas);
         wall.watch = new ResizeObserver((all) => wallLater(all.some((x) => x.target === wall.box)));
@@ -581,7 +592,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     cols.forEach((c, i) => gl.uniform3f(u(`c${i}`), ...c));
     for (const [name, v] of [['kind', kind], ['t', t], ['asp', asp], ['night', night], ['px', 1 / h], ['day', light ? 1 : 0]]) gl.uniform1f(u(name), v);
     if (kind === 11 && u('fly[0]')) { const f = Wall.lanterns(t, asp, light ? 0 : night); gl.uniform4fv(u('fly[0]'), f.fly); gl.uniform2fv(u('band[0]'), f.band); }
-    if (mode) cityDress(layer, u, WALL_SCENES[kind].city, mode);
+    if (mode) cityDress(layer, u, WALL_SCENES[kind].city, mode, t);
     else if (layer.art && layer.art.tex.flow) [['art', 4], ['flow', 5]].forEach(([name, i]) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, layer.art.tex[name]); gl.uniform1i(u(name), i); });
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, layer.grain); gl.uniform1i(u('noise'), 1);
   }
@@ -595,7 +606,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   }
   function wallPartsUsed(layer, u) {
     const { gl, tex } = layer;
-    [['base', 2], ['rows', 3]].forEach(([name, i]) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex[name] ? tex[name].tex : null); gl.uniform1i(u(name), i); });
+    [['base', 2], ['rows', 3]].forEach(([name, i]) => { if (!u(name)) return; gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex[name] ? tex[name].tex : null); gl.uniform1i(u(name), i); });
   }
   function wallPaper(layer, w, h) {
     const gl = layer.gl, bg = wallBg(), asp = w / h, live = bg.kind === 'live';
@@ -604,12 +615,15 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     if (bg.kind === 'video' && !film) return false;
     // seen by itself, or through clear glass: every pixel. Seen softly: fewer do as well
     const sharp = (live && layer === wall.back) || wallGlass().clear > 0.25, light = wallLight();
-    const wide = Math.max(64, Math.min(w * Math.min(2, window.devicePixelRatio || 1) * wall.scale, bg.kind === 'default' || bg.kind === 'gradient' ? 480 : !sharp ? WALL_BEHIND_W : bg.kind === 'image' ? WALL_PIC_W : wall.level && !Cities.IDS.includes(bg.live) ? WALL_LESS_W : WALL_FULL_W));
-    const to = wallTarget(layer, 'sharp', Math.round(wide), Math.max(1, Math.round(wide / asp)));
+    const wide = Math.max(64, Math.min(w * Math.min(2, window.devicePixelRatio || 1) * wall.scale, bg.kind === 'default' || bg.kind === 'gradient' ? 480 : !sharp ? WALL_BEHIND_W : bg.kind === 'image' ? WALL_PIC_W : wall.cap));
+    // In the Helium look nothing else needs the picture: it is drawn straight on the canvas, without a copy, when it has its size
+    const [cw, ch] = wallPixels(w, h); layer.direct = live && layer === wall.back && lookNow() === 'current' && !bg.blur && wide >= cw - 1;
+    const to = layer.direct ? { fb: null, w: cw, h: ch } : wallTarget(layer, 'sharp', Math.round(wide), Math.max(1, Math.round(wide / asp)));
+    if (layer.direct) wallSheet(layer, w, h);
     let id = bg.live; if (live && wallBad.has(3 + Wall.LIVE.findIndex(([k]) => k === id))) id = 'aurora';
     const hour = wallHour(bg), kind = live ? 3 + Wall.LIVE.findIndex(([k]) => k === id) : bg.kind === 'image' || film ? 2 : bg.kind === 'gradient' ? 1 : 0;
     const programs = wallPrograms(layer, kind); if (!programs) { if (!wall.raf) wall.raf = requestAnimationFrame(wallDraw); return false; } // the driver works on them; what was there stays until then
-    const town = live && WALL_SCENES[kind] ? WALL_SCENES[kind].city : '', mode = town ? Cities.modeAt(hour, light) : '', own = town ? Cities.look(town, mode) : null; // a city has its own light
+    const town = live && WALL_SCENES[kind] ? WALL_SCENES[kind].city : '', mode = town ? Cities.modeAt(hour, light, town) : '', own = town ? Cities.look(town, mode) : null; // a city has its own light
     if (town ? !cityFor(layer, town, mode, wide) : !wallArtFor(layer, kind, light)) return false; // a painting is ready in a second or two, and asks for a new drawing itself (76g)
     const cols = own ? own.cols : live ? Wall.colours(id, hour, light).map((c) => c.map((x) => x / 255)) : [bg.kind === 'gradient' ? wallRgb(bg.a) : wallVar('--accent'), wallRgb(bg.b), [0, 0, 0], [0, 0, 0]];
     const night = own ? own.night : live ? (light ? (id === 'twinkle' ? 1 : 0) : Wall.night(hour)) : 0;
@@ -654,10 +668,11 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     return a;
   }
   function wallSoften(layer, w, h) {
+    if (layer.direct) return; // nothing is seen through it
     const bg = wallBg(), own = bg.kind === 'default' || bg.kind === 'gradient' ? 0 : bg.blur;
     // the blur you set for the background itself; about four pixels wide for each `k`
     if (own) { const less = Math.max(1, Math.min(8, own / 6)); layer.seen = wallBlur(layer, 'seen', layer.tex.sharp, w, h, less, own / less / 3.8); } else layer.seen = layer.tex.sharp;
-    wallBlur(layer, 'soft', layer.seen, w, h, WALL_SOFT, wallGlass().k);
+    if (lookNow() !== 'current') wallBlur(layer, 'soft', layer.seen, w, h, WALL_SOFT, wallGlass().k);
   }
   // where the panes are: the fixed ones in the window, the cards on the page they scroll with
   function wallMeasure() {
@@ -698,20 +713,23 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     for (const b of panes) { gl.uniform4f(u('box'), b[0], b[1], b[2], b[3]); gl.uniform1f(u('rad'), b[4]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     gl.disable(gl.BLEND);
   }
+  const wallPixels = (w, h) => { const k = Math.min(2, window.devicePixelRatio || 1) * wall.scale; return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))]; };
   // the canvas in its own pixels, ready to be drawn on
   function wallSheet(layer, w, h) {
-    const k = Math.min(2, window.devicePixelRatio || 1) * wall.scale, cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k)), { canvas, gl } = layer;
+    const [cw, ch] = wallPixels(w, h), { canvas, gl } = layer;
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, cw, ch);
   }
   function wallDrawBack(w, h) {
     const layer = wall.back, { gl } = layer;
+    if (layer.direct) return; // it is on the canvas already
     wallSheet(layer, w, h);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     if (wallBg().kind === 'live') { // the others are elements and CSS behind this canvas
       gl.useProgram(layer.copy.p);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, layer.seen.tex); gl.uniform1i(layer.copy.u('src'), 0);
+      const from = layer.seen, more = layer.canvas.width / from.w; gl.uniform2f(layer.copy.u('one'), 1 / from.w, 1 / from.h); gl.uniform1f(layer.copy.u('crisp'), wallBg().blur ? 0 : Math.min(1, Math.max(0, (more - 1) * 2.4)));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     if (wall.fixed.length) wallPanesOn(layer, wall.fixed, [w, h], [0, 0], [w, h]);
@@ -765,24 +783,42 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     try { return draw(); } finally { clock.endQueryEXT(clock.TIME_ELAPSED_EXT); }
   }
   const wallMs = () => (wall.back && wall.back.ms || 0) + (wall.move && wall.cards && wall.cards.ms || 0);
-  function wallStep(level) {
-    wall.level = level; wall.since = performance.now(); wall.slow = 0;
-    const [every, scale] = wall.noCard ? WALL_NO_CARD : WALL_STEPS[level];
-    if (wall.gl) wallStale();
-    wall.every = every; wall.scale = scale;
+  // the steps that differ on this screen
+  function wallSteps() {
+    const wide = window.innerWidth * Math.min(2, window.devicePixelRatio || 1), out = [];
+    for (const [every, cap] of WALL_STEPS) { const w = Math.min(cap, wide), last = out[out.length - 1]; if (!last || last[0] !== every || last[1] !== w) out.push([every, w]); }
+    return out;
   }
-  // Too much work for the graphics card, or drawings that come much later than they were asked for,
-  // many times over: a step down. After a while a step up is tried again, if there is room for it,
-  // since the computer may only have been busy with something else.
+  function wallStep(level) {
+    const steps = wallSteps(); level = Math.max(0, Math.min(steps.length - 1, level));
+    const [every, cap, scale = 1] = wall.noCard ? WALL_NO_CARD : steps[level];
+    wall.level = level; wall.since = performance.now(); wall.seenN = wall.lateN = 0;
+    if (wall.gl) wallStale();
+    wall.every = every; wall.scale = scale; wall.cap = level ? cap : WALL_STEPS[0][1]; // the first step follows the window when it grows
+  }
+  // Drawings that come late, many of them, while the graphics card is busy with them: a step down. When it works little, or has
+  // just been given something new, the page or another program was the reason, and drawing less would only look worse. (What the
+  // card says about its time is not enough by itself: with little to do it runs slowly to save power.) After a while on time
+  // a step up is tried again.
   function wallPace(now) {
-    const gap = now - wall.prev, ms = wallMs();
+    const gap = now - wall.prev;
     wall.prev = now;
-    if (!wall.timer || wall.noCard || gap > 500 || wall.blurred || now < wall.busy) { wall.slow = 0; return; }
-    wall.slow = gap > wall.due + WALL_SLOW_MS || ms > wall.due * WALL_SHARE ? wall.slow + 1 : Math.max(0, wall.slow - 1);
-    if (wall.slow > 15) { if (wall.level < WALL_STEPS.length - 1) { if (wall.up) wall.again *= 2; wall.up = false; wallStep(wall.level + 1); } else wall.slow = 0; } else if (wall.level && now - wall.since > wall.again) {
-      if (ms && ms > WALL_STEPS[wall.level - 1][0] * WALL_SHARE * 0.8) { wall.since = now; return; } // no room for it
-      wall.up = true; wallStep(wall.level - 1);
-    }
+    if (!wall.timer || wall.noCard || gap > 500 || wall.blurred || now < wall.busy || now < wall.from) { wall.seenN = wall.lateN = 0; return; }
+    wall.seenN++; if (gap > wall.due + WALL_SLOW_MS) wall.lateN++;
+    if (wall.seenN < WALL_LOOK_AT) return;
+    const late = wall.lateN / wall.seenN, ms = wallMs(); wall.seenN = wall.lateN = 0;
+    if (late > WALL_LATE && (!ms || ms > wall.due * WALL_SHARE)) {
+      if (wall.level >= wallSteps().length - 1) return;
+      if (wall.up) wall.again = Math.min(WALL_AGAIN_MOST_MS, wall.again * 2);
+      wall.up = false; wallStep(wall.level + 1);
+    } else if (wall.level && late < 0.1 && now - wall.since > wall.again) { wall.up = true; wallStep(wall.level - 1); }
+  }
+  // what is drawn at this moment, in words, for the Background window: size, how often, and by which graphics card
+  function wallAbout() {
+    const layer = wall.back; if (!layer || !wall.gl || wallBg().kind !== 'live') return '';
+    const now = performance.now(); if (wall.shownAt && now - wall.shownAt > 700) { wall.rate = Math.round((wall.draws - wall.shown) / (now - wall.shownAt) * 1000); wall.shown = wall.draws; wall.shownAt = now; } else if (!wall.shownAt) { wall.shown = wall.draws; wall.shownAt = now; }
+    const w = layer.direct ? layer.canvas.width : layer.tex.sharp ? layer.tex.sharp.w : 0, h = layer.direct ? layer.canvas.height : layer.tex.sharp ? layer.tex.sharp.h : 0;
+    return w ? `Drawn at ${w} × ${h}${wall.rate ? `, ${wall.rate} times a second` : ''}${layer.card ? `, by ${layer.card}` : ''}.` : '';
   }
   // The living wallpaper's clock: wherever it can be seen, and motion is allowed. Nothing
   // you do stops it, another window neither (it may be beside Helium, or be a dialog of Helium's own). Stage and the lock screen cover it whole.
@@ -820,7 +856,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
       if (wall.gl && wall.move && e.target === wall.move.wrap) wallLater('scroll'); // what is seen through the cards
     }, { passive: true, capture: true });
     document.addEventListener('pointerdown', () => { wall.busy = Math.max(wall.busy, performance.now() + WALL_PRESS_MS); }, { passive: true, capture: true });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) wallLater(true); wallRun(); });
+    document.addEventListener('visibilitychange', () => { wall.from = performance.now() + WALL_START_MS; if (!document.hidden) wallLater(true); wallRun(); });
     // a press into a player or another page inside Helium takes the focus from this one, not from the app
     window.addEventListener('blur', () => setTimeout(() => { wall.blurred = !document.hasFocus(); }, 0));
     window.addEventListener('focus', () => { wall.blurred = false; });
@@ -851,11 +887,12 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     }
     return box;
   }
-  window.heliumDiagnostics.wall = () => ({ look: lookNow(), on: !!wall.box && wall.box.isConnected, gl: !!wall.gl, broken: wall.broken, draws: wall.draws, panes: wall.panes || 0, moving: !!wall.timer, every: wall.every, level: wall.level, ms: wallMs(), hz: wall.hz, noCard: wall.noCard, size: wall.back ? [wall.back.canvas.width, wall.back.canvas.height, wall.back.tex.sharp ? wall.back.tex.sharp.w : 0] : null, film: !!(wall.media && wall.media.key.startsWith('video') && !wall.media.node.paused), time: wall.time, scale: wall.scale, waiting: !!wall.raf, kind: wallBg().kind });
+  window.heliumDiagnostics.wall = () => ({ look: lookNow(), on: !!wall.box && wall.box.isConnected, gl: !!wall.gl, broken: wall.broken, draws: wall.draws, panes: wall.panes || 0, moving: !!wall.timer, every: wall.every, level: wall.level, ms: wallMs(), hz: wall.hz, noCard: wall.noCard, size: wall.back ? [wall.back.canvas.width, wall.back.canvas.height, wall.back.direct ? wall.back.canvas.width : wall.back.tex.sharp ? wall.back.tex.sharp.w : 0] : null, film: !!(wall.media && wall.media.key.startsWith('video') && !wall.media.node.paused), time: wall.time, scale: wall.scale, cap: wall.cap, steps: wallSteps(), about: wallAbout(), waiting: !!wall.raf, kind: wallBg().kind });
   // the colour on the screen at a point, for the in-app test: drawn and read in one go
   window.heliumDiagnostics.wallPixel = (x, y) => {
     if (!wall.gl) return null;
-    cancelAnimationFrame(wall.raf); wall.lay = true; wallDraw(performance.now());
+    cancelAnimationFrame(wall.raf); wall.lay = true; if (wall.back.direct) wall.back.stale = true; // its canvas is empty once it has been shown
+    wallDraw(performance.now());
     const read = ({ gl, canvas }, px, py, w, h) => { const out = new Uint8Array(4); gl.readPixels(Math.round(px * canvas.width / w), canvas.height - 1 - Math.round(py * canvas.height / h), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out); return [...out]; };
     const under = read(wall.back, x, y, window.innerWidth, window.innerHeight), m = wall.move;
     if (!m || !wall.cards || x < m.left || x >= m.left + m.w || y < m.top || y >= m.top + m.h) return under;

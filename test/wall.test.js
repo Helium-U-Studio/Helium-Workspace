@@ -15,7 +15,7 @@ test('the light theme has clear colours of its own, all light enough for dark wo
     const [top, low] = W.colours(id, h, true), sum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
     assert.ok(sum(top) > 88 && sum(low) > 150, `${id} at ${h}: ${top} ${low}`);
     assert.ok(Math.max(...top) - Math.min(...top) > 60, `${id} at ${h} is pale: ${top}`);
-    if (!['drammen', 'newyork'].includes(id)) assert.notDeepStrictEqual(W.colours(id, h, true), W.colours(id, h)); // a city by day is the same in both themes
+    if (!['drammen', 'newyork', 'damascus'].includes(id)) assert.notDeepStrictEqual(W.colours(id, h, true), W.colours(id, h)); // a city by day is the same in both themes
   }
   assert.strictEqual(W.hourOf(new Date(), false, true), 12);
   assert.deepStrictEqual([W.nameOf('stars', true), W.nameOf('stars', false), W.nameOf('tide', true)], ['Above the clouds', 'Night sky', 'Tide']);

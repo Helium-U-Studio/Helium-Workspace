@@ -516,6 +516,7 @@
       const liveHead = el('h3', 'dcu-h', 'Living');
       const dayRow = el('div', 'dbg-own');
       dayRow.append(el('span', 'set-label', 'Follow the time of day'), switchCtl(bg.day, (v) => { setDeskBg({ day: v }); paint(); }), el('span', 'set-hint', calmMotion() ? 'Standing still, because less motion is on.' : 'Light in the morning, dark at night.'));
+      const about = el('p', 'set-hint dbg-about'), tell = () => { if (!about.isConnected) { clearInterval(ticking); return; } about.textContent = wallAbout(); }, ticking = setInterval(tell, 1000);
       // your own two colours and angle
       const own = el('div', 'dbg-own');
       const colour = (key, label) => { const i = el('input'); i.type = 'color'; i.value = bg[key]; i.setAttribute('aria-label', label); i.oninput = () => setDeskBg({ kind: 'gradient', [key]: i.value }); i.onchange = paint; return i; };
@@ -577,7 +578,7 @@
       const plain = bg.kind === 'default' || bg.kind === 'gradient';
       const blurRow = slide('Blur', 'blur', DESK_BLUR_MAX, bg.blur, (v) => setDeskBg({ blur: v }), plain ? 'For pictures, videos and the living backgrounds.' : 'Of the background itself. Off shows every detail.', plain);
       const glassRow = lookNow() === 'current' ? null : slide('Behind glass', 'glass', 100, Number.isFinite(state.settings.glassBlur) ? state.settings.glassBlur : { clear: 23, balanced: 50, frosted: 75 }[lookClear()], (v) => { state.settings.glassBlur = v; save(); lookApply(); }, 'How blurred the background is behind cards, bars and menus. Off: it shows through clearly.');
-      body.append(el('h3', 'dcu-h', 'Still'), swatches, liveHead, living, ...(bg.kind === 'live' ? [dayRow] : []), own, pic, blurRow, ...(glassRow ? [glassRow] : []), dimRow);
+      body.append(el('h3', 'dcu-h', 'Still'), swatches, liveHead, living, ...(bg.kind === 'live' ? [dayRow, about] : []), own, pic, blurRow, ...(glassRow ? [glassRow] : []), dimRow);
     };
     paint();
     const foot = el('div', 'modal-foot');

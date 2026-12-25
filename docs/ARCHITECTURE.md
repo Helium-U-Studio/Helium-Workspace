@@ -95,7 +95,7 @@ flowchart LR
 | `web/nlevent.js` | 2.8c events in words: end times (ranges, durations, ranges of days, all day) on top of the reminder parser's dates, times and repeats; pure | guess a day or time that was not written |
 | `web/meeting.js` | 2.8c meeting planner: one day's hour slots on this computer's clock and their wall-clock time in other zones (Intl), working-hour marks, skipped hours; pure | fetch time-zone data |
 | `web/review.js` | 2.8c year in review: counts for one year from plain data; pure | read files or the network |
-| `web/speak.js` | 2.8c read aloud: text into sentence-sized pieces; pure | speak (65-read-aloud.js does, with local voices only) |
+| `web/speak.js` | 2.8c read aloud: text into sentence-sized pieces; pure | speak (65-read-aloud.js does, with local voices only; on Windows the sound itself comes from `aloud.rs`, 3.7.1) |
 | `web/importers.js` | 2.8c Trello board exports and Markdown (front matter, wiki links, tables, task lists) into plain records and HTML; pure | add anything (the page previews, then adds), or keep any HTML attribute but `href` on links it made |
 | `web/graph.js` | 2.8c graph of Library links: nodes, edges, filters, cap, and a seeded spring layout run in resumable steps; pure | animate (it settles once) |
 | `web/ambient.js` | 2.8c ambient sounds: seeded noise and burst buffers, the sound list, the saved mix; pure | play (68-ambient.js does, with Web Audio) |
@@ -1985,8 +1985,8 @@ once a picture in `Wall.lanterns` and handed over in fours by height, so that a 
 Firefly meadow (3.6.0) keeps sky and woods in `base`; grass, fireflies and butterflies move. A glow in a grid of cells ends inside its cell
 (`inside` in WALL_HEAD), or its square shows.
 
-**Scenes with programs of their own (3.7.0, decision 065).** The large scenes (`76c` snow, `76d` lake, `76e` blossom, `76f` rain; listed in
-`76z-scenes.js`) are not part of the shared shader. Ocean (`76h`) and oasis (`76i`) are made the same way. The four painted ones (`76g`, decision 067) get their picture from `web/painted.js`: painted once on a canvas in slices of a few milliseconds, sent to the card with a map of its strokes' directions, and moved along them. Each has two programs: `still` makes `base`, `moves` draws the rest.
+**Scenes with programs of their own (3.7.0, decision 065).** The large scenes (`76c` snow, `76d` lake; listed in
+`76z-scenes.js`) are not part of the shared shader. The sunflower field (`76g`, decision 067) gets its picture from `web/painted.js`: painted once on a canvas in slices of a few milliseconds, sent to the card with a map of its strokes' directions, and moved along them. Each has two programs: `still` makes `base`, `moves` draws the rest.
 
 ```mermaid
 stateDiagram-v2
@@ -2001,7 +2001,7 @@ stateDiagram-v2
 `KHR_parallel_shader_compile` lets the page ask whether the driver is done without waiting for it. The small pictures of the chooser
 (`wallThumbsDraw`) are drawn one by one between frames by the same rule and kept for as long as Helium is open.
 
-**Cities (3.7.0, decision 069).** `web/cities.js` paints Drammen and New York, as wide as the screen (1280 to 3840), and is also the script of
+**Cities (3.7.0, decision 069).** `web/cities.js` paints Drammen, New York and (3.7.1) Damascus, as wide as the screen (1280 to 3840), and is also the script of
 the worker it runs in. `76j-scene-cities.js` starts the worker, hands the pictures to the card and holds the shader for what moves.
 
 ```mermaid
@@ -2029,6 +2029,61 @@ Who owns what: `city` holds at most one painting (about 45 MB at 3840 px, 12 MB 
 lets both go (`cityDrop`). A layer owns its textures; `wallArtDrop` deletes them, and closing the layer gives back its whole context.
 The colours come from `Cities.look`, not from `wall.js`, since painting and water must match; `wall.js` has near colours for where only CSS is possible.
 
+**Places (3.7.1, decision 072).** `web/places.js` adds ten more to the same painter by `Cities.more(id, {paint, city, cells, sheet, pass})`: Painted night,
+River lights, Hidden valley, Desert oasis, Sunflower mill, Firefly meadow, Lavender hills, Blossom garden, Rainy town and Wheat field. The worker loads
+it together with `brushes.js` (strokes along a direction, cut off where the colour changes; `flow`, the map the shader moves the paint by). Their
+shaders are put together in `76k-scene-places.js` by `sceneCity(id, shore, lights, falls, own, body)` from the cities' parts; what is their own
+lies in `76e` (petals and carp), `76f` (rain and puddles), `76h` (the river of the valley: the file keeps the name of the ocean it held in 3.7.0) and `76i`
+(the oasis). Their plan and rules: `docs/LIVING-BACKGROUNDS.md`.
+
+```mermaid
+flowchart LR
+  subgraph shared["shared painters in places.js"]
+    townHouse["townHouse: a house in true perspective"]
+    dashes["dashes, ribbon, dashWay: a sky of separate strokes"]
+    cushions["cushions, crown: trees leaf by leaf"]
+    cypress
+    wisps["wisps: thin clouds"]
+  end
+  townHouse --> rain & priver
+  dashes --> pnight & priver & plavender & pmill
+  cushions --> meadow & plavender & blossom
+  wisps --> valley & meadow & blossom & rain
+  cypress --> plavender
+```
+
+A picture somebody likes must not change because something was added to it: what was added later throws dice of its own (`ownDice`).
+
+**What passes by (3.7.1, decision 070).** Boats, swans, an airship, a flag, a kite, lanterns and a cat's tail are small pictures on one sheet (`CELLS`, painted
+with the city, sent with colours already times their alpha). `Cities.passers(id, mode, t)` works out once a drawing where each is: up to 8 pictures
+and 24 birds, as uniforms. The shader's `pass()` looks a point up in the pictures it lies in, draws a ship's mirror image and wake on the water, bends
+the flag and the kite's tail, and hides all of it behind what stands in front (mask 0). Cars on a bridge are a formula of their own city
+(`traffic`). Everything is back where it was after `ROUND` (80) seconds. All waves come round an even number of times, so that a film of 40
+seconds in which only boats and the airship go twice as fast (`haste`) has no visible end.
+
+**The voice of Read aloud on Windows (3.7.1, decision 073).** The page asks for one sentence at a time (`aloud_say`), gets a WAV from Windows' own newer
+speech engine and plays it like any other sound. The sentence being read and the next one are kept, never more. Pause and Stop act on that
+sound. On macOS and Linux `aloud_voices` is empty and the web view speaks as before.
+
+```mermaid
+sequenceDiagram
+  participant P as 65-read-aloud.js
+  participant A as aloud.rs
+  participant W as Windows.Media.SpeechSynthesis
+  P->>A: aloud_voices
+  A-->>P: installed voices; none: the web view speaks
+  loop each sentence (at most 220 characters)
+    P->>A: aloud_say(text, voice, rate) for this one and the next
+    A->>W: SynthesizeTextToStreamAsync
+    W-->>A: WAV
+    A-->>P: bytes; an address for them is made, and taken back when the sentence ends
+    P->>P: play; ended: the next one
+  end
+  alt it fails, or a sound does not go on for 5 s
+    P->>P: the web view speaks from this sentence on
+  end
+```
+
 **Two canvases.** `back` is behind the page and does not move. `cards` lies in the scrolled Desktop, is a little taller than what
 is seen, and is scrolled by the browser together with the words, so a pane cannot come apart from them. What is seen through a
 pane follows one frame later. Contexts cannot share textures, so each makes the wallpaper it needs: `cards` a small one, unless
@@ -2054,9 +2109,10 @@ was tested against every pane.
   drawn up to 30 times a second, behind another window 20. The panes are measured after a change to the page and four times a second,
   no longer for every picture. Until 3.4.1 it waited during a scroll and for 0.45 s after a press, to leave
   that time to the scroll. Since the panes became cheap to draw (3.4.1) that is no longer needed, and the stopping was easy to see.
-- **Slow computers** (`wallPace`): drawings that come 13 ms late, or that keep the graphics card busy for over 40% of the time until
-  the next (`wallTimed`, every tenth is timed), many times over, take it down a step of `WALL_STEPS`: first fewer a second, last 0.75
-  of the pixels, never less. A step up is tried again after a minute, if the measured time leaves room for it.
+- **Slow computers** (`wallPace`, 3.7.1, decision 071): 60 drawings are looked at. If more than 35% came 13 ms late and the graphics card worked
+  more than 35% of the time on them, it goes down a step of `WALL_STEPS`: first fewer pixels (3840, 2560, 1920 wide, sharpened when they are made
+  larger, `WALL_COPY`), and only then 30 drawings a second. Nothing is judged in the first four seconds. A step up is tried after ten seconds,
+  then after twice as long, at most two minutes. Smooth asks for the fast graphics card, Save power for the other.
   Drawings within 0.16 s of a scroll or 0.45 s of a press (`wall.busy`), or behind another window, do not count.
 - **looks.css** groups every surface of `styles.css` and shapes each group once per look, from variables (`--c-fill`, `--c-edge`,
   `--c-r`…). A new surface has to join a group: `test/looks.test.js` fails otherwise.

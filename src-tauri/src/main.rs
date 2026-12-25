@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod aloud;
 mod audio;
 mod backup;
 mod books;
@@ -4021,6 +4022,8 @@ fn main() {
                     lock_status,
                     lock_setup,
                     lock_unlock,
+                    aloud_voices,
+                    aloud_say,
                     lock_hello_status,
                     lock_hello_on,
                     lock_hello_unlock,
@@ -4617,6 +4620,18 @@ async fn r_file_read(
 ) -> Result<tauri::ipc::Response, String> {
     let dir = state.data_dir.clone();
     off_the_pool(move || rbox::file_read(&dir, &name))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+/// 3.7.1 Read aloud: the voices Helium can speak with itself (Windows); empty elsewhere.
+#[tauri::command]
+async fn aloud_voices() -> Result<Vec<aloud::Voice>, String> {
+    off_the_pool(|| Ok(aloud::voices())).await
+}
+/// 3.7.1 Read aloud: one sentence as a WAV file.
+#[tauri::command]
+async fn aloud_say(text: String, voice: String, rate: f64) -> Result<tauri::ipc::Response, String> {
+    off_the_pool(move || aloud::wav(&text, &voice, rate))
         .await
         .map(tauri::ipc::Response::new)
 }

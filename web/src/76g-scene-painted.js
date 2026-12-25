@@ -22,10 +22,8 @@ vec3 scene(){ vec4 m = texture2D(flow, artAt(v)); vec2 run = (m.rg * 255. - 128.
   float spark = tn(vec2(v.x * asp * 26., v.y * 26.) + vec2(t * .7, -t * .45)) * .7 + .3 * sin(t * 1.9 + v.x * 61. + v.y * 37.); return c * (1. + m.a * (.42 * spark - .06)); }
 `
   });
-  const SCENE_PNIGHT = scenePainted(['cat', {}], ['meadow', {}], 0.6);
   const SCENE_PSUN = scenePainted(['sunflower', { dusk: true }], ['sunflower', {}]);
-  const SCENE_PRIVER = scenePainted(['harbour', {}], ['river', {}], 0.62);
-  const SCENE_PLAVENDER = scenePainted(['lavender', { dusk: true }], ['lavender', {}], 0.42);
+
 
   // ----- the painter -----
   // The paintings that are ready, by name: at most two (dark and light of the one in use), 9 MB each. One is painted

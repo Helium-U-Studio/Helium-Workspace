@@ -3823,11 +3823,11 @@
     q('#mode [data-mode=desktop]').click(); await wait(300);
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
     const seen = [];
-    for (const name of ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars', 'Under the sea', 'Firefly meadow', 'Norwegian snowfall', 'Lantern lake', 'Blossom garden', 'Rainy town', 'Painted night', 'Sunflower field', 'River lights', 'Lavender hills', 'Ocean coast', 'Desert oasis', 'Drammen', 'New York']) {
+    for (const name of ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars', 'Under the sea', 'Firefly meadow', 'Norwegian snowfall', 'Lantern lake', 'Blossom garden', 'Rainy town', 'Painted night', 'Sunflower field', 'River lights', 'Lavender hills', 'Hidden valley', 'Desert oasis', 'Drammen', 'New York', 'Damascus', 'Sunflower mill', 'Wheat field']) {
       [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === name).click(); await wait(500);
       seen.push([D.deskBg().setting.live, W().gl && W().on, JSON.stringify(D.wallPixel(Math.round(innerWidth * 0.6), 120))]);
     }
-    const four = seen.map((s) => s[0]).join() === 'aurora,tide,drift,stars,twinkle,sea,meadow,snow,lanterns,blossom,rain,pnight,psun,priver,plavender,ocean,oasis,drammen,newyork' && seen.every((s) => s[1]) && new Set(seen.map((s) => s[2])).size >= 3;
+    const four = seen.map((s) => s[0]).join() === 'aurora,tide,drift,stars,twinkle,sea,meadow,snow,lanterns,blossom,rain,pnight,psun,priver,plavender,valley,oasis,drammen,newyork,damascus,pmill,pwheat' && seen.every((s) => s[1]) && new Set(seen.map((s) => s[2])).size >= 3;
     const day = /Follow the time of day/.test(q('.dbg').textContent);
     [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await wait(200);
     const t0 = W().time; await wait(900); const t1 = W().time;
@@ -3862,28 +3862,48 @@
     const D = window.heliumDiagnostics; q('#mode [data-mode=desktop]').click(); await wait(300); D.wallFocus(true);
     const was = JSON.stringify(D.deskBg().setting), mem = [await inv('test_mem')];
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
-    const names = [...document.querySelectorAll('.dbg-sw')].map((b) => b.textContent).slice(-19);
+    const names = [...document.querySelectorAll('.dbg-sw')].map((b) => b.textContent).filter((n) => !['Default', 'Aurora', 'Tide'].includes(n)).slice(-20);
     for (let r = 0; r < 4; r++) { for (const n of names) { [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === n).click(); await wait(450); } [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === 'Aurora').click(); await wait(4000); mem.push(await inv('test_mem')); } // each round is measured at the same background, when the last city's canvases have been cleared away
     [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === 'Aurora').click(); await wait(1500); mem.push(await inv('test_mem'));
     [...document.querySelectorAll('.dbg .btn')].find((b) => b.textContent === 'Reset' || b.textContent === 'Done').click(); await wait(200);
-    await check('Living backgrounds and memory (3.7.0): going through all of them again and again does not add up', names.length === 19 && mem[4] - mem[2] < 120, `MB: ${mem.map(Math.round).join(' -> ')}; ${names.join()}; was ${was}`);
+    await check('Living backgrounds and memory (3.7.0): going through all of them again and again does not add up', names.length === 20 && names.includes('Hidden valley') && mem[4] - mem[2] < 120, `MB: ${mem.map(Math.round).join(' -> ')}; ${names.join()}; was ${was}`);
   });
 
-  await safe('Cities (3.7.0): Drammen and New York are painted beside the page, and are let go when another background is chosen', async () => {
+  await safe('Read aloud, spoken by Helium itself (3.7.1): one sound at a time, the next sentence ready, pause, another voice, stop; nothing left behind', async () => {
+    const D = window.heliumDiagnostics, was = { v: window.calendarAPI.aloudVoices, s: window.calendarAPI.aloudSay }, asked = [];
+    // a quarter of a second of silence, as a WAV
+    const wav = () => { const n = 2000, b = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0))); w(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 16000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 2, true); return new Blob([b.buffer], { type: 'audio/wav' }); };
+    let open = 0; const make = URL.createObjectURL, drop = URL.revokeObjectURL; URL.createObjectURL = (x) => { if (x && x.type === 'audio/wav') open++; return make.call(URL, x); }; let gone = 0; URL.revokeObjectURL = (u) => { gone++; return drop.call(URL, u); };
+    try {
+      window.calendarAPI.aloudVoices = async () => [{ id: 'one', name: 'Voice One', lang: 'en-GB', default: true }, { id: 'two', name: 'Voice Two', lang: 'en-US', default: false }];
+      window.calendarAPI.aloudSay = async (text, voice, rate) => { asked.push([text, voice, rate]); return wav(); };
+      q('#mode [data-mode=notes]').click(); await wait(300); q('#btn-new-note').click(); await wait(300);
+      const body = [...document.querySelectorAll('.note-body')].pop(); body.focus(); body.innerText = 'The river is still under the bridge tonight. '.repeat(30); body.dispatchEvent(new Event('input', { bubbles: true })); await wait(150);
+      const say = [...document.querySelectorAll('.note-format .rt-btn')].find((b) => b.textContent === '🔊'); say.click(); say.click(); await wait(150); // twice: it reads once
+      const one = document.querySelectorAll('.ra-bar').length === 1, names = [...document.querySelectorAll('.ra-voice option')].map((o) => o.textContent).join('|');
+      await at332.until(() => D.readAloud().at >= 2, 8000); const goes = D.readAloud().at >= 2, inOrder = new Set(asked.map((a) => a[0])).size <= D.readAloud().at + 2 && asked.every((a) => a[0].length <= 220);
+      q('.ra-pause').click(); await wait(100); const held = D.readAloud().at, still = !D.readAloud().playing; await wait(700); const paused = still && D.readAloud().at <= held + 1 && !D.readAloud().playing;
+      q('.ra-voice').value = 'two'; q('.ra-voice').onchange(); q('.ra-pause').click(); const from = D.readAloud().at; await at332.until(() => D.readAloud().at >= from + 2, 20000); const other = asked[asked.length - 1][1] === 'two';
+      q('.ra-bar .btn.ghost').click(); await wait(100); const S = D.readAloud(), clean = !S.on && !S.playing && S.made === 0 && gone >= open;
+      await check('Read aloud, spoken by Helium itself (3.7.1): one sound at a time, the next sentence ready, pause, another voice, stop; nothing left behind', one && names === 'Voice One (en-GB)|Voice Two (en-US)' && goes && inOrder && paused && other && clean, `at ${D.readAloud().at} from ${from}, ${asked.length} asked for, last ${asked[asked.length - 1][1]}; one bar ${one}; voices ${names}; goes on ${goes}; in order ${inOrder}; paused ${paused}; other voice ${other}; clean ${clean} (${open} made, ${gone} let go)`);
+    } finally { window.calendarAPI.aloudVoices = was.v; window.calendarAPI.aloudSay = was.s; URL.createObjectURL = make; URL.revokeObjectURL = drop; }
+  });
+
+  await safe('Cities and places (3.7.0, 3.7.1): each is painted beside the page, and are let go when another background is chosen', async () => {
     const D = window.heliumDiagnostics; q('#mode [data-mode=desktop]').click(); await wait(300); D.wallFocus(true);
     const pick = async (name) => { [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === name).click(); }, until = async (f, ms = 60000) => { const t = performance.now(); while (!f() && performance.now() - t < ms) await wait(50); return f(); };
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
     // while one is painted, the page goes on: the longest time between two ticks of a clock
     let longest = 0, last = performance.now(); const clock = setInterval(() => { const n = performance.now(); longest = Math.max(longest, n - last); last = n; }, 10), found = [];
-    for (const [name, id] of [['Drammen', 'drammen'], ['New York', 'newyork']]) { await pick(name); const ready = await until(() => D.city().ready.startsWith(id)); await wait(600); const a = D.wallPixel(Math.round(innerWidth * 0.5), Math.round(innerHeight * 0.3)); found.push([ready, D.city().ready, D.city().painting, D.wall().gl, JSON.stringify(a)]); }
+    const places = [['Drammen', 'drammen'], ['New York', 'newyork'], ['Damascus', 'damascus'], ['Painted night', 'pnight'], ['River lights', 'priver'], ['Lavender hills', 'plavender'], ['Hidden valley', 'valley'], ['Desert oasis', 'oasis'], ['Rainy town', 'rain'], ['Sunflower mill', 'pmill'], ['Wheat field', 'pwheat'], ['Firefly meadow', 'meadow'], ['Blossom garden', 'blossom']]; for (const [name, id] of places) { await pick(name); const ready = await until(() => D.city().ready.startsWith(id)); let a = null; await until(() => { a = D.wallPixel(Math.round(innerWidth * 0.5), Math.round(innerHeight * 0.3)); return a && a[3] === 255; }, 20000); found.push([ready, D.city().ready, D.city().painting, D.wall().gl, JSON.stringify(a)]); }
     clearInterval(clock); await pick('Drammen'); await wait(60); await pick('New York'); await wait(60); await pick('Drammen'); // three in a row: only the last is painted
     const last3 = await until(() => D.city().ready.startsWith('drammen') && !D.city().painting);
-    const small = await until(() => ['drammen', 'newyork'].every((k) => /^url/.test(document.querySelector(`.dbg-sw[data-live="${k}"]`).style.background)));
+    const small = await until(() => places.map((x) => x[1]).every((k) => /^url/.test(document.querySelector(`.dbg-sw[data-live="${k}"]`).style.background)));
     await pick('Aurora'); await wait(500); const gone = D.city().ready === '' && D.city().painting === '';
     [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === 'Default').click(); await wait(100);
     [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await wait(200);
-    await check('Cities (3.7.0): Drammen and New York are painted beside the page, and are let go when another background is chosen',
-      found.every((f) => f[0] && f[3] && !f[2]) && found[0][4] !== found[1][4] && last3 && small && gone, `${JSON.stringify(found)}; three in a row ${last3}; small pictures ${small}; let go ${gone}; longest wait of the page ${Math.round(longest)} ms`);
+    await check('Cities and places (3.7.0, 3.7.1): each is painted beside the page, and are let go when another background is chosen',
+      found.every((f) => f[0] && f[3] && !f[2]) && new Set(found.map((f) => f[4])).size === places.length && last3 && small && gone, `${JSON.stringify(found)}; three in a row ${last3}; small pictures ${small}; let go ${gone}; longest wait of the page ${Math.round(longest)} ms`);
   });
 
   await safe('Cards smaller than their contents (3.7.0): only the inside scrolls, without a bar; the line to drag by and the corner stay; a new section joins a saved Dock; the layouts of Side by side are in no pill', async () => {
@@ -5180,7 +5200,7 @@
     const scroller = getComputedStyle(q('.dt-wrap')).overflowY === 'auto';
     // the background picker
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
-    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 26 && document.activeElement && !!document.activeElement.closest('.dbg');
+    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 29 && document.activeElement && !!document.activeElement.closest('.dbg');
     [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === 'Lagoon').click(); await wait(150);
     const d1 = window.heliumDiagnostics.deskBg();
     const grad = d1.view === 'gradient' && d1.css.includes('#2f9fb8') && getComputedStyle(q('#view')).backgroundImage.includes('linear-gradient') && q('.dbg-sw[title=Lagoon]').getAttribute('aria-pressed') === 'true';
@@ -6275,7 +6295,7 @@
       const longText = 'The parry window opens on frame six. '.repeat(14);
       body.focus(); body.innerText = longText; body.dispatchEvent(new Event('input', { bubbles: true })); await wait(200);
       const say = [...document.querySelectorAll('.note-format .rt-btn')].find((b) => b.textContent === '🔊');
-      say.click(); await wait(300);
+      say.click(); await at332.until(() => current, 6000);
       const R1 = window.heliumDiagnostics.readAloud();
       const voiceOpts = [...document.querySelectorAll('.ra-voice option')].map((o) => o.textContent);
       const pieces = R1.pieces >= 3 && spoken.length === 1 && spoken[0].length <= 220 && /^The parry window/.test(spoken[0]);

@@ -355,7 +355,11 @@ body.look-glass :is(.mp-item.active, .life-row.active, .pal-row.on, .lab-note-ro
   background: var(--accent); color: var(--accent-ink); border-color: transparent; border-radius: 9px; box-shadow: inset 0 .5px 0 #ffffff59; --muted: color-mix(in srgb, var(--accent-ink) 78%, transparent); --faint: color-mix(in srgb, var(--accent-ink) 66%, transparent); }
 body.look-water :is(.mp-item.active, .life-row.active, .pal-row.on, .lab-note-row.on, .lab-api-item.active, .code-tab.active, .code-row.active, .fchart-opt.on, .watch-site.active, .ws-site.active .ws-pick, .mcp-seg button.on, .seq-view.active, .pg-row.active, .lib-tag.on, .lit-chip.on, .fg-tab.on, .news-chip.on, .seq-chip.on, .od-ctl .btn.on, .od-track.on, .g-group.on, .life-meta .btn.on, .lit-subjects .btn.on, .tab-pop.on, #pdf-notes.on, .rt-btn.on) {
   background: var(--c-thumb); color: color-mix(in srgb, var(--accent) 55%, var(--text)); border-color: transparent; border-radius: 99px; box-shadow: var(--c-edge); }
-body.look-water :is(.life-row.active, .watch-site.active, .lab-api-item.active, .mp-item.active) { border-radius: 18px; }
+/* rows that can be chosen: the one under the pointer has the shape of the chosen one (!important: the rules above count #pdf-notes.on, and win by it) */
+body.look-water :is(.life-row, .watch-site, .lab-api-item, .mp-item) { border-radius: 18px !important; }
+body.look-water :is(.lab-note-row, .code-row, .pg-row, .code-tab, .fchart-opt, .pal-row):not(.life-row) { border-radius: 99px; }
+body.look-glass :is(.life-row, .watch-site, .lab-api-item, .mp-item, .lab-note-row, .code-row, .pg-row, .code-tab, .fchart-opt, .pal-row) { border-radius: 9px; }
+body.look-water :is(.life-row, .watch-site, .lab-api-item, .mp-item, .lab-note-row, .code-row, .pg-row, .code-tab, .fchart-opt, .pal-row):hover:not(.active, .on) { background: var(--c-fill); border-color: transparent; box-shadow: var(--c-edge); }
 body.look-g :is(.pal-row, .mp-item) { border-left-color: transparent; border-radius: var(--c-r); } body.look-water .mp-item { border-radius: 18px; padding-left: 14px; }
 body.look-glass :is(.mp-item, .pal-row) .mp-name::before, body.look-glass .pal-row.on mark, body.look-glass .mp-item.active .mp-name::before { color: inherit; }
 body.look-g .al-day.on { background: var(--accent); }

@@ -2,6 +2,24 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.7.1 — 2026-12-25
+### Added
+- **Damascus, a new living background.** The old city from a roof terrace: the Umayyad Mosque, the citadel and Mount Qasioun, by day, at sunset and at night. The flag of Syria waves, lanterns sway, jasmine falls, and a cat moves her tail now and then. A kite is up until dark.
+- **Hidden valley**: a river winds through a mountain valley, with nobody about. An eagle circles over it by day.
+- **Sunflower mill and Wheat field**, two more painted ones: a windmill that turns over a field of sunflowers, and a small train far behind the ripe wheat.
+- **Something moves slowly in every city.** Small boats and swans in Drammen. In New York the ferry, a water taxi, cars on the bridge and an airship. Gulls fly until dark.
+### Changed
+- **Seven living backgrounds are painted anew**, much finer: Painted night, River lights, Lavender hills, Blossom garden, Firefly meadow, Desert oasis and Rainy town. The three painted night skies are made of single brush strokes now, with rolled-up swirls and stars in rings.
+- **There are no people in any background.** They are quiet places somebody has just left.
+- **Living backgrounds are sharper and run more smoothly.** Helium uses the fast graphics card if there are two, and keeps the movement smooth first when it has to save.
+- **Read aloud speaks with Helium’s own sound on Windows**, with the voices of your PC.
+### Fixed
+- **Read aloud sounded hollow, like in a large room**, on some PCs. Pause and Stop did nothing there. Both work now.
+- **Living backgrounds were blurry and stuttered** since 3.7.0 on some PCs.
+- **In Water, the shape under the pointer** did not match the shape of what is chosen.
+### Removed
+- **Ocean coast.** Hidden valley has taken its place: if you had chosen it, you see the valley now.
+
 ## 3.7.0 — 2026-12-25
 ### Added
 - **Free books in Library › Online.** Press Books and search by title or author, or look through a subject. They come from Project Gutenberg, the Internet Archive, Open Library, OAPEN and Wikisource. Download one and read it offline. Needs internet to search.

@@ -179,7 +179,7 @@ Added in 3.4.1 (all optional; schema stays 9):
 
 | Key or place | Value | Notes |
 |---|---|---|
-| `settings.prefs.deskBg.live` | may be `"blossom"`, `"rain"`, `"pnight"`, `"psun"`, `"priver"`, `"plavender"`, `"ocean"`, `"oasis"`, `"drammen"` or `"newyork"` | an older Helium shows Aurora. `"snow"` is another picture since 3.7.0, with the same name in the file |
+| `settings.prefs.deskBg.live` | may be `"blossom"`, `"rain"`, `"pnight"`, `"psun"`, `"priver"`, `"plavender"`, `"oasis"`, `"drammen"`, `"newyork"` or (3.7.1) `"damascus"`, `"valley"`, `"pmill"`, `"pwheat"` | an older Helium shows Aurora. `"snow"` is another picture since 3.7.0, with the same name in the file. `"ocean"` (3.7.0 only) is read as `"valley"` since 3.7.1 (`WAS` in `wall.js`); the file is changed when you next choose a background |
 | `desktop.look.dockHas` | the sections there were when `dockSecs` was saved | missing: all but Portfolio. A section not in it is added to `dockSecs` once |
 | `pages[]`, `library.items[]` | `cover`: a name from `web/paper.js` or `"none"`; `icon`: an emoji or two letters; `marks`: at most 24 `{ id, n, words, cover, at, ch? }` | `cover` missing: Helium chooses one from the id. A mark's place is the block whose first words are `words`, nearest to number `n`; `ch` is the chapter of a book. A page's `banner` (a picture) is shown before its `cover` |
 | `settings.prefs.docLook` | `{ font: "sans"\|"serif"\|"round"\|"mono", size, width: "narrow"\|"normal"\|"wide", space: "tight"\|"normal"\|"airy", paper: "auto"\|"white"\|"cream"\|"grey"\|"black", side }` | missing: as at first |

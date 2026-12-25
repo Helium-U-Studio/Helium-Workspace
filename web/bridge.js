@@ -240,6 +240,8 @@
     rOnline: (on) => inv('r_online', { on }),
     rPackages: (forget, clear) => inv('r_packages', { forget: !!forget, clear: !!clear }),
     rFiles: () => inv('r_files'),
+    aloudVoices: () => inv('aloud_voices'),
+    aloudSay: async (text, voice, rate) => new Blob([await inv('aloud_say', { text, voice, rate })], { type: 'audio/wav' }),
     rFileRead: async (name) => new Uint8Array(await inv('r_file_read', { name })),
     rFileWrite: (name, bytes) => inv('r_file_write', bytes, { headers: { 'x-name': encodeURIComponent(name) } }),
     rFileDelete: (name) => inv('r_file_delete', { name }),

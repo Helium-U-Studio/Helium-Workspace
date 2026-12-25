@@ -101,13 +101,15 @@ searchable once you have opened it in the reader, Windows and macOS builds are n
 
 ```
 web/            the interface (HTML/CSS/JS)
-  src/          app.js in 126 feature files (joined by scripts/build-web.mjs)
+  src/          app.js in 128 feature files (joined by scripts/build-web.mjs)
   bridge.js     connects the page to Rust (window.calendarAPI + CozyMusic)
   looks.css     the Glass and Water looks, after styles.css (3.4)
   wall.js       the living wallpapers' colours (pure, unit-tested)
   paper.js      covers, icons, bookmarks and the look of documents (pure, unit-tested)
   painted.js    the paintings: strokes by rule (pure, unit-tested)
-  cities.js     Drammen and New York: the painters; also the worker they run in (pure, unit-tested)
+  cities.js     Drammen, New York and Damascus: the painters, and where what passes by is; also the worker they run in (pure, unit-tested)
+  places.js     the other places that worker paints: valley, oasis, meadow, garden, town and the painted ones (pure, unit-tested) (3.7.1)
+  brushes.js    turns a painted picture into brush strokes, and the map they move by (pure, unit-tested) (3.7.1)
   markdown.js   the one Markdown reader (pure, unit-tested)
   books.css, paper.css  the Books page; the sheet documents lie on
   sky.js        the sky behind the weather (its rules are unit-tested) (3.5)

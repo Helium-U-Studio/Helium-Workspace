@@ -11,6 +11,7 @@
   const LAB_SECTIONS = [
     ['micro', 'Forensic Microbiology', 'Identify an isolate: sequence, colonies, bench tests, API strips'],
     ['gene', 'Gene forensics', 'Map a sequence, design primers and guides, align two sequences, compare STR profiles'],
+    ['r', 'R', 'Write and run R: scripts, console, plots, tables, packages and reports'],
     ['bench', 'Bench', 'The notebook and the work at the bench'],
     ['online', 'Online', 'Lab websites in their own tabs, inside Helium (needs internet)'],
   ];
@@ -28,6 +29,7 @@
     ['guides', 'CRISPR guides', 'Guide RNAs beside every PAM, scored and ranked', 'gene'],
     ['align', 'Align', 'Line two sequences up and see how much of them is the same', 'gene'],
     ['str', 'STR profiles', 'Compare two STR profiles locus by locus, and work out how rare one is', 'gene'],
+    ['r', 'R', 'Write and run R code, offline', 'r'],
     ['notebook', 'Notebook', 'Dated lab notebook entries', 'bench'],
     ['online', 'Lab sites', 'GeneCards, EzBioCloud, PathBank, NCBI and any site you add, in tabs inside Helium', 'online'],
   ];
@@ -102,10 +104,12 @@
     side.replaceChildren();
     // Online's one tool needs no list: the title bar names it, and the browser's own panel (as in
     // Watch) takes the side. Every other section keeps its list, even of one tool (Bench › Notebook).
-    if (!(tab === 'online' && labTabsIn(labUI.section).length === 1)) side.append(labToolList());
+    if (tab !== 'r') rLeave();
+    if (!((tab === 'online' || tab === 'r') && labTabsIn(labUI.section).length === 1)) side.append(labToolList());
     // the browser (3.0.1): the Lab's own collections of sites, drawn by the Watch engine
     if (tab === 'online') return renderWatch('lab');
     if (watchUI.surface === 'lab') watchLeave(); // its tabs are hidden, not closed
+    if (tab === 'r') return renderR(side); // 53-r.js: its side panel holds the scripts
     if (tab === 'seqid') seqSide(side); else labSide(side);
     const view = $('#view');
     if (tab === 'seqid') return view.replaceChildren(renderSeqId());

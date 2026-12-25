@@ -513,7 +513,7 @@
       living.append(...[...swatches.children].slice(still));
       const liveHead = el('h3', 'dcu-h', 'Living');
       const dayRow = el('div', 'dbg-own');
-      dayRow.append(el('span', 'set-label', 'Follow the time of day'), switchCtl(bg.day, (v) => { setDeskBg({ day: v }); paint(); }), el('span', 'set-hint', calmMotion() ? 'Standing still, because less motion is on.' : 'Light in the morning, dark at night. They stand still when Helium is not in front.'));
+      dayRow.append(el('span', 'set-label', 'Follow the time of day'), switchCtl(bg.day, (v) => { setDeskBg({ day: v }); paint(); }), el('span', 'set-hint', calmMotion() ? 'Standing still, because less motion is on.' : 'Light in the morning, dark at night.'));
       // your own two colours and angle
       const own = el('div', 'dbg-own');
       const colour = (key, label) => { const i = el('input'); i.type = 'color'; i.value = bg[key]; i.setAttribute('aria-label', label); i.oninput = () => setDeskBg({ kind: 'gradient', [key]: i.value }); i.onchange = paint; return i; };

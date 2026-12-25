@@ -10,7 +10,7 @@
   const DESK_PIN_MAX = 12;
   const DESK_PIN_KINDS = ['page', 'board', 'deck', 'life', 'lib'];
   const DESK_NAME_MAX = 40;
-  const DOCK_SECTIONS = ['calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings'];
+  const DOCK_SECTIONS = ['calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
   const DESK_LOOK_VERSION = 2; // 2: the frosted look and the Dock (3.3.1)
   const pick = (v, list, d) => (list.some(([k]) => k === v) ? v : d);
   function deskLookDefault() {

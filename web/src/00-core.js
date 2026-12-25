@@ -73,7 +73,7 @@
     projectId: null, // the project on show in Projects
     projTab: 'boards', // its section: 'overview' | 'boards' | 'docs' | 'backlog' | 'roadmap'
     hideUncat: false,
-    mode: 'desktop', // 'desktop' | 'calendar' | 'boards' | 'notes' | 'library' | 'lab' | 'settings'
+    mode: 'desktop', // 'desktop' | 'calendar' | 'boards' | 'notes' | 'library' | 'lab' | 'portfolio' | 'watch' | 'settings'
     view: 'week',
     tab: 'upcoming',
     boardId: null,
@@ -93,6 +93,7 @@
     seqRuns: [], // Lab › Sequence ID runs (39-seqid.js)
     lab: { timers: [], plates: [], notebook: [] }, // Lab bench tools (46-lab.js)
     habits: [], // habit tracker (49-habits.js)
+    folios: [], // portfolios (55-portfolio.js; web/folio.js says what is in one)
     templates: [], // your own templates for events, cards and Life Notes (52b-templates.js)
     sheets: [], // Library → Sheets: { id, name, cells { A1: text }, chart, updated }
     desktop: { items: [], seeded: false }, // the Desktop: program icons and folders
@@ -204,7 +205,7 @@
     if (VIEWS.includes(s.view)) state.view = s.view;
     if (TABS.includes(s.tab)) state.tab = s.tab;
     // the app opens on the Desktop (its main page), or on the last section when that is chosen in Settings
-    if (s.prefs && s.prefs.startOn === 'last' && ['calendar', 'boards', 'notes', 'library', 'lab', 'desktop'].includes(s.mode)) state.mode = s.mode;
+    if (s.prefs && s.prefs.startOn === 'last' && ['calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'desktop'].includes(s.mode)) state.mode = s.mode;
     state.notes = Array.isArray(data.notes) ? data.notes : [];
     state.links = Array.isArray(data.links) ? data.links : [];
     if (data.weather && Array.isArray(data.weather.places)) state.weather = { places: data.weather.places, current: data.weather.current || null, cache: data.weather.cache || {} };
@@ -223,6 +224,7 @@
     state.lab = cleanLab(data.lab);
     state.habits = cleanHabits(data.habits);
     state.templates = cleanTemplates(data.templates);
+    state.folios = Folio.clean(data.folios);
     state.focusLog = Array.isArray(data.focusLog) ? data.focusLog.filter((x) => x && Srs.validDay(x.day) && x.minutes > 0 && x.minutes <= 600) : [];
     const fc = s.focus;
     if (fc && ['idle', 'work', 'break'].includes(fc.phase) && Number.isFinite(fc.endsAt) && Number.isFinite(fc.left)) state.focus = { phase: fc.phase, running: !!fc.running, endsAt: fc.endsAt, left: fc.left, task: typeof fc.task === 'string' ? fc.task : null, project: typeof fc.project === 'string' && /^p[0-9a-f]{12}$/.test(fc.project) ? fc.project : null };
@@ -257,6 +259,7 @@
 
   const SCHEMA_VERSION = 9; // must match SCHEMA_VERSION in src-tauri/src/storage.rs
   const SAVE_DELAY = 120; // ms: changes close together become one write
+  const PLACE_DELAY = 1500; // ms, for save({ place: true })
   let saveTimer = 0;
   let readOnly = false; // the data file is from a newer app version, or a restore is running: nothing is written
   // Everything that is written to disk. Also what "Export backup" saves, so a backup is complete.
@@ -279,6 +282,7 @@
     lab: state.lab,
     habits: state.habits,
     templates: state.templates,
+    folios: state.folios,
     weather: state.weather,
     online: state.online,
     library: state.library,
@@ -337,9 +341,17 @@
   // seen). It is written to disk as usual but is not an undo step, so it skips the copy of all
   // the data that undo takes (three passes over everything: with a large workspace that was a
   // visible pause every time something refreshed in the background, 2.9 test 4).
+  // place: only where you are has changed (the section, the view, the day). No undo step, what was
+  // worked out from the data still holds, and the write waits until the new page has settled: all of
+  // it at once, in the middle of the page sliding in, was a stutter (3.6).
   function save(opts) {
     if (readOnly) return;
     if (PANE) return paneSave(opts); // a part of a split view: the host saves
+    if (opts && opts.place) {
+      if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = 0; writeData(); }, PLACE_DELAY);
+      splitPush(opts.from);
+      return;
+    }
     if (!(opts && opts.quiet)) scheduleHistory();
     dataVersion++;
     memo.clear();
@@ -357,7 +369,7 @@
     await writeData();
   }
 
-  const snapshotData = () => ({ events: state.events, categories: state.categories, workspaces: state.workspaces, pages: state.pages, notes: state.notes, links: state.links, alarms: state.alarms, reminders: state.reminders, strokes: state.strokes, flash: state.flash, desktop: state.desktop, sheets: state.sheets, seqRuns: state.seqRuns, lab: state.lab, habits: state.habits, templates: state.templates, library: state.library, life: state.life });
+  const snapshotData = () => ({ events: state.events, categories: state.categories, workspaces: state.workspaces, pages: state.pages, notes: state.notes, links: state.links, alarms: state.alarms, reminders: state.reminders, strokes: state.strokes, flash: state.flash, desktop: state.desktop, sheets: state.sheets, seqRuns: state.seqRuns, lab: state.lab, habits: state.habits, templates: state.templates, folios: state.folios, library: state.library, life: state.life });
   const snapshot = () => JSON.stringify(snapshotData());
   // the media folder's files still in use: kept when the folder is tidied at start-up. Anything
   // that keeps a file in the media folder must be listed here, or the file goes on the next start.
@@ -366,6 +378,7 @@
     const used = state.notes.filter((n) => n.kind && n.kind !== 'youtube' && n.src).map((n) => n.src);
     for (const ev of state.events) for (const a of ev.attach || []) if (a && a.file) used.push(a.file);
     for (const p of state.life.posts) for (const a of p.attach || []) if (a && a.file) used.push(a.file);
+    for (const p of state.folios) { if (p.cover) used.push(p.cover); for (const x of p.items) for (const m of x.media) used.push(m.file); }
     const dbg = prefs && prefs.deskBg;
     if (dbg && typeof dbg.file === 'string') used.push(dbg.file);
     // flashcard pictures and a VRM character (2.7 test 2)
@@ -399,6 +412,9 @@
   const PLACE_TEXT = new Set(['INPUT', 'TEXTAREA']);
   function keepPlace(redraw, root = document.body) {
     if (!root || typeof redraw !== 'function') return redraw ? redraw() : undefined;
+    // the page of another section is on its way out (renderNow): nothing of it is to be kept, and
+    // looking through it would make the browser lay it out once more
+    if (keepPlace.fresh && root.id === 'view') { keepPlace.fresh = false; return redraw(); }
     const scrolled = [];
     for (const n of root.querySelectorAll('*')) {
       if (n.scrollTop > 0 || n.scrollLeft > 0) scrolled.push([placeKey(n, root), n.scrollTop, n.scrollLeft]);

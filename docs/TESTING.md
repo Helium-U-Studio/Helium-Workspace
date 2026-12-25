@@ -419,6 +419,30 @@ To check for growth by hand: Task Manager › Helium Workspace, note the memory,
   "Sheet charts (3.4.2)". By hand: type a block of numbers in a new sheet, watch the chart draw itself, point at it, select more
   cells than you filled and press Chart this: no empty names, and the line reaches the right side.
 
+## 3.6.0: R, portfolios, three backgrounds, smoothness
+
+- `node --test test/rtalk.test.js`: what R prints cut into pieces anywhere, statements, half-typed lines, sheets as CSV, R Markdown.
+- `cargo test --bin calendar rbox`, `rproc`, `lock`: only package names of one shape are fetched, Stop reaches the right worker once,
+  the yes is for one program, too much text is cut, a real R (when there is one) runs, stops and gets its variables back, and code and
+  R files survive turning the workspace lock off.
+- `test/folio.test.js`: what a portfolio may hold, its order, dates and hours, and the web page (nothing marked “Only for you”, everything escaped).
+- **In the app**: "Portfolio (3.6.0)" (made, filled, dragged, shown, shared, deleted and undone), "A drag ended with Esc (3.6.0)" (a drag whose end is never told) and "R (3.6.0)", five checks. The package site is a stand-in with two tiny packages (`test/fixtures/r-repo`, made by
+  `make-r-repo.py`). `run.sh` uses the R of the machine if there is one, answers No the first time and Yes after that.
+  "Smoother (3.6.0)" checks who takes the wheel, the tabs beside the calendar and the Private button. The in-app run needs
+  `node scripts/fetch-webr.mjs` once.
+- **Leaks**: open Lab › R, make a plot and a table, go to another section and back 100 times. `heliumDiagnostics.r()` must keep
+  `frames: 1`, `asks: 0`, `runs: 0`, and Task Manager's memory must level off.
+
+By hand, on Windows and on a Mac:
+1. Lab › R with no internet: the dot turns green within a few seconds. + New script, Ctrl + Shift + Enter: a box plot and a t test.
+2. Type `repeat {}` and press Stop: R is ready again within a second and your variables are there.
+3. Packages › Allow installing, `ggplot2`, Install. Then `library(ggplot2); qplot(1:10, 1:10)`. Restart Helium without internet: it still works.
+4. The button above the console › R on this PC: a window of the system asks. No: nothing runs. Start › Yes: `getwd()` answers.
+5. + New report, Make the report, then each of the three buttons.
+6. Desktop › Background › Firefly meadow, Snowfall and Lantern lake, in the dark and the light theme. Scroll Settings and the Library while one moves.
+7. Portfolio: make one, add an entry with a picture and a video, Share › Save as a web page, open the file in a browser. Then Share › Print or PDF.
+8. Start dragging a card, a Desktop icon, a task and a Dock icon; press Esc while the button is still down. Then drag each once more.
+
 ## 3.5.0: graphs, statistics, tables, bytecode, weather, Widgets
 
 - **Statistics against R**: `node --test test/stats.test.js` compares with `test/data/stats-r.json`. To make that file again:

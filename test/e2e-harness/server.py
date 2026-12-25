@@ -245,6 +245,17 @@ def update_tampered(h, q):
         return h.send(200, f.read()[:-1] + b"!", "application/octet-stream")
 
 
+# 3.6: the package site of the built-in R, with two tiny packages (test/fixtures/r-repo)
+@get("/r-repo/bin/emscripten/contrib")
+def r_repo(h, q):
+    name = os.path.basename(h.rel)
+    at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fixtures", "r-repo", name)
+    if name not in ("PACKAGES", "hwdep_1.0.0.tgz", "hwtest_1.0.0.tgz"):
+        return h.send(404, "not there")  # as the real one answers for PACKAGES.rds of an empty shelf
+    with open(at, "rb") as f:
+        return h.send(200, f.read(), "application/octet-stream")
+
+
 @get("/europepmc")
 def _epmc(h, q):
     return h.send_json({"hitCount": len(EPMC), "resultList": {"result": EPMC}})

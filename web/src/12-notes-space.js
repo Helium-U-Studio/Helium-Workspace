@@ -582,8 +582,12 @@
         head.removeEventListener('pointermove', move);
         head.removeEventListener('pointerup', up);
         head.removeEventListener('pointercancel', up);
+        document.removeEventListener('keydown', esc, true);
         touchNote(n, true);
       };
+      // Esc puts them back where they were
+      const esc = (ev) => { if (ev.key !== 'Escape') return; ev.preventDefault(); ev.stopImmediatePropagation(); move({ clientX: sx, clientY: sy }); up(); };
+      document.addEventListener('keydown', esc, true);
       head.addEventListener('pointermove', move);
       head.addEventListener('pointerup', up);
       head.addEventListener('pointercancel', up);

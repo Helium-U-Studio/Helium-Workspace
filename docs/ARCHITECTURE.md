@@ -736,6 +736,8 @@ Threads: the key lives in one process-wide `Mutex<Option<Key>>`, taken briefly a
 | `share.rs` `pack` / `unpack` + `48-share.js` | Attachments in share files (version 2). |
 | `46b-lab-api.js`, `lab.js` (`STRIPS`, `apiProfile`) | Lab › API strips and their numerical profiles. |
 | `52-desk-custom.js` | The Desktop's Customise panel, presets, Surprise me, Pinned and Coming up. |
+| `55-portfolio.js` | Portfolios: page, windows, showing and sharing (3.6). |
+| `19b-drag-end.js` | Ends a drag whose `dragend` never came (3.6). |
 | `52b-templates.js` | Templates for events, cards and Life Notes. |
 | `27b-focus-chart.js`, `habits.js` (`focusTotals`, `fromText`) | The focus log chart; habits made from a note. |
 | `32-pet-games.js` (character) | `petScale` sizes the whole character (`pet.size`, 0.6–3, clamped to 85% of the window's height and 50% of its width); `petFit` resizes the box and any VRM or Live2D canvas. |
@@ -1313,6 +1315,119 @@ sequenceDiagram
 ```
 `bytecode.js` (pure) reads all of these into one shape and knows what each instruction does. The program is compiled, never run.
 
+## Portfolio (3.6.0, decision 064)
+`web/folio.js` (pure, tested) says what a portfolio may hold, sorts and moves its entries and writes the web page.
+`55-portfolio.js` is the section. `state.folios` owns the portfolios; `pfUI` only holds which one is open, the words and
+the skill they are narrowed to, the dragged entry and the full-window view. Undo makes new objects, so whatever is done
+from a window first looks its portfolio up again by id (`pfGet`).
+
+```mermaid
+flowchart LR
+    side["side list, page, windows (55-portfolio.js)"] --> folio["Folio (folio.js): clean, move, shown, page"]
+    side --> state["state.folios"] --> store["storage.rs: data.json"]
+    side --> media["media/ through mediaAdd, mediaSave"]
+    state --> used["mediaInUse: pictures in use are never tidied away"]
+    side --> web["Share: one web page, print, document"]
+    store --> search["search.rs: kind folio"]
+```
+
+```mermaid
+sequenceDiagram
+    actor P as Person
+    participant S as 55-portfolio.js
+    participant M as media/
+    participant F as Folio.page
+    P->>S: Share, Save as a web page
+    loop each picture, video and sound not marked own
+        S->>M: fetch the file
+        alt missing, over 20 MB, or 80 MB together
+            S->>S: leave it out and count it
+        else
+            S->>S: large picture made smaller, then data URL
+        end
+    end
+    S->>F: portfolio, sanitize, src
+    F-->>S: one page without scripts
+    S->>P: save dialog, and how many were left out
+```
+
+A dragged entry is one of the drags `19b-drag-end.js` watches. The browser does not always send `dragend` (the dragged card was
+redrawn, or Esc in WebView2): the next movement or press without a drag going on ends it, and every section's drag state with it.
+
+## R (3.6.0, decisions 061 and 062)
+`web/rtalk.js` (pure, tested) takes apart what R prints, finds statements and reads R Markdown. `53-r.js` is the one engine,
+`53b-r-bench.js` the page, `53c-r-panes.js` what is beside the scripts, `53d-r-report.js` reports. In Rust `rbox.rs` serves the
+built-in R and `rproc.rs` runs the one on the computer. `src-tauri/r/helium.R` is loaded into both.
+
+```mermaid
+flowchart LR
+  subgraph Page["Helium's page"]
+    bench["53b/53c/53d: page, panes, reports"] --> rx["rx (53-r.js): queue, questions, plots"]
+    rx --> talk["rtalk.js: text and messages"]
+  end
+  subgraph Frame["frame heliumr:, its own policy, sandbox"]
+    fjs["frame.js"] --> w["worker: webR + helium.R"]
+  end
+  subgraph Rust
+    rbox["rbox.rs: heliumr:, packages, files, stop"]
+    rproc["rproc.rs: find, consent, stdin and stdout"]
+  end
+  rx <-- "postMessage" --> fjs
+  w -- "/webr, /repo, /app/stop" --> rbox
+  rbox -- "only when allowed" --> site[(repo.r-wasm.org)]
+  rbox --> disk[(data/r/packages, data/r/files)]
+  rx <-- "commands, event r-out" --> rproc
+  rproc --> R["R on the computer: serve.R + helium.R"]
+```
+
+**How they speak.** The page sends one line at a time, a call to the helper (`.hw$run(code, id, …)`). R answers with plain text and
+with messages: `\001{json}\002`. A question carries a number, and its answer the same one. Plots come as PNG bytes in hex; the
+helper keeps R's own recording, so a plot can be drawn again at another size or saved as SVG or PDF.
+
+```mermaid
+stateDiagram-v2
+  [*] --> off
+  off --> starting: the page is opened, or Start
+  starting --> ready: the helper says hello
+  starting --> failed: an error, a No, or a minute without an answer
+  ready --> busy: a run
+  busy --> ready: done, or Stop was heard
+  busy --> starting: Stop was not heard in 3 s (the variables from before come back)
+  ready --> off: Restart, or the other kind of R
+  busy --> failed: R ended by itself
+  failed --> starting: Start
+```
+
+```mermaid
+sequenceDiagram
+  participant P as Page (rx)
+  participant F as frame.js
+  participant W as R's worker
+  participant B as rbox.rs
+  P->>B: read the sheets and files a run needs
+  P->>F: put(files), call(.hw$run)
+  F->>W: evalR
+  loop while it works, every 250 ms
+    W->>B: /app/stop/n
+    B-->>W: 0
+  end
+  W-->>F: text, src, warn, plot
+  F-->>P: out (every 40 ms, one piece)
+  P->>B: r_box_stop(n)
+  B-->>W: 1
+  W->>W: interrupt, as by Ctrl+C
+  W-->>P: kept, done(ok: false)
+```
+
+**Ownership.** `rx` is the one R. `rx.turn` goes up with every start, and what an older one still sends is dropped. The frame stays
+for the life of the page, its worker does not. At most 40 plots (blob addresses, let go when they leave the list), 300 lines of
+history, 1,250 blocks in the console, 12 tabs, 4 million letters a run. The page's editor goes when you leave the page; the text
+models go with their tabs. In `rproc.rs` each session owns its program, a thread for each of its outputs, one waiting thread and a
+temporary folder; `stop(None)` runs when Helium closes, the workspace is locked or the page loads again.
+
+**What R may do.** The built-in one: load from `heliumr:`, nothing else (tested in the app: a web address, Helium's commands and
+the page are all refused). The one on the computer: whatever a program can, after a yes in a window of the system.
+
 ## Frontend structure
 
 `web/app.js` is generated by `scripts/build-web.mjs`, which joins `web/src/NN-name.js` in order.
@@ -1760,7 +1875,7 @@ stateDiagram-v2
 and the Dock. `dockGrow` keeps one animation frame at most and works from where the icons rest. Nothing runs when the
 Dock is off or motion is reduced.
 
-## Looks and the wall (3.3.2 to 3.4.2, decisions 051, 054 and 056)
+## Looks and the wall (3.3.2 to 3.6.0, decisions 051, 054, 056 and 063)
 `76-looks.js` and `web/looks.css`, with the colours of the day in `web/wall.js` (pure, tested).
 
 ```mermaid
@@ -1782,7 +1897,12 @@ flowchart LR
 picture the moving part reads: for Aurora a row for each curtain, drawn every time; for Night sky its gas (3.5.0), drawn once. The
 gas is read from two places that drift apart along the galaxy, 48 seconds each, one fading in while the other is set back: it flows
 without end for the price of two reads. Under the sea keeps the water, the reef and the floor in `base`; light, fish, jellyfish and
-plankton are worked out for each picture, and only near where they are.
+plankton are worked out for each picture, and only near where they are. Lantern lake (3.6.0) keeps all that
+stands above the water in `base` and asks for it twice, the second time upside down and bent by the waves. Its lanterns are worked out
+once a picture in `Wall.lanterns` and handed over in fours by height, so that a point of the picture only looks at the fours that reach it.
+Firefly meadow and Snowfall (3.6.0) keep sky, woods, hut and
+snow in `base`; grass, fireflies, butterflies, flakes, smoke and lamps move. A glow in a grid of cells ends inside its cell
+(`inside` in WALL_HEAD), or its square shows.
 
 **Two canvases.** `back` is behind the page and does not move. `cards` lies in the scrolled Desktop, is a little taller than what
 is seen, and is scrolled by the browser together with the words, so a pane cannot come apart from them. What is seen through a
@@ -1802,14 +1922,16 @@ was tested against every pane.
   section but the Desktop lies on one pane, `#view`), `wall-soft` (the wallpaper has no fine detail, so controls on it need no
   blur) and `wall-gl` while the canvases draw the panes. Without `wall-gl`, both looks are plain CSS (`backdrop-filter`): no WebGL,
   or a GIF, which cannot be read frame by frame.
-- **When it draws**: on a change (`wallLater`), on a scroll (`'scroll'`: nothing is measured again), and for a moving background 30
-  times a second. `wallMoves()` decides the last: a wallpaper that moves is on the page, the window is not
+- **When it draws**: on a change (`wallLater`), on a scroll (`'scroll'`: nothing is measured again), and for a moving background on
+  the screen's own frames, up to 60 a second (`WALL_STEPS`; 3.6.0). `wallMoves()` decides the last: a wallpaper that moves is on the page, the window is not
   minimised, Stage and the lock screen do not cover it, motion is allowed. Since 3.4.2 nothing the user does makes it wait: not a
-  scroll, a bounce, a press, an open panel or window, or another program's window in front. Outside the Desktop and behind another
-  window it is drawn 20 times a second instead of 30. Until 3.4.1 it waited during a scroll and for 0.45 s after a press, to leave
+  scroll, a bounce, a press, an open panel or window, or another program's window in front. Outside the Desktop it is
+  drawn up to 30 times a second, behind another window 20. The panes are measured after a change to the page and four times a second,
+  no longer for every picture. Until 3.4.1 it waited during a scroll and for 0.45 s after a press, to leave
   that time to the scroll. Since the panes became cheap to draw (3.4.1) that is no longer needed, and the stopping was easy to see.
-- **Slow computers** (`wallPace`): drawings that come 28 ms late, many times over, take it down a step of `WALL_STEPS`: first fewer a
-  second, last 0.75 of the pixels, never less. A step up is tried again after a minute.
+- **Slow computers** (`wallPace`): drawings that come 13 ms late, or that keep the graphics card busy for over 40% of the time until
+  the next (`wallTimed`, every tenth is timed), many times over, take it down a step of `WALL_STEPS`: first fewer a second, last 0.75
+  of the pixels, never less. A step up is tried again after a minute, if the measured time leaves room for it.
   Drawings within 0.16 s of a scroll or 0.45 s of a press (`wall.busy`), or behind another window, do not count.
 - **looks.css** groups every surface of `styles.css` and shapes each group once per look, from variables (`--c-fill`, `--c-edge`,
   `--c-r`…). A new surface has to join a group: `test/looks.test.js` fails otherwise.

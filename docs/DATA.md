@@ -175,6 +175,25 @@ Added in 3.4.1 (all optional; schema stays 9):
 | `settings.prefs.widgetsW` | 320 to 1000 (px) | width of the Widgets panel; missing means 440 |
 | `settings.prefs.widgetSizes` | `{ clock: { w: 2, h: 2 }, weather: { w: 2, h: 600 } }` | `w` in columns; `h` in columns for the square widgets, in px for the others (missing: as high as what is in it) |
 
+### Added in 3.6.0 (all optional; schema stays 9)
+
+| Key or place | Value | Notes |
+|---|---|---|
+| `settings.prefs.deskBg.live` | may be `"meadow"`, `"snow"` or `"lanterns"` | an older Helium shows Aurora |
+| `folios` | portfolios, at most 60: `[{ id, name, line, html, kind: "work"\|"evidence"\|"blank", layout: "grid"\|"list"\|"time", colour, cover, links: [{ label, url }], parts: [{ id, name }], items, made, updated, hide? }]`. An entry in `items` (at most 400): `{ id, part, title, sub, from: "YYYY-MM", to: "YYYY-MM"\|"now"\|"", html, tags, media: [{ file, kind, name, note? }], links, files: [{ id, name }], hours?, star?, own? }`. `media.file` and `cover` are names in `media/`; `files.id` is a Library item. `hide`: not shown while Private is on. `own`: left out of what is shared. `web/folio.js` cleans it on loading | an older Helium drops it at its next save: make a backup before going back |
+| `settings.prefs.wallPace` | `"auto"` or `"calm"` | missing means auto |
+| `settings.prefs.rKind` | `"pc"` | missing means the built-in R |
+| `settings.prefs.rOnline` | `true` | packages may be fetched |
+| `settings.prefs.rPackages` | `["ggplot2_4.0.1", …]` | what the built-in R has at its start |
+| `settings.prefs.rLayout` | `{ across, left, right }` in percent | sizes of the parts of Lab › R |
+| `sheets[].fromR` | `true` | made by `write_sheet`; only such a sheet is written over |
+| `<data>/code/R/*.R`, `*.Rmd` | text | scripts and reports, ordinary files of Library › Code |
+| `<data>/r/files/` | your files | the folder of the built-in R. Sealed while the workspace lock is on |
+| `<data>/r/packages/4.6/` | `PACKAGES…`, `name_version.tgz` | packages as they were fetched |
+| `<data>/r/allowed.json` | `{ program, picked, folder }` | which R on this PC may run, and where it works |
+
+Variables of R are never stored. The R on the PC keeps a copy in a temporary folder while it runs, for Stop, and deletes it at its end.
+
 Tables in rich text are plain `<table><tbody><tr><th|td>` in the same HTML fields as before.
 
 3.4.0 shows a video background as the default one, and leaves out `blur` and `anim` when it saves.

@@ -10,3 +10,4 @@ src-tauri/lsp/macos/
 src-tauri/lsp/linux/
 mcp-helper/target/
 src-tauri/mcp/
+src-tauri/r/webr/

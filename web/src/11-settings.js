@@ -127,6 +127,7 @@
         { key: 'contrast', label: 'Contrast', hint: 'High contrast: pure black and white, brighter lines and thicker focus rings', options: [['normal', 'Normal'], ['high', 'High contrast']] },
         { key: 'grabScroll', label: 'Drag the background to scroll', type: 'toggle', hint: 'Hold the left button on an empty part of a page and drag. Where dragging selects things, hold Shift' },
         { key: 'scrollBars', label: 'Scroll bars', hint: 'Fade away: thin bars that show while you scroll, or when the pointer is at the edge', options: [['fade', 'Fade away'], ['always', 'Always show']] },
+        ...(['live', 'video'].includes(wallBg().kind) ? [{ key: 'wallPace', label: 'Moving background', hint: 'Smooth: drawn up to 60 times a second, and less by itself when the graphics card has too much to do. Save power: half of that, for a laptop on its battery', options: [['auto', 'Smooth'], ['calm', 'Save power']] }] : []),
         { key: 'motion', label: 'Motion', hint: 'Less motion turns off animations, sliding, bouncing and moving backgrounds everywhere in Helium (characters stand still, toys stop sooner)', options: [['system', 'Match my computer'], ['reduce', 'Less motion'], ['full', 'Full motion']] },
       ]],
       ['Calendar', [

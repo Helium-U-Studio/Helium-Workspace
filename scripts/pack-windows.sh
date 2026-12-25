@@ -69,6 +69,10 @@ signed "$MCPEXE" || fail "helium-mcp.exe is not signed with the Helium U Studios
 mkdir -p "$APP/mcp" && cp "$MCPEXE" "$APP/mcp/"
 mkdir -p "$APP/lsp"
 cp "$LSPEXE" src-tauri/lsp/globalTypes.PluginSecurity.d.luau "$APP/lsp/"
+# 3.6: webR beside the portable app, as the installer puts it
+[ -f src-tauri/r/webr/R.wasm ] || fail "no src-tauri/r/webr (run: node scripts/fetch-webr.mjs)"
+7z l "$SETUP" | grep -q "R.wasm" || fail "the installer does not hold r/webr/R.wasm"
+mkdir -p "$APP/r" && cp -R src-tauri/r/webr "$APP/r/webr"
 cp docs/USER-GUIDE.md docs/TROUBLESHOOTING.md CHANGELOG.md "$APP/docs/"
 cp LICENSE "$APP/LICENSE.txt"
 cp docs/licences/THIRD-PARTY.txt "$APP/"
@@ -93,7 +97,7 @@ rm -f "$OUT"
 
 # read it back: every file must be in it, and the two programs whole
 listing=$(unzip -l "$OUT")
-for want in "Helium Workspace/Helium Workspace.exe" "Helium Workspace/Helium Workspace $VER setup.exe" "Helium Workspace/starter-library/" "Helium Workspace/lsp/luau-lsp.exe" "Helium Workspace/mcp/helium-mcp.exe" "Helium Workspace/lsp/globalTypes.PluginSecurity.d.luau" "Helium Workspace/docs/USER-GUIDE.md" "Helium Workspace/READ ME FIRST.txt"; do
+for want in "Helium Workspace/Helium Workspace.exe" "Helium Workspace/Helium Workspace $VER setup.exe" "Helium Workspace/starter-library/" "Helium Workspace/lsp/luau-lsp.exe" "Helium Workspace/mcp/helium-mcp.exe" "Helium Workspace/r/webr/R.wasm" "Helium Workspace/lsp/globalTypes.PluginSecurity.d.luau" "Helium Workspace/docs/USER-GUIDE.md" "Helium Workspace/READ ME FIRST.txt"; do
   echo "$listing" | grep -qF "$want" || fail "the zip is missing $want"
 done
 for f in "Helium Workspace.exe" "Helium Workspace $VER setup.exe"; do

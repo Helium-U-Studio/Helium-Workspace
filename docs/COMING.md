@@ -2,11 +2,6 @@
 
 Shown inside the app (Settings → Updates). Short and plain: what is planned, in rough order. Nothing here is built yet.
 
-## 3.6.0: R code
-- Write and run R in Helium: a console, scripts, your variables, plots, packages and reports
-- Two ways: an R built into Helium that cannot reach your files, or the R on your computer
-- Another living background, light and dark
-
 ## The next look update
 - The accent colour taken from your background (first: it makes Glass and Water look more different from each other)
 - A Notification Centre with alerts in stacks

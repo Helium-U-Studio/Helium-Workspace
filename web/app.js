@@ -74,7 +74,7 @@
     projectId: null, // the project on show in Projects
     projTab: 'boards', // its section: 'overview' | 'boards' | 'docs' | 'backlog' | 'roadmap'
     hideUncat: false,
-    mode: 'desktop', // 'desktop' | 'calendar' | 'boards' | 'notes' | 'library' | 'lab' | 'settings'
+    mode: 'desktop', // 'desktop' | 'calendar' | 'boards' | 'notes' | 'library' | 'lab' | 'portfolio' | 'watch' | 'settings'
     view: 'week',
     tab: 'upcoming',
     boardId: null,
@@ -94,6 +94,7 @@
     seqRuns: [], // Lab › Sequence ID runs (39-seqid.js)
     lab: { timers: [], plates: [], notebook: [] }, // Lab bench tools (46-lab.js)
     habits: [], // habit tracker (49-habits.js)
+    folios: [], // portfolios (55-portfolio.js; web/folio.js says what is in one)
     templates: [], // your own templates for events, cards and Life Notes (52b-templates.js)
     sheets: [], // Library → Sheets: { id, name, cells { A1: text }, chart, updated }
     desktop: { items: [], seeded: false }, // the Desktop: program icons and folders
@@ -205,7 +206,7 @@
     if (VIEWS.includes(s.view)) state.view = s.view;
     if (TABS.includes(s.tab)) state.tab = s.tab;
     // the app opens on the Desktop (its main page), or on the last section when that is chosen in Settings
-    if (s.prefs && s.prefs.startOn === 'last' && ['calendar', 'boards', 'notes', 'library', 'lab', 'desktop'].includes(s.mode)) state.mode = s.mode;
+    if (s.prefs && s.prefs.startOn === 'last' && ['calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'desktop'].includes(s.mode)) state.mode = s.mode;
     state.notes = Array.isArray(data.notes) ? data.notes : [];
     state.links = Array.isArray(data.links) ? data.links : [];
     if (data.weather && Array.isArray(data.weather.places)) state.weather = { places: data.weather.places, current: data.weather.current || null, cache: data.weather.cache || {} };
@@ -224,6 +225,7 @@
     state.lab = cleanLab(data.lab);
     state.habits = cleanHabits(data.habits);
     state.templates = cleanTemplates(data.templates);
+    state.folios = Folio.clean(data.folios);
     state.focusLog = Array.isArray(data.focusLog) ? data.focusLog.filter((x) => x && Srs.validDay(x.day) && x.minutes > 0 && x.minutes <= 600) : [];
     const fc = s.focus;
     if (fc && ['idle', 'work', 'break'].includes(fc.phase) && Number.isFinite(fc.endsAt) && Number.isFinite(fc.left)) state.focus = { phase: fc.phase, running: !!fc.running, endsAt: fc.endsAt, left: fc.left, task: typeof fc.task === 'string' ? fc.task : null, project: typeof fc.project === 'string' && /^p[0-9a-f]{12}$/.test(fc.project) ? fc.project : null };
@@ -258,6 +260,7 @@
 
   const SCHEMA_VERSION = 9; // must match SCHEMA_VERSION in src-tauri/src/storage.rs
   const SAVE_DELAY = 120; // ms: changes close together become one write
+  const PLACE_DELAY = 1500; // ms, for save({ place: true })
   let saveTimer = 0;
   let readOnly = false; // the data file is from a newer app version, or a restore is running: nothing is written
   // Everything that is written to disk. Also what "Export backup" saves, so a backup is complete.
@@ -280,6 +283,7 @@
     lab: state.lab,
     habits: state.habits,
     templates: state.templates,
+    folios: state.folios,
     weather: state.weather,
     online: state.online,
     library: state.library,
@@ -338,9 +342,17 @@
   // seen). It is written to disk as usual but is not an undo step, so it skips the copy of all
   // the data that undo takes (three passes over everything: with a large workspace that was a
   // visible pause every time something refreshed in the background, 2.9 test 4).
+  // place: only where you are has changed (the section, the view, the day). No undo step, what was
+  // worked out from the data still holds, and the write waits until the new page has settled: all of
+  // it at once, in the middle of the page sliding in, was a stutter (3.6).
   function save(opts) {
     if (readOnly) return;
     if (PANE) return paneSave(opts); // a part of a split view: the host saves
+    if (opts && opts.place) {
+      if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = 0; writeData(); }, PLACE_DELAY);
+      splitPush(opts.from);
+      return;
+    }
     if (!(opts && opts.quiet)) scheduleHistory();
     dataVersion++;
     memo.clear();
@@ -358,7 +370,7 @@
     await writeData();
   }
 
-  const snapshotData = () => ({ events: state.events, categories: state.categories, workspaces: state.workspaces, pages: state.pages, notes: state.notes, links: state.links, alarms: state.alarms, reminders: state.reminders, strokes: state.strokes, flash: state.flash, desktop: state.desktop, sheets: state.sheets, seqRuns: state.seqRuns, lab: state.lab, habits: state.habits, templates: state.templates, library: state.library, life: state.life });
+  const snapshotData = () => ({ events: state.events, categories: state.categories, workspaces: state.workspaces, pages: state.pages, notes: state.notes, links: state.links, alarms: state.alarms, reminders: state.reminders, strokes: state.strokes, flash: state.flash, desktop: state.desktop, sheets: state.sheets, seqRuns: state.seqRuns, lab: state.lab, habits: state.habits, templates: state.templates, folios: state.folios, library: state.library, life: state.life });
   const snapshot = () => JSON.stringify(snapshotData());
   // the media folder's files still in use: kept when the folder is tidied at start-up. Anything
   // that keeps a file in the media folder must be listed here, or the file goes on the next start.
@@ -367,6 +379,7 @@
     const used = state.notes.filter((n) => n.kind && n.kind !== 'youtube' && n.src).map((n) => n.src);
     for (const ev of state.events) for (const a of ev.attach || []) if (a && a.file) used.push(a.file);
     for (const p of state.life.posts) for (const a of p.attach || []) if (a && a.file) used.push(a.file);
+    for (const p of state.folios) { if (p.cover) used.push(p.cover); for (const x of p.items) for (const m of x.media) used.push(m.file); }
     const dbg = prefs && prefs.deskBg;
     if (dbg && typeof dbg.file === 'string') used.push(dbg.file);
     // flashcard pictures and a VRM character (2.7 test 2)
@@ -400,6 +413,9 @@
   const PLACE_TEXT = new Set(['INPUT', 'TEXTAREA']);
   function keepPlace(redraw, root = document.body) {
     if (!root || typeof redraw !== 'function') return redraw ? redraw() : undefined;
+    // the page of another section is on its way out (renderNow): nothing of it is to be kept, and
+    // looking through it would make the browser lay it out once more
+    if (keepPlace.fresh && root.id === 'view') { keepPlace.fresh = false; return redraw(); }
     const scrolled = [];
     for (const n of root.querySelectorAll('*')) {
       if (n.scrollTop > 0 || n.scrollLeft > 0) scrolled.push([placeKey(n, root), n.scrollTop, n.scrollLeft]);
@@ -799,7 +815,7 @@
   function setView(v) {
     if (state.view === v) return;
     state.view = v;
-    save();
+    save({ place: true });
     render({ resetScroll: true });
   }
 
@@ -820,15 +836,19 @@
       state.workspaces.push(w);
       state.boardId = b.id;
       state.projectId = w.id;
+      save();
     }
-    save();
+    save({ place: true });
     render({ resetScroll: true });
     viewIn();
   }
   // a section fades in when you go to it (styles.css; never with less motion, nor over a web page)
   function viewIn() {
     if (calmMotion() || watchIsShown()) return;
-    for (const n of [$('#view'), $('.sidebar')]) { n.classList.remove('view-in'); void n.offsetWidth; n.classList.add('view-in'); }
+    const both = [$('#view'), $('.sidebar')], again = both.filter((n) => n.classList.contains('view-in'));
+    // it still runs from the switch before: it starts over only after the page was laid out without it
+    if (again.length) { for (const n of again) n.classList.remove('view-in'); void both[0].offsetWidth; }
+    for (const n of both) n.classList.add('view-in');
     clearTimeout(viewIn.t);
     viewIn.t = setTimeout(() => document.querySelectorAll('.view-in').forEach((n) => n.classList.remove('view-in')), 260);
   }
@@ -840,7 +860,7 @@
     if (state.mode === 'split') splitLeave();
     if (state.mode !== 'calendar') { if (PANE) HOST.mode(PANE, 'calendar'); state.mode = 'calendar'; reset = true; }
     if (view && view !== state.view) { state.view = view; reset = true; }
-    if (reset) save();
+    if (reset) save({ place: true });
     render({ resetScroll: reset });
   }
 
@@ -864,15 +884,24 @@
   // every redraw of a page keeps its scroll position and focus (00-core.js)
   function render(opts = {}) { return slow(`draw ${state.mode}`, () => renderNow(opts)); }
   function renderNow(opts = {}) {
-    return keepPlace(() => renderPage(opts), $('#view'));
+    // another section than the one shown: nothing of the old page to keep, so it is not looked through
+    const same = renderNow.shown === state.mode;
+    renderNow.shown = state.mode;
+    if (same) return keepPlace(() => renderPage(opts), $('#view'));
+    keepPlace.fresh = true;
+    try { return renderPage(opts); } finally { keepPlace.fresh = false; }
   }
   function renderPage(opts = {}) {
     releaseMedia();
     if (state.mode !== 'library') { pdfClose(); vaultClear(); } // the PDF reader lets its document go; nothing from the vault stays shown
     const m = state.mode;
     document.body.dataset.mode = m;
+    wheelMode();
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
-    if ($('#mode').scrollWidth > $('#mode').clientWidth) $('#mode button.active').scrollIntoView({ block: 'nearest', inline: 'nearest' }); // a small window: the strip scrolls
+    // a small window: the strip scrolls. Asked once the new page is there: asked here, the browser
+    // would have to lay out the page as it is halfway, for nothing (up to 20 ms)
+    cancelAnimationFrame(renderPage.strip);
+    renderPage.strip = requestAnimationFrame(() => { const s = $('#mode'), on = s.querySelector('button.active'); if (on && s.scrollWidth > s.clientWidth) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
     $('#cal-nav').hidden = m !== 'calendar';
     $('#views').hidden = m !== 'calendar';
     $('#board-nav').hidden = m !== 'boards';
@@ -883,6 +912,8 @@
     $('#side-desk').hidden = m !== 'desktop';
     $('#side-lab').hidden = m !== 'lab';
     $('#lab-nav').hidden = m !== 'lab';
+    $('#side-portfolio').hidden = m !== 'portfolio';
+    $('#portfolio-nav').hidden = m !== 'portfolio';
     $('#watch-nav').hidden = m !== 'watch';
     $('#side-watch').hidden = m !== 'watch';
     // tabs are hidden (not closed) wherever the browser is not on screen: Watch, Lab › Online,
@@ -900,6 +931,7 @@
     if (m === 'library') { document.title = `${libUI.tab === 'life' ? 'Life Notes' : libUI.tab === 'cards' ? 'Flashcards' : libUI.tab === 'sheets' ? 'Sheets' : libUI.tab === 'code' ? 'Code' : libUI.tab === 'vault' ? 'Vault' : libUI.tab === 'online' ? 'Online library' : 'Library'} — Helium Workspace`; return renderLibrary(); }
     if (m === 'desktop') { document.title = 'Desktop — Helium Workspace'; return renderDesktop(); }
     if (m === 'lab') return renderLab();
+    if (m === 'portfolio') return renderPortfolio();
     if (m === 'watch') return renderWatch('watch'); // Watch's own surface, whichever was drawn last
     if (m === 'notes' || m === 'settings') {
       document.title = `${m === 'notes' ? 'Sticky notes' : 'Settings'} — Helium Workspace`;
@@ -4333,6 +4365,7 @@
       b.onclick = () => { action.fn(); t.hidden = true; };
       t.append(b);
     }
+    t.classList.toggle('over-dock', !!document.querySelector('.dock')); // lies above the Dock
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (t.hidden = true), 6000);
@@ -4343,12 +4376,13 @@
   const mainDelta = (e) => (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY);
 
   // Turns wheel movement into whole steps: one per mouse-wheel notch, and a calm rate on touchpads
-  function wheelStepper(onStep) {
+  // free: the wheel's own scroll is left alone (a listener that may not stop it)
+  function wheelStepper(onStep, free) {
     let acc = 0, lastEvent = 0, lastStep = 0;
     return (e) => {
       const d = px(e, mainDelta(e));
       if (!d) return;
-      e.preventDefault();
+      if (!free) e.preventDefault();
       const now = performance.now();
       if (now - lastEvent > 250) acc = 0;
       lastEvent = now;
@@ -4364,6 +4398,7 @@
   // can this element scroll further in the direction the wheel is going?
   const canScroll = (n, d) => (d > 0 ? n.scrollTop + n.clientHeight < n.scrollHeight - 1 : n.scrollTop > 0);
 
+  let wheelMode = () => {}; // called at every redraw
   function wireWheel() {
     const opts = { passive: false };
     const calStep = wheelStepper((dir) => shift(dir));
@@ -4387,7 +4422,8 @@
       setTab(loopStep(TABS, Math.max(0, TABS.indexOf(state.tab)), dir));
     }), opts);
 
-    $('#view').addEventListener('wheel', (e) => {
+    const calFree = wheelStepper((dir) => shift(dir), true);
+    const taken = (e) => {
       if (e.ctrlKey) return; // leave pinch / ctrl+wheel zoom alone
       // Boards: the wheel scrolls sideways through the lists, unless a list's own cards can still scroll
       if (state.mode === 'boards') {
@@ -4411,9 +4447,23 @@
         if (year && !e.shiftKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && canScroll(year, e.deltaY)) return;
         return calStep(e);
       }
-      // Day / week: the wheel scrolls the hours; over the day headers, sideways, or with Shift it changes week/day
-      if (e.target.closest('.tg-head') || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) calStep(e);
-    }, opts);
+    };
+    // Day / week: the wheel scrolls the hours; over the day headers, sideways, or with Shift it changes week/day
+    const left = (e) => { if (!e.ctrlKey && state.mode === 'calendar' && (e.target.closest('.tg-head') || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))) calFree(e); };
+    $('#view').addEventListener('wheel', left, { passive: true });
+    // A listener that may stop the wheel makes the browser ask this page before every bit of
+    // scrolling, whatever the page is busy with. So it is only there where the wheel is taken over
+    // (Projects, Month and Year); everywhere else the browser scrolls by itself (3.6: until then it
+    // was asked in every section, which is what made scrolling stutter).
+    let on = false;
+    wheelMode = () => {
+      const want = state.mode === 'boards' || (state.mode === 'calendar' && (state.view === 'month' || state.view === 'year'));
+      if (want === on) return;
+      on = want;
+      if (on) $('#view').addEventListener('wheel', taken, opts); else $('#view').removeEventListener('wheel', taken, opts);
+      $('#view').removeEventListener('wheel', left); if (!on) $('#view').addEventListener('wheel', left, { passive: true });
+    };
+    wheelMode();
   }
 
 
@@ -4578,6 +4628,7 @@
         { key: 'contrast', label: 'Contrast', hint: 'High contrast: pure black and white, brighter lines and thicker focus rings', options: [['normal', 'Normal'], ['high', 'High contrast']] },
         { key: 'grabScroll', label: 'Drag the background to scroll', type: 'toggle', hint: 'Hold the left button on an empty part of a page and drag. Where dragging selects things, hold Shift' },
         { key: 'scrollBars', label: 'Scroll bars', hint: 'Fade away: thin bars that show while you scroll, or when the pointer is at the edge', options: [['fade', 'Fade away'], ['always', 'Always show']] },
+        ...(['live', 'video'].includes(wallBg().kind) ? [{ key: 'wallPace', label: 'Moving background', hint: 'Smooth: drawn up to 60 times a second, and less by itself when the graphics card has too much to do. Save power: half of that, for a laptop on its battery', options: [['auto', 'Smooth'], ['calm', 'Save power']] }] : []),
         { key: 'motion', label: 'Motion', hint: 'Less motion turns off animations, sliding, bouncing and moving backgrounds everywhere in Helium (characters stand still, toys stop sooner)', options: [['system', 'Match my computer'], ['reduce', 'Less motion'], ['full', 'Full motion']] },
       ]],
       ['Calendar', [
@@ -5363,8 +5414,12 @@
         head.removeEventListener('pointermove', move);
         head.removeEventListener('pointerup', up);
         head.removeEventListener('pointercancel', up);
+        document.removeEventListener('keydown', esc, true);
         touchNote(n, true);
       };
+      // Esc puts them back where they were
+      const esc = (ev) => { if (ev.key !== 'Escape') return; ev.preventDefault(); ev.stopImmediatePropagation(); move({ clientX: sx, clientY: sy }); up(); };
+      document.addEventListener('keydown', esc, true);
       head.addEventListener('pointermove', move);
       head.addEventListener('pointerup', up);
       head.addEventListener('pointercancel', up);
@@ -7825,7 +7880,9 @@
   let libSearchTimer = 0;
   // a redraw keeps the page where it was and the control you pressed in focus (00-core.js)
   function renderLibrary() {
-    return keepPlace(() => renderLibraryNow(), $('#view'));
+    // a class and not `:has(.code-page)` in the styles: with that, every change inside #view would
+    // have the browser look at the style of everything in it again
+    return keepPlace(() => { const r = renderLibraryNow(); $('#view').classList.toggle('has-code', !!$('#view .code-page')); return r; }, $('#view'));
   }
   function renderLibraryNow() {
     // something picked before Private went on that is now on the hide-list: back to the start
@@ -8636,14 +8693,42 @@
     if (state.settings.musicResume) Music.play(state.settings.musicLast || 'lofi').catch(() => {});
   }
 
+  // ---------- a drag that ends without saying so (3.6) ----------
+  // Cards, lists, pages, Desktop icons and sites are dragged with the browser's own drag and drop. It
+  // promises a `dragend`, but not always keeps it: after Esc on some systems, and whenever the page
+  // was drawn again under the hand, so that what was dragged is gone. What was being dragged was
+  // then remembered for ever, and from there on nothing could be dragged properly.
+  // While such a drag is on, the page hears no pointer at all. So a pointer that moves or is pressed,
+  // or a key, says that it is over: everything about it is put back.
+  const DRAG_SETTLE_MS = 250; // a last pointer event may still be under way when a drag begins
+  const dragEnd = { node: null, since: 0 };
+  const dragOn = () => !!(state.dragId || state.dragList || pgUI.drag || pgUI.dragCol || deskUI.drag || watchUI.drag || pfUI.drag);
+  function dragOver() {
+    const n = dragEnd.node;
+    dragEnd.node = null;
+    if (n) n.dispatchEvent(new DragEvent('dragend', { bubbles: true })); // its own clean-up
+    if (state.dragId) state.dragId = null;
+    state.dragList = null; pgUI.drag = null; pgUI.dragCol = null; deskUI.drag = null; watchUI.drag = null; pfUI.drag = null;
+    for (const c of ['dragging', 'drop', 'drop-in', 'drop-at', 'drop-here', 'over']) document.querySelectorAll(`#view .${c}, .sidebar .${c}, .dock.${c}`).forEach((x) => x.classList.remove(c));
+  }
+  document.addEventListener('dragstart', (e) => { dragEnd.node = e.target; dragEnd.since = performance.now(); }, true);
+  document.addEventListener('dragend', (e) => { if (e.isTrusted) { dragEnd.node = null; setTimeout(() => { if (dragOn()) dragOver(); }, 0); } }, true);
+  for (const ev of ['pointermove', 'pointerdown', 'keydown']) document.addEventListener(ev, () => { if ((dragEnd.node || dragOn()) && performance.now() - dragEnd.since > DRAG_SETTLE_MS) dragOver(); }, { capture: true, passive: true });
+
+  // The click that ends a pointer drag must not also press what is under it. After Esc the button is
+  // still down: the click comes only when it is let go.
+  function dragSwallowEnd(node, swallow, held) {
+    const off = () => setTimeout(() => node.removeEventListener('click', swallow, true), 60);
+    if (held) document.addEventListener('pointerup', off, { capture: true, once: true }); else off();
+  }
   // ---------- search everything and run commands: Ctrl/Cmd + K ----------
   // Results come from the Rust full-text index. While that index is being built (or if it
   // could not be made) the palette matches titles itself, so search never just fails.
   const PALETTE_DEBOUNCE = 80; // ms between the last key press and the search
   const PALETTE_MIN_CHARS = 2;
   const PALETTE_LIMIT = 30;
-  const KIND_ORDER = ['event', 'task', 'card', 'page', 'reminder', 'note', 'life', 'library', 'flash'];
-  const KIND_NAME = { event: 'Events', task: 'Tasks', card: 'Board cards', page: 'Project pages', reminder: 'Reminders', note: 'Sticky notes', life: 'Life Notes', library: 'Library', flash: 'Flashcards', action: 'Actions' };
+  const KIND_ORDER = ['event', 'task', 'card', 'page', 'reminder', 'note', 'life', 'library', 'folio', 'flash'];
+  const KIND_NAME = { event: 'Events', task: 'Tasks', card: 'Board cards', page: 'Project pages', reminder: 'Reminders', note: 'Sticky notes', life: 'Life Notes', library: 'Library', folio: 'Portfolio', flash: 'Flashcards', action: 'Actions' };
   const MARK_OPEN = '\u0001', MARK_CLOSE = '\u0002'; // set by Rust around the matched words
   let palTimer = 0, palSeq = 0, palRows = [], palIndex = 0;
 
@@ -8668,6 +8753,9 @@
     { title: 'Open Library', hint: 'L', fn: () => setMode('library') },
     { title: 'Day agenda (full screen)', hint: 'G', fn: () => agendaOpen() },
     { title: 'Open the Lab', fn: () => setMode('lab') },
+    { title: 'Open Portfolio', fn: () => setMode('portfolio') },
+    { title: 'New portfolio', fn: () => { if (state.mode !== 'portfolio') setMode('portfolio'); pfNew('blank'); } },
+    { title: 'R: scripts and console', fn: () => { if (state.mode !== 'lab') setMode('lab'); goLabSection('r'); } },
     { title: 'Lock Helium now', hint: 'Ctrl+Shift+L', fn: () => lockNowAction() },
     { title: 'Private (streaming safe): on or off', hint: 'Ctrl+Shift+H', fn: () => pvToggle() },
     { title: 'Open Settings', hint: 'Ctrl ,', fn: () => setMode('settings') },
@@ -8712,6 +8800,7 @@
     for (const n of state.notes) add('note', n.id, pvItem(n, n.title));
     for (const p of LIFE().posts) add('life', p.id, pvItem(p, p.title));
     for (const it of LIB().items) add('library', it.id, pvItem(it, it.title));
+    for (const f of vFolios()) for (const x of f.items) add('folio', x.id, x.title);
     for (const c of FLASH().cards) add('flash', c.id, c.front);
     return out;
   }
@@ -8757,6 +8846,14 @@
       noteSel.clear();
       noteSel.add(n.id);
       paintSel();
+      return true;
+    }
+    if (kind === 'folio') {
+      const f = vFolios().find((q) => q.items.some((x) => x.id === id));
+      if (!f) return false;
+      pfUI.id = f.id; pfUI.words = pfUI.skill = '';
+      if (state.mode !== 'portfolio') setMode('portfolio'); else render();
+      pfOpen(f, id);
       return true;
     }
     if (kind === 'life') {
@@ -8842,6 +8939,7 @@
     if (!PV.on || !r || !r.id) return false;
     if (r.kind === 'event' || r.kind === 'task' || r.kind === 'card') { const ev = state.events.find((e) => e.id === r.id); return !ev || pvEvHidden(ev) || pvGoneEv(ev); }
     if (r.kind === 'page') { const p = state.pages.find((x) => x.id === r.id); return !p || pvItemHidden(p, 'title') || pvItemHidden(p, 'body') || pvGonePage(p); }
+    if (r.kind === 'folio') return !vFolios().some((f) => f.items.some((x) => x.id === r.id));
     const it = r.kind === 'note' ? state.notes.find((n) => n.id === r.id) : r.kind === 'life' ? LIFE().posts.find((p) => p.id === r.id) : r.kind === 'library' ? LIB().items.find((x) => x.id === r.id) : null;
     if (r.kind === 'note' || r.kind === 'life' || r.kind === 'library') return !it || pvItemHidden(it, 'title') || pvItemHidden(it, 'body') || (r.kind === 'note' ? pvGoneNote(it) : r.kind === 'life' ? pvGonePost(it) : pvGoneLib(it));
     // the rest by their words (the snippet may hold them) and their id
@@ -13651,7 +13749,7 @@
       living.append(...[...swatches.children].slice(still));
       const liveHead = el('h3', 'dcu-h', 'Living');
       const dayRow = el('div', 'dbg-own');
-      dayRow.append(el('span', 'set-label', 'Follow the time of day'), switchCtl(bg.day, (v) => { setDeskBg({ day: v }); paint(); }), el('span', 'set-hint', calmMotion() ? 'Standing still, because less motion is on.' : 'Light in the morning, dark at night. They stand still when Helium is not in front.'));
+      dayRow.append(el('span', 'set-label', 'Follow the time of day'), switchCtl(bg.day, (v) => { setDeskBg({ day: v }); paint(); }), el('span', 'set-hint', calmMotion() ? 'Standing still, because less motion is on.' : 'Light in the morning, dark at night.'));
       // your own two colours and angle
       const own = el('div', 'dbg-own');
       const colour = (key, label) => { const i = el('input'); i.type = 'color'; i.value = bg[key]; i.setAttribute('aria-label', label); i.oninput = () => setDeskBg({ kind: 'gradient', [key]: i.value }); i.onchange = paint; return i; };
@@ -18254,6 +18352,7 @@
     notes: ['Notes', '#ffd75e', '#eda81f', 'M5 4h14v11l-5 5H5zM14 20v-5h5M8.5 9h7M8.5 12.5h4'],
     library: ['Library', '#c99563', '#8d5a31', 'M5 4h4v16H5zM10.5 4h4v16h-4zM16 5l3.6-.8 2 14.8-3.6.8z'],
     lab: ['Lab', '#4fd0a5', '#17896a', 'M10 4h4M11 4v6l-5.5 8.5A1.3 1.3 0 0 0 6.6 20h10.8a1.3 1.3 0 0 0 1.1-1.5L13 10V4M8.5 15h7'],
+    portfolio: ['Portfolio', '#b48cff', '#6b3fd4', 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16M11 13v2h2v-2'],
     watch: ['Internet', '#58c7f3', '#1f7fd1', 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM4 12h16M12 4c2.6 2.4 3.6 5 3.6 8s-1 5.6-3.6 8c-2.6-2.4-3.6-5-3.6-8s1-5.6 3.6-8z'],
     settings: ['Settings', '#a6adba', '#626b7c', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 4v2.5M12 17.5V20M4 12h2.5M17.5 12H20M6.4 6.4l1.7 1.7M15.9 15.9l1.7 1.7M17.6 6.4l-1.7 1.7M8.1 15.9l-1.7 1.7'],
     today: ['Today', '#ff7a70', '#e0403a', 'M12 5v7l4.5 2.5M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z'],
@@ -18419,6 +18518,7 @@
     if (m === 'boards') return state.workspaces.flatMap((w) => w.boards.filter((b) => !pvGoneBoard(b, w))).slice(0, 7).map((b) => ({ label: cut(boardName(b)), fn: () => prOpenBoard(b.id) }));
     if (m === 'notes') return [{ label: '+ New note', fn: () => newNote() }, ...vNotes().filter((n) => !n.kind && (n.title || textOf(n.html))).sort(by((n) => n.updated)).slice(0, 5).map((n) => ({ label: cut(pvItem(n, n.title || textOf(n.html))), fn: () => { setMode('notes'); noteSel.clear(); noteSel.add(n.id); paintSel(); const at = document.querySelector(`.note[data-id="${n.id}"]`); if (at) at.scrollIntoView({ block: 'center', inline: 'center' }); } }))];
     if (m === 'library') return [...vLibItems()].sort((a, b) => ((b.pos && b.pos.at) || 0) - ((a.pos && a.pos.at) || 0)).slice(0, 6).map((x) => ({ label: cut(pvItem(x, x.title)), fn: () => goLibrary('shelves', () => openLibrary(x.id)) }));
+    if (m === 'portfolio') return vFolios().slice(0, 8).map((p) => ({ label: cut(p.name), fn: () => { pfUI.id = p.id; if (state.mode !== 'portfolio') setMode('portfolio'); else render(); } }));
     if (m === 'lab') return LAB_SECTIONS.map(([id, name]) => ({ label: name, fn: () => { if (state.mode !== 'lab') setMode('lab'); goLabSection(id); } }));
     if (m === 'watch') return watchUI.open.map((id) => watchSite(id)).filter((x) => x && !watchGoneSite(x)).slice(0, 7).map((x) => ({ label: cut(watchName(x)), fn: () => { setMode('watch'); watchPick(x.id); } }));
     if (m === 'settings') return LOOKS.map(([id, label]) => ({ label: `${lookSet() === id ? '✓' : '  '} Look: ${label}`, fn: () => setPref('look', id) }));
@@ -18537,7 +18637,7 @@
       const done = (ev) => {
         for (const [n, f] of [['pointermove', move], ['pointerup', done], ['pointercancel', done]]) document.removeEventListener(n, f, true);
         document.removeEventListener('keydown', esc, true);
-        setTimeout(() => b.removeEventListener('click', swallow, true), 60);
+        dragSwallowEnd(b, swallow, ev.type === 'cancel');
         if (!kind) return;
         if (kind === 'split') { if (splitUI.drag) splitDragEnd(ev.type === 'pointerup'); return; }
         const off = ev.type === 'pointerup' && it && away(ev);
@@ -19665,6 +19765,7 @@
   const LAB_SECTIONS = [
     ['micro', 'Forensic Microbiology', 'Identify an isolate: sequence, colonies, bench tests, API strips'],
     ['gene', 'Gene forensics', 'Map a sequence, design primers and guides, align two sequences, compare STR profiles'],
+    ['r', 'R', 'Write and run R: scripts, console, plots, tables, packages and reports'],
     ['bench', 'Bench', 'The notebook and the work at the bench'],
     ['online', 'Online', 'Lab websites in their own tabs, inside Helium (needs internet)'],
   ];
@@ -19682,6 +19783,7 @@
     ['guides', 'CRISPR guides', 'Guide RNAs beside every PAM, scored and ranked', 'gene'],
     ['align', 'Align', 'Line two sequences up and see how much of them is the same', 'gene'],
     ['str', 'STR profiles', 'Compare two STR profiles locus by locus, and work out how rare one is', 'gene'],
+    ['r', 'R', 'Write and run R code, offline', 'r'],
     ['notebook', 'Notebook', 'Dated lab notebook entries', 'bench'],
     ['online', 'Lab sites', 'GeneCards, EzBioCloud, PathBank, NCBI and any site you add, in tabs inside Helium', 'online'],
   ];
@@ -19756,10 +19858,12 @@
     side.replaceChildren();
     // Online's one tool needs no list: the title bar names it, and the browser's own panel (as in
     // Watch) takes the side. Every other section keeps its list, even of one tool (Bench › Notebook).
-    if (!(tab === 'online' && labTabsIn(labUI.section).length === 1)) side.append(labToolList());
+    if (tab !== 'r') rLeave();
+    if (!((tab === 'online' || tab === 'r') && labTabsIn(labUI.section).length === 1)) side.append(labToolList());
     // the browser (3.0.1): the Lab's own collections of sites, drawn by the Watch engine
     if (tab === 'online') return renderWatch('lab');
     if (watchUI.surface === 'lab') watchLeave(); // its tabs are hidden, not closed
+    if (tab === 'r') return renderR(side); // 53-r.js: its side panel holds the scripts
     if (tab === 'seqid') seqSide(side); else labSide(side);
     const view = $('#view');
     if (tab === 'seqid') return view.replaceChildren(renderSeqId());
@@ -22376,7 +22480,9 @@
     t.busy = true;
     const version = t.model.getAlternativeVersionId();
     try {
-      await api.codeWrite(path, t.model.getValue());
+      const text = t.model.getValue();
+      await api.codeWrite(path, text);
+      if (!codeFolderId()) rSavedElsewhere(path, text); // the same script may be open in Lab › R
       t.saved = version;
       lspSaved(t);
       if (!quiet) toast(`Saved “${codeBase(path)}”.`);
@@ -22799,7 +22905,7 @@
   const DESK_PIN_MAX = 12;
   const DESK_PIN_KINDS = ['page', 'board', 'deck', 'life', 'lib'];
   const DESK_NAME_MAX = 40;
-  const DOCK_SECTIONS = ['calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings'];
+  const DOCK_SECTIONS = ['calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
   const DESK_LOOK_VERSION = 2; // 2: the frosted look and the Dock (3.3.1)
   const pick = (v, list, d) => (list.some(([k]) => k === v) ? v : d);
   function deskLookDefault() {
@@ -23190,6 +23296,1134 @@
     return b;
   }
   window.heliumDiagnostics.templates = () => ({ mine: (state.templates || []).map((t) => ({ ...t })), builtin: TPL_BUILTIN.map((t) => `${t.kind}:${t.name}`) });
+  // ---------- R (3.6): running it ----------
+  // Two kinds of R behind one set of functions. The built-in one (webR) lives in a sealed frame with
+  // its own address (src-tauri/r/frame.js, rbox.rs); the one on this computer is a program Rust starts
+  // after asking (rproc.rs). Both hold the same helper (src-tauri/r/helium.R), are given calls to it
+  // as lines, and answer with text and messages, which rtalk.js takes apart.
+  //
+  // Ownership: `rx` is the one R there is. It lives until Helium closes, `rEnd` or a change of kind,
+  // also while you are elsewhere in the app. `rx.turn` goes up with every start, and whatever an R
+  // before that still sends is dropped. Plots are blob: URLs, let go when they leave the list.
+  const R_URL = (path) => (api && api.platform === 'win32' ? `http://heliumr.localhost${path}` : `heliumr://localhost${path}`);
+  const R_PLOTS_MAX = 40, R_START_MS = 60000, R_LISTEN_MS = 3000, R_SCALE = 2;
+  const rx = { state: 'off', why: '', turn: 0, id: 0, frame: null, reader: new RTalk.Reader(), info: null, run: 0, runs: new Map(), queue: [], asks: new Map(), ask: 0, plots: [], plotAt: -1, vars: [], many: 0, keep: null, pkgs: [], kept: null, size: [640, 460], seen: new Map(), files: [], pcStatus: null, waiting: null, off: null };
+  const rKind = () => (state.settings.rKind === 'pc' ? 'pc' : 'box');
+  const rOnlineOk = () => !!state.settings.rOnline;
+  const rMounts = () => (Array.isArray(state.settings.rPackages) ? state.settings.rPackages : []).filter((n) => /^[A-Za-z][\w.]*_[\w.-]+$/.test(n)).slice(0, 400);
+  const rAlive = () => rx.state === 'ready' || rx.state === 'busy';
+
+  function rSet(st, why = '') { rx.state = st; rx.why = why; rPaintState(); }
+
+  /** Starts R (or gives the start that is under way). keep: with the variables of the last one. */
+  function rStart(keep = false) {
+    if (rx.waiting) return rx.waiting;
+    if (rAlive()) return Promise.resolve(true);
+    const turn = ++rx.turn;
+    rx.reader = new RTalk.Reader(); rx.info = null; rx.asks.clear(); rx.runs.clear();
+    rSet('starting');
+    rx.waiting = (async () => {
+      try {
+        if (rKind() === 'pc') await rStartPc(keep, turn); else await rStartBox(keep, turn);
+        if (turn !== rx.turn) return false;
+        rCall(`.hw$size(${rx.size[0]}, ${rx.size[1]}, ${R_SCALE})`);
+        rSet('ready'); rRefresh();
+        return true;
+      } catch (e) {
+        if (turn === rx.turn) { rStopNow(); rSet('failed', String(e && e.message || e)); }
+        return false;
+      } finally { if (turn === rx.turn) { rx.waiting = null; rNext(); } }
+    })();
+    return rx.waiting;
+  }
+  // resolves with the helper's greeting, or fails with what R said instead
+  function rGreeting(turn, fail) {
+    return new Promise((ok, bad) => {
+      const t = setTimeout(() => bad(new Error('R did not answer within a minute.')), R_START_MS);
+      rx.off = (why) => { clearTimeout(t); bad(new Error(why)); };
+      rx.onReady = () => { clearTimeout(t); rx.off = null; rx.onReady = null; ok(); };
+      if (fail) fail(rx.off);
+    });
+  }
+  async function rStartBox(keep, turn) {
+    if (!api) throw new Error('This needs the desktop app.');
+    await api.rOnline(rOnlineOk());
+    const files = await rFilesRead();
+    if (!rx.frame) {
+      const f = el('iframe', 'r-frame'); f.title = 'R'; f.setAttribute('sandbox', 'allow-scripts allow-same-origin'); /* its own origin, and no way to the window it is in */ f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+      const here = new Promise((ok, bad) => { rx.onHere = ok; setTimeout(() => bad(new Error('The built-in R could not be loaded.')), 15000); });
+      f.src = R_URL('/app/frame.html'); document.body.append(f); rx.frame = f;
+      await here;
+    }
+    if (turn !== rx.turn) return;
+    const greeted = rGreeting(turn);
+    rx.box = Math.max(Date.now(), (rx.box || 0) + 1); // the worker's number, also across a page that loads again
+    rFrame({ k: 'start', n: rx.box, mounts: rMounts(), keep: keep ? rx.keep : null, pkgs: keep ? rx.pkgs : [] });
+    await Promise.all([greeted, new Promise((ok, bad) => { rx.onState = (m) => { if (m.state === 'ready') ok(); else if (m.state === 'failed') bad(new Error(m.why)); }; })]);
+    if (files.length) rFrame({ k: 'put', files: files.map((f) => ({ path: `${rx.info.wd}/${f.n}`, bytes: f.bytes })) });
+  }
+  async function rStartPc(keep, turn) {
+    if (!api) throw new Error('This needs the desktop app.');
+    const greeted = rGreeting(turn);
+    greeted.catch(() => { /* said by whoever waits for it below */ });
+    const s = await api.rStart(keep);
+    if (s.refused) { rx.off = rx.onReady = null; throw new Error('R on this PC was not allowed to run. Press Start to be asked again, or use the built-in R.'); }
+    if (turn !== rx.turn) return;
+    rx.id = s.id; for (const t of rx.early || []) if (t.id === s.id) rHear(t.text); rx.early = [];
+    await greeted;
+    api.rStatus().then((x) => { rx.pcStatus = x; rPaintFiles(); }).catch(() => { /* the menu shows what it knew */ });
+    if (s.kept || (keep && rx.pkgs.length)) rCall(`.hw$restore(${RTalk.quote(s.kept || '')}, ${rVector(keep ? rx.pkgs : [])})`);
+  }
+  const rVector = (list) => `c(${list.map((x) => RTalk.quote(x)).join(', ')})`;
+  const rFrame = (m) => { if (rx.frame && rx.frame.contentWindow) rx.frame.contentWindow.postMessage(m, new URL(R_URL('/')).origin === 'null' ? '*' : new URL(R_URL('/')).origin); };
+
+  /** Ends R at once. Its variables stay in `rx.keep` (or with Rust) for a start with keep. */
+  function rStopNow() {
+    rx.turn++; rx.waiting = null; rx.onReady = null; if (rx.off) { const f = rx.off; rx.off = null; f('R was stopped.'); }
+    if (rx.frame) { rFrame({ k: 'end' }); if (rx.box) api.rBoxStop(rx.box, true); }
+    if (rx.id && api) { api.rStop(rx.id).catch(() => { /* it had ended by itself */ }); rx.id = 0; }
+    for (const a of rx.asks.values()) a(null); rx.asks.clear();
+    for (const r of rx.runs.values()) r.end(false); rx.runs.clear();
+    rx.info = null;
+  }
+  /** Stop: ends what runs and brings R back with the variables from before it. */
+  async function rStop() {
+    if (rx.state !== 'busy' && rx.state !== 'starting') return;
+    const had = rx.kept; rx.queue = [];
+    if (rKind() === 'box' && rx.state === 'busy') { // R is asked first, as by Ctrl+C: nothing is lost. A restart is for one that does not listen
+      const turn = rx.turn; api.rBoxStop(rx.box, false);
+      for (let i = 0; i < R_LISTEN_MS / 50 && turn === rx.turn && rx.state === 'busy'; i++) await new Promise((ok) => { setTimeout(ok, 50); });
+      if (turn !== rx.turn || rx.state !== 'busy') { rSay('note', 'Stopped.'); return; }
+    }
+    // the program is asked to stop inside rStart(true) itself: Rust keeps its variables only then
+    if (rKind() === 'pc') { rx.turn++; rx.waiting = null; for (const r of rx.runs.values()) r.end(false); rx.runs.clear(); rx.asks.clear(); rx.id = 0; rx.state = 'off'; } else rStopNow();
+    rSay('note', 'Stopped.');
+    if (await rStart(true)) rSay('note', had && had.ok === false ? `R has started again. Your variables were too large to keep (${rSize(had.size)}).` : had && had.n ? 'R has started again, with the variables from before that run.' : 'R has started again.');
+  }
+  /** A clean R: no variables, no packages switched on. */
+  async function rRestart() { rx.queue = []; rx.keep = null; rx.pkgs = []; rx.kept = null; rStopNow(); rSet('off'); rx.vars = []; rPaintVars(); rSay('note', 'R has started again, empty.'); return rStart(); }
+  function rEnd() { rx.queue = []; rStopNow(); if (rx.frame) { rx.frame.remove(); rx.frame = null; } rSet('off'); }
+
+  // one call to the helper; it does not wait
+  function rCall(line) {
+    if (rKind() === 'pc') { const id = rx.id; if (id) api.rSend(id, line).catch((e) => { if (id === rx.id) rGone(String(e && e.message || e)); }); } else rFrame({ k: 'call', line });
+  }
+  /** Asks the helper something and resolves with its answer, or null when R ends first. line(n): the call, with the number of the question */
+  function rAsk(line) { if (!rAlive()) return Promise.resolve(null); const n = ++rx.ask; return new Promise((ok) => { rx.asks.set(n, ok); rCall(line(n)); }); }
+  function rGone(why) { if (!rAlive() && rx.state !== 'starting') return; const f = rx.off; rStopNow(); rx.queue = []; if (!f) { rSet('failed', why); rSay('err', why); } }
+
+  /**
+   * Runs code. opts: first (the line it starts on), file (its name in messages), echo, sink (hears
+   * everything instead of the console; reports use it). Resolves true when it ran to the end.
+   */
+  function rRun(code, opts = {}) { return new Promise((ok) => { rx.queue.push({ code, opts, ok }); rNext(); }); }
+  async function rNext() {
+    if (rx.waiting || rx.state === 'busy' || !rx.queue.length) return;
+    if (rx.state !== 'ready') { if (!await rStart(true)) { for (const q of rx.queue.splice(0)) q.ok(false); rSay('err', rx.why); } return; }
+    const { code, opts, ok } = rx.queue.shift(), id = ++rx.run;
+    rSet('busy');
+    rx.runs.set(id, { ...opts, end: (r) => ok(r) });
+    try { await rGiveSheets(code); } catch (e) { rSay('err', `A sheet could not be handed to R: ${e && e.message || e}`); }
+    rCall(`.hw$run(${RTalk.quote(code)}, ${id}, ${opts.first || 1}, ${opts.echo === false ? 'FALSE' : 'TRUE'}, ${RTalk.quote(opts.file || 'console')})`);
+  }
+  // the sheets that code reads, as they are now
+  async function rGiveSheets(code) {
+    for (const name of RTalk.sheetsIn(code)) {
+      const s = vSheets().find((x) => x.name === name) || vSheets().find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (!s) continue; // R says that there is none
+      const text = RTalk.csv(rSheetRows(s)), file = RTalk.sheetFile(name);
+      if (rKind() === 'pc') await api.rSheet(rx.id, file, text); else rFrame({ k: 'put', files: [{ path: `${rx.info.sheets}/${file}`, bytes: new TextEncoder().encode(text) }] });
+    }
+  }
+  // what the cells show, without the empty rows and columns around them
+  function rSheetRows(s) {
+    const values = Sheet.evaluate(s.cells), size = Sheet.used(s.cells), exact = (v) => (typeof v === 'number' ? String(v) : Sheet.show(v)); // the whole number, not the few digits a cell shows
+    const rows = Array.from({ length: size.rows }, (_, r) => Array.from({ length: size.cols }, (_, c) => exact(values[Sheet.refName(c, r)])));
+    const full = (r) => r.some((v) => String(v).trim() !== '');
+    while (rows.length && !full(rows[rows.length - 1])) rows.pop();
+    while (rows.length && !full(rows[0])) rows.shift();
+    const wide = Math.max(0, ...rows.map((r) => { let n = r.length; while (n && String(r[n - 1]).trim() === '') n--; return n; })), from = rows.length ? Math.min(...rows.map((r) => { const i = r.findIndex((v) => String(v).trim() !== ''); return i < 0 ? wide : i; })) : 0;
+    return rows.map((r) => Array.from({ length: wide - from }, (_, i) => r[i + from] ?? ''));
+  }
+
+  // ----- what R says -----
+  window.addEventListener('message', (e) => {
+    if (!rx.frame || e.source !== rx.frame.contentWindow || !e.data) return;
+    const m = e.data;
+    if (m.k === 'out') rHear(String(m.text));
+    else if (m.k === 'state') { if (m.state === 'here') { if (rx.onHere) rx.onHere(); } else if (m.state === 'failed' && !rx.onState) rGone(m.why); else if (rx.onState && m.state !== 'loading') { const f = rx.onState; rx.onState = null; f(m); if (m.state === 'failed' && rx.off) rx.off(m.why); } }
+    else if (m.k === 'file') { const f = rx.asks.get(m.ask); rx.asks.delete(m.ask); if (f) f(m.bytes); }
+  });
+  if (api && api.onR) {
+    api.rStop().catch(() => { /* none was running */ }); // the page has loaded again: an R from before is nobody's
+    api.onR((m) => {
+      if (m.id !== rx.id) { if (rx.state === 'starting' && m.id > (rx.lastId || 0)) (rx.early = rx.early || []).push(m); return; } // it spoke before Rust's answer came
+      rx.lastId = m.id;
+      if (m.text == null) { const said = rx.first || ''; rx.id = 0; if (rx.off) rx.off(said.trim().slice(-400) || 'R ended as soon as it started.'); else rGone('R has ended. Press Start to begin again; the variables from before the last run come back.'); return; }
+      rHear(m.text);
+    });
+  }
+  function rHear(text) {
+    if (rx.state === 'starting' && !rx.info) rx.first = ((rx.first || '') + text).slice(-2000);
+    for (const p of rx.reader.feed(text)) { if (p.msg) rMessage(p.msg); else if (rx.info) rOut({ t: 'text', m: p.text }); }
+  }
+  const rRunOf = (m) => rx.runs.get(m.id) || [...rx.runs.values()][0];
+  function rOut(m) { const r = rRunOf(m); if (r && r.sink) r.sink(m); else rConsoleHear(m); }
+  function rMessage(m) {
+    if (m.ask) { const f = rx.asks.get(m.ask); rx.asks.delete(m.ask); if (f) f(m); return; }
+    switch (m.t) {
+      case 'ready': rx.info = m; rx.first = ''; if (rx.onReady) rx.onReady(); break;
+      case 'plot': { const bytes = RTalk.bytes(m.hex); const r = [...rx.runs.values()][0]; if (r && r.sink) r.sink({ ...m, bytes }); else rPlotCame(m, bytes); break; }
+      case 'plotbad': rSay('err', `The plot could not be drawn: ${m.m}`); break;
+      case 'kept': rx.kept = m; rx.pkgs = (m.pkgs || []).filter((p) => !['base', 'methods', 'datasets', 'utils', 'grDevices', 'graphics', 'stats'].includes(p)); if (m.ok && rKind() === 'box') rFrameFile(m.file).then((b) => { if (b) rx.keep = b; }); else if (!m.ok) rx.keep = null; break;
+      case 'done': {
+        const r = rx.runs.get(m.id); rx.runs.delete(m.id);
+        if (rx.state === 'busy') rSet('ready');
+        if (r) r.end(!!m.ok);
+        if (!r || !r.quiet) rRefresh();
+        rNext(); break;
+      }
+      case 'sheet': rSheetCame(m); break;
+      case 'view': rTableOpen(m.name); break;
+      case 'help': case 'nohelp': case 'search': rHelpCame(m); break;
+      case 'installed': if (m.all) { state.settings.rPackages = m.all; save(); } rSay(m.ok ? 'note' : 'err', m.ok ? `Installed: ${m.pkgs.join(', ')}.` : m.m); rPackagesAsk(); break;
+      case 'mounted': if (m.bad && m.bad.length) rSay('note', `Not ready, because they are not on this PC and could not be fetched: ${m.bad.map((n) => n.split('_')[0]).join(', ')}.`); break;
+      case 'browse': rSay('note', `R wants to open ${String(m.url).slice(0, 300)}. Copy the address to open it yourself.`); break;
+      case 'broke': rSay('err', `Helium’s helper in R had a problem: ${m.m}`); break;
+      default: rOut(m);
+    }
+  }
+  function rFrameFile(path) { const n = ++rx.ask; return new Promise((ok) => { rx.asks.set(n, ok); rFrame({ k: 'read', ask: n, path }); }); }
+
+  // after a run: the variables, and (built-in R) the files it made or changed
+  let rRefreshT = 0;
+  function rRefresh() {
+    clearTimeout(rRefreshT);
+    rRefreshT = setTimeout(async () => {
+      if (rx.state !== 'ready') return;
+      const [v, f] = await Promise.all([rAsk((n) => `.hw$vars(${n})`), rAsk((n) => `.hw$files(${n})`)]);
+      if (v) { rx.vars = v.list; rx.many = v.many; rPaintVars(); rTableAgain(); }
+      if (f) { rx.files = f.list; rx.wd = f.wd; if (rKind() === 'box') await rFilesKeep(); rPaintFiles(); }
+    }, 60);
+  }
+  // ----- the built-in R's files: kept by Helium, given to R at its start -----
+  async function rFilesRead() {
+    const out = [];
+    rx.seen.clear(); rx.given = true;
+    for (const f of await api.rFiles()) { try { const bytes = await api.rFileRead(f.n); out.push({ n: f.n, bytes }); } catch (e) { rSay('err', `${f.n}: ${e && e.message || e}`); } }
+    return out;
+  }
+  async function rFilesKeep() {
+    const first = rx.given; rx.given = false; // the first look after a start: what is there was given to it
+    for (const f of rx.files) {
+      const was = rx.seen.get(f.n), now = `${f.b}|${f.m}`;
+      rx.seen.set(f.n, now);
+      if (was === now || (first && !was)) continue; // as it was given to R
+      const b = await rFrameFile(`${rx.wd}/${f.n}`);
+      if (b) await api.rFileWrite(f.n, b).catch((e) => rSay('err', `“${f.n}” is not kept: ${e && e.message || e}`));
+    }
+  }
+  async function rFileAdd(list) {
+    for (const file of list) {
+      const n = file.name, bytes = new Uint8Array(await file.arrayBuffer());
+      try {
+        await api.rFileWrite(n, bytes);
+        if (rAlive() && rKind() === 'box') rFrame({ k: 'put', files: [{ path: `${rx.wd || rx.info.wd}/${n}`, bytes }] });
+      } catch (e) { toast(`“${n}”: ${e && e.message || e}`); }
+    }
+    if (rx.state === 'ready') rRefresh(); else { rx.files = await api.rFiles(); rPaintFiles(); }
+  }
+  const rSize = (b) => (b < 1000 ? `${Math.round(b)} B` : b < 1e6 ? `${(b / 1e3).toFixed(b < 1e4 ? 1 : 0)} KB` : b < 1e9 ? `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB` : `${(b / 1e9).toFixed(1)} GB`);
+
+  // ----- plots -----
+  function rPlotCame(m, bytes) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' })), old = rx.plots.find((p) => p.id === m.id && p.turn === rx.turn);
+    if (old) { URL.revokeObjectURL(old.url); Object.assign(old, { url, bytes, w: m.w, h: m.h }); if (!m.new) { rPaintPlots(); return; } } else {
+      rx.plots.push({ id: m.id, turn: rx.turn, url, bytes, w: m.w, h: m.h });
+      while (rx.plots.length > R_PLOTS_MAX) URL.revokeObjectURL(rx.plots.shift().url);
+      rx.plotAt = rx.plots.length - 1;
+    }
+    rShowPane('low', 'plots'); rPaintPlots();
+  }
+  function rPlotDrop(all) {
+    const gone = all ? rx.plots.splice(0) : rx.plots.splice(rx.plotAt, 1);
+    for (const p of gone) { URL.revokeObjectURL(p.url); if (p.turn === rx.turn && rAlive()) rCall(`.hw$forget(${p.id})`); }
+    rx.plotAt = Math.min(rx.plotAt, rx.plots.length - 1); rPaintPlots();
+  }
+  // PNG, SVG or PDF made by R itself; a plot of an R that has ended is only there as the picture shown
+  async function rPlotFile(p, fmt, w = p.w, h = p.h, scale = 3) {
+    if (p.turn !== rx.turn || rx.state !== 'ready') { if (fmt === 'png') return p.bytes; toast(rx.state === 'busy' ? 'R is busy. Try again when it has finished.' : 'That plot is from an R that has ended. Run its code again, or save it as PNG.'); return null; }
+    const got = new Promise((ok) => { rx.asks.set(`x${p.id}`, ok); });
+    rCall(`.hw$export(${p.id}, "${fmt}", ${Math.round(w)}, ${Math.round(h)}, ${scale}, "x${p.id}")`);
+    const m = await got;
+    if (!m) return null;
+    if (m.t === 'exportbad') { toast(m.m); return null; }
+    return RTalk.bytes(m.hex);
+  }
+  async function rPlotAct(how, x, y) {
+    const p = rx.plots[rx.plotAt];
+    if (!p) return undefined;
+    const fmt = how === 'svg' || how === 'pdf' ? how : 'png', b = await rPlotFile(p, fmt);
+    if (!b) return undefined;
+    const name = `R plot ${p.id}.${fmt}`, blob = new Blob([b], { type: { png: 'image/png', svg: 'image/svg+xml', pdf: 'application/pdf' }[fmt] });
+    try {
+      if (how === 'copy') { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); return toast('Copied. Paste it anywhere.'); }
+      if (['png', 'svg', 'pdf'].includes(how)) { if (await api.saveFile({ name, dataUrl: await rDataUrl(blob) })) toast('Saved.'); return undefined; }
+      const put = async (card) => {
+        const saved = await api.mediaSave(new File([blob], name, { type: 'image/png' })); if (!saved) return;
+        if (!card) { addMedia([{ kind: 'image', file: saved.file, name }]); toast('The plot is on your notes space.'); return; }
+        if ((card.attach || []).length >= ATTACH_MAX) { toast(`That card already has ${ATTACH_MAX} attachments.`); return; }
+        card.attach = [...(card.attach || []), { file: saved.file, kind: 'image', name }]; save(); toast(`The plot is on the card “${card.title}”.`);
+      };
+      if (how === 'notes') return put(null);
+      const cards = state.events.filter((e) => e.board && e.list).slice(-CHART_CARD_MENU_MAX).reverse();
+      if (!cards.length) return toast('There are no board cards yet. Make one in Projects first.');
+      return showMenu(x, y, cards.map((c) => ({ label: String(c.title || 'Untitled card').slice(0, 60), fn: () => put(c) })));
+    } catch (e) { return toast(`Could not do that: ${e && e.message || e}`); }
+  }
+  const rDataUrl = (blob) => new Promise((ok, bad) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => bad(f.error); f.readAsDataURL(blob); });
+
+  // ----- sheets -----
+  // write_sheet: a sheet made by R before is written over (undo brings it back), any other is left alone
+  function rSheetCame(m) {
+    const rows = Sheet.parseCsv(m.csv), cells = Sheet.fromRows(rows), old = sheets().find((s) => s.name === m.name && s.fromR), before = snapshot();
+    if (old) { old.cells = cells; sheetTouch(old); undoable(`R wrote the sheet “${m.name}”`, before); } else {
+      let name = m.name; for (let n = 2; sheets().some((s) => s.name === name); n++) name = `${m.name} (${n})`;
+      const was = sheetUI.id, s = newSheet(name, cells); if (!s) return;
+      s.fromR = true; sheetUI.id = was; save(); undoable(`R made the sheet “${name}”`, before);
+    }
+    rSay('note', `“${m.name}” is in Library › Sheets: ${rows.length - 1} rows.`); rPaintFiles();
+  }
+  // ---------- R (3.6): the workbench, Lab › R ----------
+  // Scripts above, the console below them; beside them Variables, Files and Packages, and Plots and
+  // Help. The scripts are files of Library › Code's own folder, in the folder "R".
+  // Ownership: one Monaco editor while the page is shown (disposed on leaving); a text model for each
+  // open script, disposed when its tab closes; the console's element is kept and put back, so its
+  // text and place stay. Nothing here runs while the page is not shown.
+  const R_DIR = 'R', R_TABS_MAX = 12, R_LINES_MAX = 5000, R_HISTORY_MAX = 300, R_SAVE_MS = 900, R_ROWS = 100;
+  const R_FIRST = `# This is a script. Ctrl + Enter runs the line you are on,
+# Ctrl + Shift + Enter runs all of it.
+
+boxplot(len ~ dose, data = ToothGrowth, col = "lightblue",
+        xlab = "Dose (mg/day)", ylab = "Tooth length")
+
+t.test(len ~ supp, data = ToothGrowth)
+`;
+  const R_FIRST_REPORT = `---
+title: "My report"
+---
+
+## What was done
+
+Words go here, with **bold** and lists. Code goes in chunks like this one.
+
+\`\`\`{r}
+summary(ToothGrowth$len)
+\`\`\`
+
+The mean length was \`r mean(ToothGrowth$len)\`.
+
+\`\`\`{r, echo=FALSE, fig.cap="Length at each dose"}
+boxplot(len ~ dose, data = ToothGrowth)
+\`\`\`
+`;
+  const rb = { tabs: [], at: -1, editor: null, host: null, monaco: null, out: null, input: null, lines: 0, history: [], histAt: 0, draft: '', timer: 0, side: { top: 'vars', low: 'plots' }, vq: '', pq: '', pkgs: null, help: null, helps: [], table: 0, scripts: [], shown: false, resize: 0, ro: null, comp: null, picked: 0, provider: false };
+  const R_COLOUR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, 'g'); // colours for a terminal, which this is not
+  const rTab = () => rb.tabs[rb.at] || null;
+  const rBtn = (cls, label, tip, fn) => { const b = el('button', cls, label); b.type = 'button'; if (tip) { b.title = tip; if (label.length < 3) b.setAttribute('aria-label', tip); } b.onclick = fn; return b; };
+  const rMod = () => (api && api.platform === 'darwin' ? '⌘' : 'Ctrl');
+
+  // ----- the page -----
+  function renderR(side) {
+    rSidePaint(side);
+    const old = $('#view .rb');
+    if (old && rb.shown) { rPaintAll(); return; }
+    rLeave();
+    const wrap = el('div', 'rb'), left = el('div', 'rb-left'), right = el('div', 'rb-right');
+    const work = el('section', 'rb-box rb-work'), con = el('section', 'rb-box rb-con'), top = el('section', 'rb-box rb-top'), low = el('section', 'rb-box rb-low');
+    work.setAttribute('aria-label', 'Scripts'); con.setAttribute('aria-label', 'Console');
+    work.append(el('div', 'rb-tabs'), el('div', 'rb-bar'), el('div', 'rb-body'));
+    if (!rb.out) { rb.out = el('div', 'rb-out'); rb.out.tabIndex = 0; rb.out.setAttribute('role', 'log'); rb.out.setAttribute('aria-label', 'What R answers'); rb.out.onclick = rOutClick; rb.out.append(el('div', 'rb-hello', 'What you run answers here. Type below, or run a script above.')); }
+    const inWrap = el('div', 'rb-in'), inp = el('textarea', 'rb-input'); inp.rows = 1; inp.spellcheck = false; inp.setAttribute('autocapitalize', 'off'); inp.setAttribute('aria-label', 'Type R code; Enter runs it'); inp.placeholder = 'Type R code and press Enter'; inp.value = rb.draft; rb.input = inp; rInputWire(inp);
+    inWrap.append(el('span', 'rb-mark', '>'), inp);
+    const chead = el('div', 'rb-chead'); con.append(chead, rb.out, inWrap);
+    top.append(el('div', 'rb-ptabs'), el('div', 'rb-pane')); low.append(el('div', 'rb-ptabs'), el('div', 'rb-pane'));
+    left.append(work, rSplit('left', 'Height of the scripts'), con); right.append(top, rSplit('right', 'Height of the variables'), low);
+    wrap.append(left, rSplit('across', 'Width of the scripts'), right);
+    $('#view').replaceChildren(wrap); rb.shown = true; rSplits();
+    rb.host = null;
+    rb.ro = new ResizeObserver(() => { clearTimeout(rb.resize); rb.resize = setTimeout(rPlotSize, 250); }); rb.ro.observe(low);
+    rPaintAll(); rb.out.scrollTop = rb.out.scrollHeight;
+    rScriptsLoad().then(() => { if (!rb.shown) return; rSidePaint($('#side-lab')); if (!rb.tabs.length) rWelcome(); else rShow(rb.at); });
+    if (!rx.pcStatus && api) api.rStatus().then((s) => { rx.pcStatus = s; rPaintState(); rPaintFiles(); }).catch(() => { /* shown as not found */ });
+    if (rx.state === 'off') rStart(); // so that it is ready by the time something is typed
+  }
+  function rLeave() {
+    if (!rb.shown) return;
+    rb.shown = false; if (rb.input) rb.draft = rb.input.value;
+    const t = rTab(); if (t && rb.editor && t.model) t.view = rb.editor.saveViewState();
+    if (rb.editor) { rb.editor.setModel(null); rb.editor.dispose(); rb.editor = null; }
+    if (rb.ro) { rb.ro.disconnect(); rb.ro = null; } clearTimeout(rb.resize); rSaveAll();
+  }
+  function rPaintAll() { rPaintTabs(); rPaintState(); rPaintPanes(); }
+  // sizes in percent, kept in the settings
+  function rSplits() { const l = state.settings.rLayout || {}, w = $('#view .rb'); if (w) for (const [k, v] of [['across', 58], ['left', 55], ['right', 42]]) w.style.setProperty(`--${k}`, `${Math.max(15, Math.min(85, Number(l[k]) || v))}%`); }
+  function rSplit(key, name) {
+    const s = el('div', `rb-split ${key}`); s.tabIndex = 0; s.setAttribute('role', 'separator'); s.setAttribute('aria-label', name); s.setAttribute('aria-orientation', key === 'across' ? 'vertical' : 'horizontal');
+    const set = (v) => { state.settings.rLayout = { ...(state.settings.rLayout || {}), [key]: Math.round(Math.max(15, Math.min(85, v)) * 10) / 10 }; rSplits(); };
+    const now = () => Number((state.settings.rLayout || {})[key]) || { across: 58, left: 55, right: 42 }[key];
+    s.onpointerdown = (e) => {
+      if (e.button !== 0) return; e.preventDefault(); s.setPointerCapture(e.pointerId); s.classList.add('on');
+      const box = s.parentElement.getBoundingClientRect();
+      s.onpointermove = (m) => set(key === 'across' ? (m.clientX - box.left) / box.width * 100 : (m.clientY - box.top) / box.height * 100);
+      s.onpointerup = s.onpointercancel = () => { s.onpointermove = s.onpointerup = s.onpointercancel = null; s.classList.remove('on'); save(); };
+    };
+    s.onkeydown = (e) => { const d = { ArrowLeft: -3, ArrowUp: -3, ArrowRight: 3, ArrowDown: 3 }[e.key]; if (!d) return; e.preventDefault(); set(now() + d); save(); };
+    s.ondblclick = () => { const l = { ...(state.settings.rLayout || {}) }; delete l[key]; state.settings.rLayout = l; rSplits(); save(); };
+    return s;
+  }
+
+  // ----- the side panel: scripts -----
+  async function rScriptsLoad() { if (!api) return; try { const r = await api.rScripts(); rb.scripts = r.entries.filter((e) => !e.dir && /\.(r|rmd)$/i.test(e.path)); } catch (e) { rb.scripts = []; toast(String(e && e.message || e)); } }
+  function rSidePaint(side) {
+    if (!side) return;
+    side.replaceChildren(el('h3', 'lib-h', 'Scripts'));
+    side.append(rBtn('btn ghost lib-side-add', '+ New script', '', () => rNew('script', R_FIRST, 'R')), rBtn('btn ghost lib-side-add', '+ New report', 'Text and R code in one file (R Markdown)', () => rNew('report', R_FIRST_REPORT, 'Rmd')));
+    for (const f of rb.scripts) {
+      const on = rTab() && rTab().path === f.path, b = rBtn('lab-side-row' + (on ? ' on' : ''), '', f.path, () => rOpen(f.path));
+      b.append(el('span', 'lab-side-name', f.path.split('/').pop())); b.dataset.script = f.path; if (on) b.setAttribute('aria-current', 'true');
+      b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Open', fn: () => rOpen(f.path) }, { label: 'Rename…', fn: () => rRename(f.path) }, { label: 'Show in Library › Code', fn: () => rInCode(f.path) }, null, { label: 'Delete', fn: () => rDelete(f.path) }]); };
+      side.append(b);
+    }
+    if (!rb.scripts.length) side.append(el('p', 'set-hint', 'No scripts yet.'));
+  }
+  async function rNew(stem, text, ext) {
+    if (!api) return toast('This needs the desktop app.');
+    const taken = new Set(rb.scripts.map((s) => s.path.toLowerCase())); let n = 1; while (taken.has(`${R_DIR}/${stem} ${n}.${ext}`.toLowerCase())) n++;
+    const path = `${R_DIR}/${stem} ${n}.${ext}`;
+    try { await api.rScriptNew(R_DIR, true).catch(() => { /* it is there already */ }); await api.rScriptWrite(path, text); } catch (e) { return toast(String(e && e.message || e)); }
+    await rScriptsLoad(); return rOpen(path);
+  }
+  function rRename(path) {
+    const old = path.split('/').pop();
+    askName({ heading: 'Name of the script', name: old, maxLength: 100, stay: true, onSave: async (v) => {
+      const to = `${path.split('/').slice(0, -1).join('/')}/${/\.(r|rmd)$/i.test(v) ? v : `${v}${/\.\w+$/.exec(old)[0]}`}`.replace(/^\//, '');
+      try { await rSaveAll(); await api.rScriptRename(path, to); const t = rb.tabs.find((x) => x.path === path); if (t) t.path = to; await rScriptsLoad(); rSidePaint($('#side-lab')); rPaintTabs(); } catch (e) { toast(String(e && e.message || e)); }
+    } });
+  }
+  async function rDelete(path) {
+    try {
+      const kept = await api.rScriptDelete(path), i = rb.tabs.findIndex((t) => t.path === path); if (i >= 0) rClose(i, true);
+      await rScriptsLoad(); rSidePaint($('#side-lab'));
+      toast(`Deleted “${path.split('/').pop()}”.`, { label: 'Undo', fn: async () => { try { await api.rScriptBack(kept, path); await rScriptsLoad(); rSidePaint($('#side-lab')); } catch (e) { toast(String(e && e.message || e)); } } });
+    } catch (e) { toast(String(e && e.message || e)); }
+  }
+  async function rInCode(path) { await rSaveAll(); if (codeFolderId()) { toast('Library › Code shows a project now. Switch it to Helium’s own folder to find your scripts.'); } goLibrary('code', () => codeOpenFile(path)); }
+
+  // ----- tabs: scripts, tables, reports -----
+  async function rOpen(path) {
+    let i = rb.tabs.findIndex((t) => t.path === path);
+    if (i < 0) {
+      if (rb.tabs.length >= R_TABS_MAX) { const spare = rb.tabs.findIndex((t, k) => k !== rb.at && !rDirty(t)); if (spare < 0) return toast('Close a tab first.'); rClose(spare, true); }
+      if (!codeFolderId() && codeTab(path)) await codeSave(path, true); // typed in Library › Code and not saved yet
+      let text; try { text = await api.rScriptRead(path); } catch (e) { return toast(String(e && e.message || e)); }
+      if (!rb.monaco) { try { rb.monaco = await loadMonaco(); rProvide(rb.monaco); } catch (e) { return toast(`The editor could not load: ${e && e.message || e}`); } }
+      const model = rb.monaco.editor.createModel(text, /\.rmd$/i.test(path) ? 'markdown' : 'r'), t = { kind: 'script', path, model, saved: model.getAlternativeVersionId() };
+      model.onDidChangeContent(() => { clearTimeout(rb.timer); rb.timer = setTimeout(rSaveAll, R_SAVE_MS); rPaintDots(); });
+      rb.tabs.push(t); i = rb.tabs.length - 1;
+    }
+    return rShow(i);
+  }
+  const rDirty = (t) => t.kind === 'script' && t.model.getAlternativeVersionId() !== t.saved;
+  async function rSaveAll() {
+    clearTimeout(rb.timer);
+    for (const t of rb.tabs) {
+      if (!rDirty(t) || t.busy) continue;
+      t.busy = true; const v = t.model.getAlternativeVersionId(), text = t.model.getValue();
+      try { await api.rScriptWrite(t.path, text); t.saved = v; if (!codeFolderId()) { const c = codeTab(t.path); if (c && !codeDirty(c) && c.model.getValue() !== text) { c.model.setValue(text); c.saved = c.model.getAlternativeVersionId(); } } } catch (e) { toast(`“${t.path.split('/').pop()}” was not saved: ${e && e.message || e}`); } finally { t.busy = false; }
+    }
+    rPaintDots();
+  }
+  /** Library › Code has saved a file: the same script open here shows it too */
+  function rSavedElsewhere(path, text) { const t = rb.tabs.find((x) => x.path === path); if (t && !rDirty(t) && t.model.getValue() !== text) { t.model.setValue(text); t.saved = t.model.getAlternativeVersionId(); } }
+  function rClose(i, quiet) {
+    const t = rb.tabs[i]; if (!t) return;
+    const go = () => { if (t.model) { if (rb.editor && rb.editor.getModel() === t.model) rb.editor.setModel(null); t.model.dispose(); } rb.tabs.splice(i, 1); if (rb.at >= i) rb.at = Math.max(rb.tabs.length ? 0 : -1, rb.at - 1); if (rb.shown) { if (rb.tabs.length) rShow(rb.at); else rWelcome(); } };
+    if (!quiet && rDirty(t)) { rSaveAll().then(go); return; }
+    go();
+  }
+  function rShow(i) {
+    if (!rb.shown) { rb.at = i; return; }
+    const was = rTab(); if (was && was.model && rb.editor && rb.editor.getModel() === was.model) was.view = rb.editor.saveViewState();
+    rb.at = Math.max(0, Math.min(i, rb.tabs.length - 1));
+    const t = rTab(), body = $('#view .rb-body'); if (!t) return;
+    rPaintTabs(); rBarPaint(); rSidePaint($('#side-lab'));
+    if (t.kind === 'script') {
+      if (!rb.host || !rb.host.isConnected) { if (rb.editor) { rb.editor.dispose(); rb.editor = null; } rb.host = el('div', 'rb-host'); body.replaceChildren(rb.host); }
+      if (!rb.editor) rEditorMake();
+      rb.editor.setModel(t.model); if (t.view) rb.editor.restoreViewState(t.view); rb.editor.focus();
+    } else {
+      if (rb.editor) { rb.editor.setModel(null); rb.editor.dispose(); rb.editor = null; rb.host = null; }
+      if (t.kind === 'table') rTablePaint(t, body); else body.replaceChildren(t.node);
+    }
+  }
+  function rWelcome() {
+    rb.at = -1; const body = $('#view .rb-body'); if (!body) return;
+    if (rb.editor) { rb.editor.dispose(); rb.editor = null; rb.host = null; }
+    const w = el('div', 'rb-welcome'); w.append(el('h2', null, 'R'), el('p', 'set-hint', 'Write a script, run it line by line, and see the answers, plots and tables. The built-in R works offline and cannot touch your files.'));
+    const row = el('div', 'lib-bar'); row.append(rBtn('btn primary', 'New script', '', () => rNew('script', R_FIRST, 'R')), rBtn('btn', 'New report', '', () => rNew('report', R_FIRST_REPORT, 'Rmd'))); w.append(row);
+    const list = vSheets().slice(-6).reverse(); if (list.length) { w.append(el('p', 'set-hint', 'Or start from a sheet:')); const r2 = el('div', 'wg-adds'); for (const s of list) r2.append(rBtn('btn ghost', pvText(s.name), `Read “${s.name}” into R`, () => rUseSheet(s))); w.append(r2); }
+    body.replaceChildren(w); rPaintTabs(); rBarPaint(); rSidePaint($('#side-lab'));
+  }
+  function rPaintTabs() {
+    const bar = $('#view .rb-tabs'); if (!bar) return;
+    bar.setAttribute('role', 'tablist'); bar.replaceChildren(...rb.tabs.map((t, i) => {
+      const b = el('div', 'rb-tab' + (i === rb.at ? ' on' : '')), go = rBtn('rb-tname', t.kind === 'script' ? t.path.split('/').pop() : t.kind === 'table' ? `▦ ${t.name}` : `▤ ${t.name}`, t.path || t.name, () => rShow(i));
+      go.setAttribute('role', 'tab'); go.setAttribute('aria-selected', String(i === rb.at)); b.append(go, rBtn('rb-x', '✕', `Close ${t.path || t.name}`, () => rClose(i))); b.onauxclick = (e) => { if (e.button === 1) rClose(i); }; return b;
+    })); rPaintDots();
+  }
+  function rPaintDots() { document.querySelectorAll('#view .rb-tab').forEach((b, i) => b.classList.toggle('dirty', !!rb.tabs[i] && rDirty(rb.tabs[i]))); }
+  function rBarPaint() {
+    const bar = $('#view .rb-bar'), t = rTab(); if (!bar) return;
+    bar.replaceChildren(); bar.hidden = !t || t.kind !== 'script'; if (bar.hidden) return;
+    const rmd = /\.rmd$/i.test(t.path);
+    bar.append(rBtn('btn primary', '▶ Run', `Runs the statement you are in, or what is selected (${rMod()} + Enter)`, () => rRunHere()), rBtn('btn ghost', rmd ? 'Run all chunks' : 'Run all', `${rMod()} + Shift + Enter`, () => rRunAll()));
+    if (rmd) bar.append(rBtn('btn ghost', 'Make the report', 'Runs it in an empty workspace and shows the page', () => rReport(t)));
+    bar.append(rBtn('btn ghost', 'Use a sheet ▾', 'Reads a sheet of Helium into R', (e) => { const r = e.currentTarget.getBoundingClientRect(), l = vSheets(); if (!l.length) return toast('There are no sheets yet. Make one in Library › Sheets.'); return showMenu(r.left, r.bottom + 4, l.slice(-30).reverse().map((s) => ({ label: pvText(s.name).slice(0, 60), fn: () => rUseSheet(s, true) }))); }));
+  }
+  // `into`: the line goes into the script, where it is run again next time; else it is run at once
+  function rUseSheet(s, into) {
+    const line = `${RTalk.varName(s.name)} <- read_sheet("${s.name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`;
+    if (into && rb.editor && rTab() && rTab().kind === 'script' && !/\.rmd$/i.test(rTab().path)) { const p = rb.editor.getPosition(); rb.editor.executeEdits('sheet', [{ range: new rb.monaco.Range(p.lineNumber, 1, p.lineNumber, 1), text: `${line}\n` }]); }
+    rConsoleRun(line);
+  }
+
+  // ----- the editor -----
+  function rEditorMake() {
+    const m = rb.monaco, e = rb.editor = m.editor.create(rb.host, { model: null, theme: codeTheme(), automaticLayout: true, minimap: { enabled: false }, fontSize: state.settings.codeFontSize || 14, tabSize: 2, insertSpaces: true, scrollBeyondLastLine: false, wordWrap: 'on', bracketPairColorization: { enabled: true }, smoothScrolling: !calmMotion(), quickSuggestions: { other: true, comments: false, strings: false }, fixedOverflowWidgets: true });
+    e.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.Enter, () => rRunHere());
+    e.addCommand(m.KeyMod.CtrlCmd | m.KeyMod.Shift | m.KeyCode.Enter, () => rRunAll());
+    e.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => { rSaveAll().then(() => toast('Saved.')); });
+    e.addCommand(m.KeyCode.F1, () => { const p = e.getPosition(), w = RTalk.wordAt(e.getModel().getLineContent(p.lineNumber), p.column - 1); if (w) rHelpAsk(w); });
+    e.addCommand(m.KeyMod.Alt | m.KeyCode.Minus, () => e.trigger('r', 'type', { text: ' <- ' })); // as in RStudio
+    e.addCommand(m.KeyMod.CtrlCmd | m.KeyMod.Shift | m.KeyCode.KeyM, () => e.trigger('r', 'type', { text: ' |> ' }));
+  }
+  // in a report, only the lines of the chunk the caret is in
+  function rChunkAt(text, line) { const p = RTalk.report(text).parts.filter((x) => x.code != null); return p.find((x) => line >= x.line && line <= x.line + x.code.split('\n').length) || null; }
+  function rRunHere() {
+    const t = rTab(), e = rb.editor; if (!t || !e || t.kind !== 'script') return;
+    const sel = e.getSelection(), text = t.model.getValue(), name = t.path.split('/').pop();
+    if (sel && !sel.isEmpty()) { rSend(t.model.getValueInRange(sel), { first: sel.startLineNumber, file: name }); return; }
+    const line = e.getPosition().lineNumber; let code = text, off = 0;
+    if (/\.rmd$/i.test(t.path)) { const c = rChunkAt(text, line); if (!c) { toast('Put the caret in a chunk of code.'); return; } code = c.code; off = c.line - 1; }
+    const s = RTalk.statementAt(code, line - off); if (!s) return;
+    rSend(code.split('\n').slice(s.from - 1, s.to).join('\n'), { first: s.from + off, file: name });
+    const n = Math.min(s.next + off, t.model.getLineCount()); e.setPosition({ lineNumber: n, column: 1 }); e.revealLineInCenterIfOutsideViewport(n);
+  }
+  async function rRunAll() {
+    const t = rTab(); if (!t || t.kind !== 'script') return;
+    const text = t.model.getValue(), name = t.path.split('/').pop();
+    if (!/\.rmd$/i.test(t.path)) { rSend(text, { file: name }); return; }
+    for (const c of RTalk.report(text).parts) if (c.code != null && c.opts.eval && !await rSend(c.code, { first: c.line, file: name })) return;
+  }
+  function rSend(code, opts = {}) { if (!code.trim()) return Promise.resolve(true); return rRun(code, opts); }
+
+  // completion, from R itself, in the editor and the console
+  async function rComplete(line, pos) { if (rx.state !== 'ready') return null; return rAsk((n) => `.hw$complete(${RTalk.quote(line)}, ${pos}, ${n})`); }
+  function rProvide(monaco) {
+    if (rb.provider) return; rb.provider = true;
+    monaco.languages.registerCompletionItemProvider('r', { triggerCharacters: ['$', '@', ':', '('], provideCompletionItems: async (model, at) => {
+      if (!rb.tabs.some((t) => t.model === model)) return { suggestions: [] };
+      const m = await rComplete(model.getLineContent(at.lineNumber), at.column - 1); if (!m) return { suggestions: [] };
+      const from = at.column - (m.token || '').length, range = { startLineNumber: at.lineNumber, endLineNumber: at.lineNumber, startColumn: from, endColumn: at.column };
+      return { suggestions: m.list.map((l) => ({ label: l, insertText: l, range, kind: monaco.languages.CompletionItemKind[/=$/.test(l) ? 'Property' : /[$@]/.test(l) ? 'Field' : /::$/.test(l) ? 'Module' : 'Function'] })) };
+    } });
+  }
+
+  // ----- the console -----
+  function rStateText() {
+    const pc = rKind() === 'pc', name = pc ? 'R on this PC' : 'Built-in R', v = rx.info ? ` ${rx.info.version}` : '';
+    return { off: `${name}: not started`, starting: `${name} is starting…`, ready: `${name}${v}`, busy: `${name}${v} is working…`, failed: `${name} is not running` }[rx.state];
+  }
+  function rPaintState() {
+    const h = $('#view .rb-chead'); if (!h) return;
+    const kind = rBtn('btn ghost rb-kind', `${rStateText()} ▾`, 'Which R runs your code', (e) => { const r = e.currentTarget.getBoundingClientRect(); rKindMenu(r.left, r.bottom + 4); });
+    kind.dataset.state = rx.state; h.replaceChildren(el('i', `rb-dot ${rx.state}`), kind, el('div', 'spacer'));
+    if (rx.state === 'busy' || rx.state === 'starting') h.append(rBtn('btn ghost danger-text', '■ Stop', 'Stops what R is doing. Variables from before this run come back', () => rStop()));
+    else if (rx.state === 'failed' || rx.state === 'off') h.append(rBtn('btn primary', 'Start', '', () => rStart(true)));
+    else h.append(rBtn('btn ghost', 'Restart', 'A clean R: without variables or packages', () => (rx.vars.length ? askConfirm(`Restart R? Its ${rx.vars.length} variables go. Scripts and plots stay.`, 'Restart', () => rRestart()) : rRestart())));
+    h.append(rBtn('btn ghost', 'Clear', 'Empties this list. R keeps its variables', () => { rb.out.replaceChildren(); rb.lines = 0; }));
+    $('#view .rb').dataset.state = rx.state; const inp = rb.input; if (inp) inp.placeholder = rx.state === 'busy' ? 'R is working. What you type now runs after it' : 'Type R code and press Enter';
+  }
+  function rKindMenu(x, y) {
+    const s = rx.pcStatus, pc = rKind() === 'pc';
+    showMenu(x, y, [
+      { label: `${pc ? '' : '✓ '}Built-in R (offline, cannot touch your files)`, fn: () => rKindSet('box') },
+      s && s.found ? { label: `${pc ? '✓ ' : ''}R on this PC (can do whatever a program can)`, fn: () => rKindSet('pc') } : { label: 'R on this PC: not found', disabled: true, fn() {} },
+      null,
+      { label: 'Pick another R on this PC…', fn: () => rPcPick('program') },
+      ...(s && s.allowed ? [{ label: 'No longer allow the R on this PC', fn: async () => { rx.pcStatus = await api.rForbid(); if (rKind() === 'pc') rKindSet('box'); } }] : []),
+    ]);
+  }
+  function rKindSet(k) { if (rKind() === k && rAlive()) return; rx.queue = []; rEnd(); rx.keep = null; rx.pkgs = []; rx.kept = null; rx.vars = []; rx.files = []; rb.pkgs = null; if (k === 'pc') state.settings.rKind = 'pc'; else delete state.settings.rKind; save(); rPaintPanes(); rStart(); }
+  async function rPcPick(what) { try { rx.pcStatus = await api.rPick(what); if (rKind() === 'pc' && rAlive()) { toast('This holds from the next start of R.'); } rPaintState(); rPaintFiles(); } catch (e) { toast(String(e && e.message || e)); } }
+
+  // one line of R's answer: kinds src, text, warn, msg, err, note
+  function rLine(cls, text) {
+    if (!rb.out) return null;
+    const at = rb.out, down = at.scrollHeight - at.scrollTop - at.clientHeight < 30;
+    let box = at.lastElementChild;
+    if (cls !== 'text' || !box || !box.classList.contains('r-text') || box.textContent.length > 20000) { box = el('pre', `r-${cls}`); at.append(box); rb.lines++; }
+    if (cls === 'text') {
+      // a progress bar goes back to the start of its line and writes over it
+      let all = box.textContent + text.replace(R_COLOUR, '');
+      if (/\r(?!\n)/.test(all)) all = all.split('\n').map((l) => l.replace(/\r$/, '').split('\r').reduce((a, b) => b + a.slice(b.length), '')).join('\n') + (all.endsWith('\r') ? '\r' : '');
+      box.textContent = all;
+    } else box.textContent = text;
+    while (at.childElementCount > R_LINES_MAX / 4) at.firstElementChild.remove();
+    if (down) at.scrollTop = at.scrollHeight;
+    return box;
+  }
+  const rSay = (kind, text) => rLine(kind, text);
+  function rConsoleHear(m) {
+    if (m.t === 'text') rLine('text', m.m);
+    else if (m.t === 'src') rLine('src', m.code.map((l, i) => `${i ? '+' : '>'} ${l}`).join('\n'));
+    else if (m.t === 'warn') rLine('warn', `Warning${m.call ? ` in ${m.call}` : ''}: ${m.m}`);
+    else if (m.t === 'msg') rLine('msg', m.m);
+    else if (m.t === 'toomuch') rLine('note', 'That is over 4 million letters. The rest of this run is not shown; R goes on working.');
+    else if (m.t === 'rtable') rLine('text', `${m.rows} rows`);
+    else if (m.t === 'err') {
+      const b = rLine('err', `Error${m.call ? ` in ${m.call}` : ''}: ${m.m}`); if (!b) return;
+      if (m.line) { b.dataset.line = String(m.line); b.title = `Line ${m.line}. Click to go there`; }
+      if (m.trace && m.trace.length > 1) { const d = el('details', 'r-trace'); d.append(el('summary', null, 'How it got there'), el('pre', null, m.trace.map((x, i) => `${m.trace.length - i}: ${x}`).join('\n'))); rb.out.append(d); }
+      if (m.need) { const r = el('div', 'r-need'); r.append(rBtn('btn', `Install ${m.need}`, 'Needs internet', () => rInstall([m.need]))); rb.out.append(r); }
+      rb.out.scrollTop = rb.out.scrollHeight;
+    }
+  }
+  function rOutClick(e) { const r = e.target.closest('[data-line]'); if (!r || !rb.editor || String(getSelection())) return; const n = Number(r.dataset.line); rb.editor.revealLineInCenter(n); rb.editor.setPosition({ lineNumber: n, column: 1 }); rb.editor.focus(); }
+  function rConsoleRun(code) {
+    if (rb.history[rb.history.length - 1] !== code) { rb.history.push(code); if (rb.history.length > R_HISTORY_MAX) rb.history.shift(); }
+    rb.histAt = rb.history.length; if (rb.out) rb.out.scrollTop = rb.out.scrollHeight;
+    return rRun(code, {});
+  }
+  function rInputWire(inp) {
+    const fit = () => { inp.style.height = 'auto'; inp.style.height = `${Math.min(180, inp.scrollHeight)}px`; }, put = (v) => { inp.value = v; fit(); inp.setSelectionRange(v.length, v.length); };
+    inp.oninput = () => { fit(); rCompClose(); };
+    inp.onblur = () => setTimeout(rCompClose, 150);
+    inp.onkeydown = async (e) => {
+      e.stopPropagation(); // the app's one-letter shortcuts
+      if (rb.comp && rCompKey(e)) return;
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { const code = inp.value; if (!code.trim()) return e.preventDefault(); if (!RTalk.whole(code)) return undefined; e.preventDefault(); put(''); rConsoleRun(code.replace(/\s+$/, '')); return undefined; }
+      if (e.key === 'ArrowUp' && !inp.value.slice(0, inp.selectionStart).includes('\n') && rb.histAt > 0) { e.preventDefault(); if (rb.histAt === rb.history.length) rb.saved = inp.value; put(rb.history[--rb.histAt]); return undefined; }
+      if (e.key === 'ArrowDown' && !inp.value.slice(inp.selectionEnd).includes('\n') && rb.histAt < rb.history.length) { e.preventDefault(); rb.histAt++; put(rb.histAt === rb.history.length ? rb.saved || '' : rb.history[rb.histAt]); return undefined; }
+      if (e.key.toLowerCase() === 'l' && e.ctrlKey) { e.preventDefault(); rb.out.replaceChildren(); rb.lines = 0; return undefined; }
+      if (e.key === 'Escape') { if (rx.state === 'busy') { e.preventDefault(); rStop(); } else if (inp.value) { e.preventDefault(); put(''); } return undefined; }
+      if (e.key === 'Tab' && !e.shiftKey && inp.selectionStart && inp.value.trim()) {
+        e.preventDefault(); const line = inp.value.slice(0, inp.selectionStart).split('\n').pop(), m = await rComplete(line, line.length); if (!m || !m.list.length) return undefined;
+        if (m.list.length === 1) rCompPut(m.token, m.list[0]); else rCompShow(m);
+      }
+      return undefined;
+    };
+    setTimeout(fit);
+  }
+  function rCompPut(token, full) { const i = rb.input, a = i.selectionStart; i.setRangeText(full, a - token.length, a, 'end'); rCompClose(); i.focus(); i.style.height = 'auto'; i.style.height = `${Math.min(180, i.scrollHeight)}px`; }
+  function rCompClose() { if (rb.comp) { rb.comp.node.remove(); rb.comp = null; } }
+  function rCompShow(m) { rCompClose(); const node = el('div', 'rb-comp'); node.setAttribute('role', 'listbox'); m.list.slice(0, 60).forEach((l, i) => { const b = rBtn('', l, '', () => rCompPut(m.token, l)); b.setAttribute('role', 'option'); b.tabIndex = -1; b.onmousedown = (e) => e.preventDefault(); if (!i) b.classList.add('on'); node.append(b); }); rb.input.parentElement.append(node); rb.comp = { node, m, at: 0 }; }
+  function rCompKey(e) {
+    const c = rb.comp, all = [...c.node.children], to = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (to || e.key === 'Tab') { e.preventDefault(); all[c.at].classList.remove('on'); c.at = (c.at + (to || (e.shiftKey ? -1 : 1)) + all.length) % all.length; all[c.at].classList.add('on'); all[c.at].scrollIntoView({ block: 'nearest' }); return true; }
+    if (e.key === 'Enter') { e.preventDefault(); rCompPut(c.m.token, c.m.list[c.at]); return true; }
+    if (e.key === 'Escape') { e.preventDefault(); rCompClose(); return true; }
+    return false;
+  }
+  // ---------- R (3.6): what is beside the scripts ----------
+  // Variables, Files and Packages above; Plots and Help below. Everything shown comes from R as text;
+  // help pages pass the same cleaner as every other piece of HTML.
+  const R_PANES = { top: [['vars', 'Variables'], ['files', 'Files'], ['packages', 'Packages']], low: [['plots', 'Plots'], ['help', 'Help']] };
+  const R_KNOWN = ['ggplot2', 'dplyr', 'tidyr', 'patchwork', 'survival', 'lme4', 'emmeans', 'drc']; // offered while none is installed
+  function rShowPane(where, id) { if (rb.side[where] === id) return; rb.side[where] = id; if (rb.shown) rPaintPanes(); }
+  function rPaintPanes() {
+    for (const where of ['top', 'low']) {
+      const bar = $(`#view .rb-${where} .rb-ptabs`); if (!bar) continue;
+      bar.setAttribute('role', 'tablist');
+      bar.replaceChildren(...R_PANES[where].map(([id, name]) => { const b = rBtn(rb.side[where] === id ? 'on' : '', name, '', () => { rb.side[where] = id; rPaintPanes(); if (id === 'packages') rPackagesAsk(); }); b.dataset.pane = id; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(rb.side[where] === id)); return b; }));
+    }
+    rPaintVars(); rPaintFiles(); rPaintPackages(); rPaintPlots(); rPaintHelp();
+  }
+  const rPane = (where, id) => (rb.shown && rb.side[where] === id ? $(`#view .rb-${where} .rb-pane`) : null);
+  const rHint = (text) => el('p', 'set-hint', text);
+  // a pane drawn again keeps its place
+  function rFill(pane, id, ...kids) { const top = pane.dataset.id === id ? pane.scrollTop : 0; pane.dataset.id = id; pane.replaceChildren(...kids); pane.scrollTop = top; }
+
+  // ----- variables -----
+  function rPaintVars() {
+    const pane = rPane('top', 'vars'); if (!pane) return;
+    if (!rx.vars.length) return rFill(pane, 'vars', rHint(rAlive() ? 'No variables yet. Run something like x <- c(4.1, 3.9, 4.4).' : 'What you make in R is listed here.'));
+    const out = [], q = rb.vq.toLowerCase();
+    if (rx.vars.length > 8) { const f = el('input', 'plain-input'); f.type = 'search'; f.placeholder = 'Find a variable'; f.setAttribute('aria-label', f.placeholder); f.value = rb.vq; f.dataset.keep = 'rv'; f.oninput = () => { rb.vq = f.value; const at = f.selectionStart; rPaintVars(); const n = pane.querySelector('[data-keep=rv]'); if (n) { n.focus(); n.setSelectionRange(at, at); } }; f.onkeydown = (e) => e.stopPropagation(); out.push(f); }
+    for (const [k, name] of [['table', 'Tables'], ['value', 'Values'], ['function', 'Functions']]) {
+      const list = rx.vars.filter((v) => v.k === k && (!q || v.n.toLowerCase().includes(q))); if (!list.length) continue;
+      out.push(el('h4', 'rb-h', name));
+      for (const v of list) {
+        const b = rBtn('rb-var', '', `${v.n}: ${v.c}, ${rSize(v.b)}${k === 'table' ? '. Click to see it' : ''}`, () => (k === 'function' ? rConsoleRun(rName(v.n)) : k === 'table' || v.l > 8 ? rTableOpen(rName(v.n)) : rConsoleRun(rName(v.n))));
+        b.dataset.v = v.n; b.append(el('b', null, v.n), el('span', null, v.s), el('i', null, v.c));
+        b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [k !== 'function' && { label: 'Show as a table', fn: () => rTableOpen(rName(v.n)) }, { label: 'Print in the console', fn: () => rConsoleRun(rName(v.n)) }, { label: 'What is in it (str)', fn: () => rConsoleRun(`str(${rName(v.n)})`) }, k === 'table' && { label: 'Make a sheet of it', fn: () => rConsoleRun(`write_sheet(${rName(v.n)}, ${RTalk.quote(v.n)})`) }, null, { label: 'Remove', fn: () => rConsoleRun(`rm(${rName(v.n)})`) }].filter((x) => x !== false)); };
+        out.push(b);
+      }
+    }
+    if (rx.many > rx.vars.length) out.push(rHint(`Only the first ${rx.vars.length} of ${rx.many} are listed.`));
+    return rFill(pane, 'vars', ...out);
+  }
+  const rName = (n) => (/^[A-Za-z.\u00c0-\uffff][\w.\u00c0-\uffff]*$/.test(n) && !/^\.\d/.test(n) ? n : `\`${n.replace(/[\\`]/g, '\\$&')}\``);
+
+  // ----- a table, in a tab beside the scripts -----
+  function rTableOpen(name) {
+    let i = rb.tabs.findIndex((t) => t.kind === 'table' && t.name === name);
+    if (i < 0) { if (rb.tabs.length >= R_TABS_MAX) { const old = rb.tabs.findIndex((t, k) => t.kind !== 'script' && k !== rb.at); if (old < 0) return toast('Close a tab first.'); rClose(old, true); } rb.tabs.push({ kind: 'table', name, from: 1, by: 0, down: false, data: null }); i = rb.tabs.length - 1; }
+    rShow(i); return rTableAsk(rb.tabs[i]);
+  }
+  function rTableAgain() { for (const t of rb.tabs) if (t.kind === 'table' && t === rTab()) rTableAsk(t); }
+  async function rTableAsk(t) {
+    if (rx.state === 'busy' || rx.queue.length) { t.wait = true; return; } // asked again when the run is over (rRefresh)
+    const m = await rAsk((n) => `.hw$table(${RTalk.quote(t.name)}, ${t.from}, ${R_ROWS}, ${t.by}, ${t.down ? 'TRUE' : 'FALSE'}, ${n})`);
+    if (!m) return;
+    if (m.t === 'tablebad') { t.data = null; t.bad = m.m; } else { t.data = m; t.bad = ''; if (t.from > m.rows && t.from > 1) { t.from = 1; rTableAsk(t); return; } }
+    if (t === rTab() && rb.shown) rTablePaint(t, $('#view .rb-body'));
+  }
+  function rTablePaint(t, body) {
+    const d = t.data, bar = el('div', 'rb-tbar'), old = body.querySelector('.rb-table'), at = old && old.dataset.name === t.name ? [old.scrollLeft, old.scrollTop] : [0, 0];
+    if (!d) { body.replaceChildren(rHint(t.bad || (rAlive() ? 'Reading…' : 'R is not running.'))); return; }
+    const to = Math.min(d.rows, t.from + d.rn.length - 1), go = (n) => { t.from = Math.max(1, n); rTableAsk(t); };
+    bar.append(el('b', null, t.name), el('span', 'set-hint', `${d.rows.toLocaleString('en-GB')} rows, ${d.cols.toLocaleString('en-GB')} columns${d.cols > d.head.length ? ` (the first ${d.head.length} are shown)` : ''}`), el('div', 'spacer'));
+    if (d.rows > R_ROWS) { const a = rBtn('btn ghost wg-mini', '‹', 'Rows before', () => go(t.from - R_ROWS)), b = rBtn('btn ghost wg-mini', '›', 'Next rows', () => go(t.from + R_ROWS)); a.disabled = t.from <= 1; b.disabled = to >= d.rows; bar.append(a, el('span', 'set-hint', `${t.from.toLocaleString('en-GB')}–${to.toLocaleString('en-GB')}`), b); }
+    bar.append(rBtn('btn ghost', 'Make a sheet of it', 'A copy in Library › Sheets, for graphs and statistics', () => rConsoleRun(`write_sheet(${t.name}, ${RTalk.quote(t.name.replace(/^`|`$/g, ''))})`)));
+    const box = el('div', 'rb-table'), tab = el('table'), head = el('tr'); box.tabIndex = 0; box.dataset.name = t.name;
+    head.append(el('th', 'rn', ''));
+    d.head.forEach((h, i) => { const th = el('th', d.num[i] ? 'num' : ''), b = rBtn('', `${h}${t.by === i + 1 ? (t.down ? ' ▾' : ' ▴') : ''}`, `${d.kind[i]}. Click to sort`, () => { if (t.by !== i + 1) { t.by = i + 1; t.down = false; } else if (!t.down) t.down = true; else { t.by = 0; t.down = false; } t.from = 1; rTableAsk(t); }); th.append(b); th.setAttribute('aria-sort', t.by === i + 1 ? (t.down ? 'descending' : 'ascending') : 'none'); head.append(th); });
+    const th = el('thead'), tb = el('tbody'); th.append(head);
+    d.rn.forEach((n, r) => { const tr = el('tr'); tr.append(el('th', 'rn', n)); d.data.forEach((c, i) => { const v = c[r]; tr.append(el('td', (d.num[i] ? 'num' : '') + (v === null ? ' na' : ''), v === null ? 'NA' : v)); }); tb.append(tr); });
+    tab.append(th, tb); box.append(tab); body.replaceChildren(bar, box); [box.scrollLeft, box.scrollTop] = at;
+  }
+
+  // ----- files and sheets -----
+  function rPaintFiles() {
+    const pane = rPane('top', 'files'); if (!pane) return;
+    const out = [], pc = rKind() === 'pc', s = rx.pcStatus, pick = el('input'); pick.type = 'file'; pick.multiple = true; pick.hidden = true; pick.onchange = () => { rFileAdd([...pick.files]); pick.value = ''; };
+    const bar = el('div', 'lib-bar');
+    if (pc) { out.push(rHint(`R works in ${s && s.folder ? s.folder : 'its folder'}.`)); bar.append(rBtn('btn ghost', 'Another folder…', '', async () => { await rPcPick('folder'); if (rAlive()) askConfirm('R works in the new folder after a restart. Restart it now?', 'Restart', () => rRestart()); })); if (s && s.chosen) bar.append(rBtn('btn ghost', 'The usual one', '', () => rPcPick('usual'))); } else { bar.append(rBtn('btn ghost', '+ Add files…', 'Copies them to where the built-in R can read them', () => pick.click()), pick); }
+    out.push(bar, el('h4', 'rb-h', 'Files'));
+    const list = rx.files;
+    if (!list.length) out.push(rHint(pc ? 'Nothing in this folder.' : 'Add a .csv or another data file, or drop it here. Files that R writes are kept here too.'));
+    for (const f of list) {
+      const b = rBtn('rb-var', '', 'Click to read it into R', () => { const ext = (f.n.split('.').pop() || '').toLowerCase(), v = RTalk.varName(f.n.replace(/\.[^.]+$/, '')), read = { csv: 'read.csv', tsv: 'read.delim', txt: 'read.table', rds: 'readRDS' }[ext]; if (ext === 'r') rConsoleRun(`source(${RTalk.quote(f.n)})`); else if (['rdata', 'rda'].includes(ext)) rConsoleRun(`load(${RTalk.quote(f.n)})`); else if (read) rConsoleRun(`${v} <- ${read}(${RTalk.quote(f.n)}${ext === 'txt' ? ', header = TRUE' : ''})`); else rConsoleRun(`file.info(${RTalk.quote(f.n)})["size"]`); });
+      b.append(el('b', null, f.n), el('span'), el('i', null, rSize(f.b)));
+      b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, pc ? [{ label: 'Copy its name', fn: () => labCopy(f.n) }] : [{ label: 'Save a copy…', fn: async () => { try { const x = await api.rFileRead(f.n); if (await api.saveFile({ name: f.n, dataUrl: await rDataUrl(new Blob([x])) })) toast('Saved.'); } catch (er) { toast(String(er && er.message || er)); } } }, { label: 'Copy its name', fn: () => labCopy(f.n) }, null, { label: 'Delete', fn: () => askConfirm(`Delete “${f.n}”? R's copy goes too. This cannot be undone.`, 'Delete', async () => { try { await api.rFileDelete(f.n); rx.seen.delete(f.n); if (rx.state === 'ready') await rRun(`invisible(file.remove(${RTalk.quote(f.n)}))`, { echo: false }); else { rx.files = rx.files.filter((x) => x.n !== f.n); rPaintFiles(); } } catch (er) { toast(String(er && er.message || er)); } }) }]); };
+      out.push(b);
+    }
+    const sh = vSheets();
+    out.push(el('h4', 'rb-h', 'Sheets')); if (!sh.length) out.push(rHint('No sheets yet.'));
+    for (const x of sh.slice(-40).reverse()) { const b = rBtn('rb-var', '', `Reads “${x.name}” into R`, () => rUseSheet(x)); b.append(el('b', null, pvText(x.name)), el('span'), el('i', null, 'sheet')); b.dataset.sheet = x.id; out.push(b); }
+    pane.ondragover = (e) => { if (!pc && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.stopPropagation(); pane.classList.add('drop'); } };
+    pane.ondragleave = () => pane.classList.remove('drop');
+    pane.ondrop = (e) => { pane.classList.remove('drop'); if (pc || !e.dataTransfer.files.length || rb.side.top !== 'files') return; e.preventDefault(); e.stopPropagation(); rFileAdd([...e.dataTransfer.files]); };
+    rFill(pane, 'files', ...out);
+  }
+
+  // ----- packages -----
+  async function rPackagesAsk() { const m = await rAsk((n) => `.hw$packages(${n})`); if (m) { rb.pkgs = m.list; rPaintPackages(); } }
+  function rPaintPackages() {
+    const pane = rPane('top', 'packages'); if (!pane) return;
+    const pc = rKind() === 'pc', out = [], row = el('div', 'lib-bar'), inp = el('input', 'plain-input'), list = rb.pkgs || [];
+    if (!pc && !rOnlineOk()) {
+      const p = el('div', 'rb-note'); p.append(rHint('Packages come from the internet, from repo.r-wasm.org. Once installed they work offline. This is off until you turn it on.'), rBtn('btn primary', 'Allow installing (needs internet)', '', () => { state.settings.rOnline = true; save(); api.rOnline(true); rPaintPackages(); })); out.push(p);
+    } else {
+      inp.placeholder = 'Install a package, e.g. ggplot2'; inp.setAttribute('aria-label', 'Name of a package'); inp.value = rb.pq; inp.oninput = () => { rb.pq = inp.value; };
+      const go = () => { const names = inp.value.split(/[\s,]+/).filter((n) => /^[A-Za-z][A-Za-z0-9.]*$/.test(n)); if (names.length) { rb.pq = ''; inp.value = ''; rInstall(names); } };
+      inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') go(); }; row.append(inp, rBtn('btn', 'Install', 'Needs internet', go)); out.push(row);
+    }
+    const mine = list.filter((p) => !p.base), base = list.filter((p) => p.base);
+    if (!list.length) out.push(rHint(rx.state === 'ready' ? 'Reading…' : 'R is not ready.'));
+    if (list.length && !mine.length && (pc || rOnlineOk())) { out.push(rHint('Used by many:')); const w = el('div', 'wg-adds'); for (const n of R_KNOWN) w.append(rBtn('btn ghost wg-mini', n, `Install ${n}`, () => rInstall([n]))); out.push(w); }
+    for (const [name, ps] of [['Installed', mine], ['Part of R', base]]) {
+      if (!ps.length) continue; out.push(el('h4', 'rb-h', name));
+      for (const p of ps) {
+        const l = el('label', 'rb-pkg'), c = el('input'); c.type = 'checkbox'; c.checked = p.on; c.title = 'Switched on: its functions can be used by name'; c.setAttribute('aria-label', `Use ${p.n}`); c.disabled = p.n === 'base';
+        c.onchange = () => { rConsoleRun(c.checked ? `library(${p.n})` : `detach("package:${p.n}")`).then(rPackagesAsk); };
+        const h = rBtn('link', p.n, 'Its help', () => rHelpIndex(p.n)); l.append(c, h, el('span', null, p.s || ''), el('i', null, p.v)); out.push(l);
+      }
+    }
+    if (!pc && mine.length) out.push(rBtn('btn ghost', 'Remove all installed packages', 'Frees their place on the disk', () => askConfirm('Remove every package you installed in the built-in R? R restarts, and its variables go.', 'Remove', async () => { await api.rPackages(false, true); state.settings.rPackages = []; save(); rb.pkgs = null; await rRestart(); rPackagesAsk(); })));
+    rFill(pane, 'packages', ...out);
+  }
+  async function rInstall(names) {
+    if (rKind() === 'box') {
+      if (!rOnlineOk()) { askConfirm(`Installing ${names.join(', ')} needs internet: packages come from repo.r-wasm.org. Allow it?`, 'Allow and install', () => { state.settings.rOnline = true; save(); api.rOnline(true); rInstall(names); }); return; }
+      await api.rOnline(true); await api.rPackages(true, false); // the newest lists
+    }
+    rSay('note', `Installing ${names.join(', ')}…`);
+    rRun(`install.packages(${rVector(names)})`, { echo: false });
+  }
+
+  // ----- plots -----
+  function rPaintPlots() {
+    const pane = rPane('low', 'plots'); if (!pane) return;
+    const p = rx.plots[rx.plotAt];
+    if (!p) return rFill(pane, 'plots', rHint('Plots you draw show here. Try plot(1:10).'));
+    const bar = el('div', 'rb-tbar'), n = rx.plots.length, a = rBtn('btn ghost wg-mini', '‹', 'The plot before', () => { rx.plotAt--; rPaintPlots(); }), b = rBtn('btn ghost wg-mini', '›', 'The next plot', () => { rx.plotAt++; rPaintPlots(); }); a.disabled = !rx.plotAt; b.disabled = rx.plotAt === n - 1;
+    const save_ = rBtn('btn ghost', 'Save ▾', '', (e) => { const r = e.currentTarget.getBoundingClientRect(), row = (label, how) => ({ label, fn: () => rPlotAct(how, r.left, r.bottom + 4) }); showMenu(r.left, r.bottom + 4, [row('Copy picture', 'copy'), row('Save as PNG (300 to the inch)…', 'png'), row('Save as SVG (sharp at any size)…', 'svg'), row('Save as PDF…', 'pdf'), null, row('Put on notes', 'notes'), row('Put on a card…', 'card')]); }); save_.setAttribute('aria-haspopup', 'menu');
+    bar.append(a, el('span', 'set-hint', `${rx.plotAt + 1} of ${n}`), b, el('div', 'spacer'), save_, rBtn('btn ghost wg-mini', '✕', 'Remove this plot', () => rPlotDrop(false)), rBtn('btn ghost', 'Clear', 'Removes all plots', () => rPlotDrop(true)));
+    const img = el('img', 'rb-plot'); img.src = p.url; img.alt = `Plot ${rx.plotAt + 1}`; img.onclick = () => rPlotBig(p); img.title = 'Click to see it large';
+    const box = el('div', 'rb-pbox'); box.append(img); return rFill(pane, 'plots', bar, box);
+  }
+  // the pane has another size: R draws the shown plot again to fit it
+  function rPlotSize() {
+    const low = $('#view .rb-low .rb-pane'); if (!low) return;
+    const w = Math.round(low.clientWidth - 12), h = Math.round(low.clientHeight - 54); if (w < 120 || h < 90) return;
+    if (Math.abs(w - rx.size[0]) < 4 && Math.abs(h - rx.size[1]) < 4) return;
+    rx.size = [w, h]; if (rx.state !== 'ready') return;
+    rCall(`.hw$size(${w}, ${h}, ${R_SCALE})`); const p = rx.plots[rx.plotAt]; if (p && p.turn === rx.turn) rCall(`.hw$plot(${p.id})`);
+  }
+  async function rPlotBig(p) {
+    const { box } = shWindow('Plot', 'rb-big'), img = el('img'); img.src = p.url; img.alt = 'Plot'; box.append(img);
+    const b = await rPlotFile(p, 'png', Math.min(1400, window.innerWidth * 0.8), Math.min(900, window.innerHeight * 0.72), 1.5);
+    if (b && img.isConnected && b !== p.bytes) { const u = URL.createObjectURL(new Blob([b], { type: 'image/png' })); img.onload = img.onerror = () => URL.revokeObjectURL(u); img.src = u; }
+  }
+
+  // ----- help -----
+  function rHelpAsk(topic) { rShowPane('low', 'help'); if (!rAlive()) return rStart().then((ok) => ok && rHelpAsk(topic)); const [p, t] = topic.includes('::') ? topic.split(/:{2,3}/) : [null, topic]; return rCall(`.hw$help(${RTalk.quote(t)}${p ? `, ${RTalk.quote(p)}` : ''})`); }
+  function rHelpIndex(p) { rConsoleRun(`help.search("", package = ${RTalk.quote(p)}, fields = "alias")`); }
+  function rHelpCame(m) { if (rb.help && m.t !== 'nohelp') { rb.helps.push(rb.help); if (rb.helps.length > 30) rb.helps.shift(); } rb.help = m; rShowPane('low', 'help'); rPaintHelp(true); }
+  function rPaintHelp(top) {
+    const pane = rPane('low', 'help'); if (!pane) return;
+    const bar = el('div', 'rb-tbar'), inp = el('input', 'plain-input'), h = rb.help, back = rBtn('btn ghost wg-mini', '‹', 'Back', () => { rb.help = rb.helps.pop() || null; rPaintHelp(true); }), page = el('div', 'rb-help'); back.disabled = !rb.helps.length;
+    inp.type = 'search'; inp.placeholder = 'Help on a function, e.g. t.test'; inp.setAttribute('aria-label', 'Help on'); inp.value = h ? h.topic : ''; inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && inp.value.trim()) rHelpAsk(inp.value.trim()); };
+    bar.append(back, inp);
+    if (!h) page.append(rHint(`Type the name of a function, or press F1 on one in a script. ?mean in the console works too.`));
+    else if (h.t === 'nohelp') { page.append(rHint(`There is no help page called “${h.topic}”.${h.m ? ` ${h.m}` : ''}`), rBtn('btn', 'Search all help pages', '', () => rConsoleRun(`help.search(${RTalk.quote(h.topic)})`))); } else if (h.t === 'search') { page.append(rHint(`${h.list.length} pages`)); for (const x of h.list) { const b = rBtn('rb-var', '', '', () => rHelpAsk(`${x.p}::${x.n}`)); b.append(el('b', null, x.n), el('span', null, x.s), el('i', null, x.p)); page.append(b); } } else {
+      const doc = new DOMParser().parseFromString(h.html, 'text/html'); doc.querySelectorAll('script, style, link, head, table[width]').forEach((n) => n.remove()); doc.querySelectorAll('a').forEach((a) => a.replaceWith(...a.childNodes));
+      const ex = [...doc.querySelectorAll('h3')].find((x) => /^Examples/.test(x.textContent)); page.innerHTML = sanitize(doc.body.innerHTML);
+      if (ex) page.prepend(rBtn('btn ghost rb-ex', 'Run its examples', '', () => rConsoleRun(`example(${RTalk.quote(h.topic)}, package = ${RTalk.quote(h.pkg)}, ask = FALSE)`)));
+      page.prepend(el('p', 'set-hint', `${h.topic} in ${h.pkg}`));
+    }
+    rFill(pane, 'help', bar, page); if (top) pane.scrollTop = 0;
+  }
+  // ---------- R (3.6): reports ----------
+  // An R Markdown file (rtalk.js takes it apart) run from top to bottom in an empty workspace, and
+  // shown as a page: text, code, answers, tables and plots. It can become a document in the Library,
+  // a web page, or a PDF through the print window. Your own variables are set aside for that time
+  // and come back, also when it fails.
+  const R_FIG_DPI = 96;
+  async function rReport(t) {
+    if (rb.report) return toast('A report is being made already.');
+    if (rx.state === 'busy' || rx.queue.length) return toast('R is busy. Try again when it has finished.');
+    if (!await rStart(true)) return toast(rx.why || 'R did not start.');
+    const file = t.path.split('/').pop(), doc = RTalk.report(t.model.getValue()), parts = [], title = doc.title || file.replace(/\.rmd$/i, '');
+    rb.report = true; rSay('note', `Making the report “${title}”…`);
+    let ok = true, figs = 0;
+    try {
+      rCall('.hw$aside(TRUE)');
+      for (const p of doc.parts) {
+        if (p.md != null) { parts.push(await rReportText(p.md)); continue; }
+        const o = p.opts, got = [];
+        if (!o.eval) { if (o.echo && o.include && p.code.trim()) parts.push(rReportCode(p.code)); continue; }
+        rCall(`.hw$size(${Math.round(Math.min(20, Math.max(1, o['fig.width'])) * R_FIG_DPI)}, ${Math.round(Math.min(20, Math.max(1, o['fig.height'])) * R_FIG_DPI)}, 2)`);
+        const good = !p.code.trim() || await rRun(p.code, { first: p.line, file, sink: (m) => got.push(m), quiet: true });
+        if (o.include) { const h = rReportChunk(got, o); figs += h.figs; parts.push(h.html); }
+        const err = got.find((m) => m.t === 'err');
+        if (!good && !(o.error && err)) { ok = false; parts.push(`<p><b>The report stops here${err && err.line ? `, at line ${err.line}` : ''}: ${escH(err ? err.m : 'R was stopped.')}</b></p>`); rSay('err', `The report stopped${err && err.line ? ` at line ${err.line}` : ''}: ${err ? err.m : 'R was stopped.'}`); break; }
+      }
+    } finally {
+      rb.report = false;
+      if (rAlive()) { rCall('.hw$aside(FALSE)'); rCall(`.hw$size(${rx.size[0]}, ${rx.size[1]}, ${R_SCALE})`); rRefresh(); }
+    }
+    const by = [doc.author, doc.date === 'today' ? new Date().toLocaleDateString('en-GB') : doc.date].filter(Boolean).map(escH).join(', ');
+    const html = sanitize(`${by ? `<p>${by}</p>` : ''}${parts.join('')}`), name = `Report: ${title}`;
+    let i = rb.tabs.findIndex((x) => x.kind === 'report' && x.from === t.path); if (i < 0) { if (rb.tabs.length >= R_TABS_MAX) { const old = rb.tabs.findIndex((x) => x.kind !== 'script'); if (old >= 0) rClose(old, true); } rb.tabs.push({ kind: 'report', from: t.path }); i = rb.tabs.length - 1; }
+    Object.assign(rb.tabs[i], { name, title, html, node: rReportPage(title, html) });
+    if (ok) rSay('note', `The report is ready${figs ? `, with ${figs} ${figs === 1 ? 'plot' : 'plots'}` : ''}.`);
+    if (rb.shown) rShow(i);
+    return ok;
+  }
+  // text with `r …` worked out in its place
+  async function rReportText(md) {
+    const { text, codes } = RTalk.inline(md), said = [];
+    for (const c of codes) { const m = await rAsk((n) => `.hw$inline(${RTalk.quote(c)}, ${n})`); said.push(m ? m.s : '[R has ended]'); }
+    return mdToHtml(text).split('\u0002').map((x, i) => (i % 2 ? escH(said[Number(x)] || '') : x)).join(''); // every second piece is a number
+  }
+  const rReportCode = (code) => `<pre data-lang="r">${escH(code.replace(/^\n+|\s+$/g, ''))}</pre>`;
+  function rReportChunk(got, o) {
+    const out = [], plots = new Map(); let text = '', code = [];
+    const flushText = () => { const t = text.replace(/\s+$/, ''); if (t && o.results !== 'hide') out.push(o.results === 'asis' ? mdToHtml(t) : `<pre>${escH(t)}</pre>`); text = ''; }, flushCode = () => { if (code.length && o.echo) out.push(rReportCode(code.join('\n'))); code = []; };
+    for (const m of got) {
+      if (m.t === 'src') { flushText(); code.push(...m.code); continue; }
+      if (m.t === 'text') { flushCode(); text += m.m; continue; }
+      flushText(); flushCode();
+      if (m.t === 'warn' && o.warning) out.push(`<pre>Warning${m.call ? ` in ${escH(m.call)}` : ''}: ${escH(m.m)}</pre>`);
+      else if (m.t === 'msg' && o.message) out.push(`<pre>${escH(m.m)}</pre>`);
+      else if (m.t === 'err' && o.error) out.push(`<pre>Error: ${escH(m.m)}</pre>`);
+      else if (m.t === 'rtable' && o.results !== 'hide') { const row = (cells, tag) => `<tr>${cells.map((c) => `<${tag}>${escH(String(c))}</${tag}>`).join('')}</tr>`, rn = m.rn; out.push(`<table><tbody>${row([...(rn ? [''] : []), ...m.head], 'th')}${m.data[0].map((_, r) => row([...(rn ? [rn[r]] : []), ...m.data.map((c) => c[r])], 'td')).join('')}</tbody></table>${m.rows > m.data[0].length ? `<p>The first ${m.data[0].length} of ${m.rows} rows.</p>` : ''}`); } else if (m.t === 'plot') { // drawn in steps (plot, then lines): the last picture, in the place of the first
+        const bin = []; for (let i = 0; i < m.bytes.length; i += 8192) bin.push(String.fromCharCode(...m.bytes.subarray(i, i + 8192)));
+        const h = `<p><img src="data:image/png;base64,${btoa(bin.join(''))}"></p>${o['fig.cap'] ? `<p><i>${escH(o['fig.cap'])}</i></p>` : ''}`;
+        if (plots.has(m.id)) out[plots.get(m.id)] = h; else { plots.set(m.id, out.length); out.push(h); }
+      }
+    }
+    flushCode(); flushText();
+    return { html: out.join(''), figs: plots.size };
+  }
+  function rReportPage(title, html) {
+    const node = el('div', 'rb-report'), bar = el('div', 'rb-tbar'), page = el('article', 'lib-page rb-page'), file = title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Report';
+    page.innerHTML = `<h1>${escH(title)}</h1>${html}`; // html has been through sanitize
+    bar.append(rBtn('btn primary', 'Save as a document', 'In the Library, where you can change it', () => { if (html.length > DOC_MAX_CHARS) return toast('This report is too large for a document (over 4 MB). Save it as a web page.'); return newDocument({ title, html }); }),
+      rBtn('btn ghost', 'Save as a web page…', 'One .html file, plots included', () => exportText(`${file}.html`, () => `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>${escH(title)}</title>\n<style>${R_PAGE_CSS}</style></head>\n<body>${page.innerHTML}</body></html>\n`)),
+      rBtn('btn ghost', 'Print or PDF…', 'Choose “Save as PDF” in the print window', () => printOnly(page)));
+    node.append(bar, page); return node;
+  }
+  /** Prints one element and nothing else of the page; done() afterwards. */
+  function printOnly(node, done) {
+    const way = []; for (let n = node; n && n !== document.documentElement; n = n.parentElement) { n.classList.add('print-way'); way.push(n); }
+    node.classList.add('print-this'); document.documentElement.classList.add('printing'); document.body.classList.add('printing-report');
+    try { window.print(); } finally { setTimeout(() => { document.documentElement.classList.remove('printing'); document.body.classList.remove('printing-report'); node.classList.remove('print-this'); for (const n of way) n.classList.remove('print-way'); if (done) done(); }, 500); }
+  }
+  const R_PAGE_CSS = 'body{max-width:820px;margin:40px auto;padding:0 18px;font:16px/1.6 system-ui,sans-serif;color:#1c1f26}pre{background:#f4f5f8;border-radius:8px;padding:10px 12px;overflow:auto;font:13.5px/1.45 ui-monospace,Consolas,monospace}img{max-width:100%}table{border-collapse:collapse;margin:12px 0}th,td{border:1px solid #d5d8e0;padding:4px 10px;text-align:left}th{background:#f4f5f8}';
+  window.heliumDiagnostics.r = () => ({ state: rx.state, why: rx.why, kind: rKind(), version: rx.info && rx.info.version, vars: rx.vars.map((v) => v.n), plots: rx.plots.length, plotAt: rx.plotAt, queue: rx.queue.length, files: rx.files.map((f) => f.n), frames: document.querySelectorAll('.r-frame').length, tabs: rb.tabs.map((t) => t.path || `${t.kind}:${t.name}`), help: rb.help && { t: rb.help.t, topic: rb.help.topic }, pkgs: rx.pkgs, asks: rx.asks.size, runs: rx.runs.size });
+  window.heliumDiagnostics.rRun = (code) => rConsoleRun(code);
+  // ---------- portfolios (3.6) ----------
+  // A section with as many portfolios as you like. Each looks as it will when it is shown: a head,
+  // some words, and parts with entries (pictures, videos, files, links, dates, hours, skills). It can
+  // be shown full screen, and saved as one web page, as a PDF or as a document. What one may hold and
+  // the web page are in web/folio.js (pure, tested); pictures are in the media folder with the rest.
+  // Ownership: `pfUI` only holds what is chosen. A dialog's players end with the dialog.
+  const PF_PIC_PX = 1600, PF_PIC_KEEP = 600 * 1024, PF_CLIP_MAX = 20 * 1024 * 1024, PF_PAGE_MAX = 80 * 1024 * 1024;
+  const pfUI = { id: null, words: '', skill: '', drag: null, show: null };
+  const vFolios = () => (PV.on ? state.folios.filter((p) => !p.hide) : state.folios);
+  const pfNow = () => vFolios().find((p) => p.id === pfUI.id) || vFolios()[0] || null;
+  const pfBtn = (cls, label, tip, fn) => { const b = el('button', cls, label); b.type = 'button'; if (tip) { b.title = tip; if (label.length < 3) b.setAttribute('aria-label', tip); } if (fn) b.onclick = fn; return b; };
+  const pfCount = (n) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
+  const pfUrl = (m) => (api && api.mediaUrl ? api.mediaUrl(m.file) : '');
+  function pfTouch(p, msg, before) { p.updated = new Date().toISOString(); save(); if (msg) undoable(msg, before); }
+  // the same portfolio after an undo is another object: looked up again whenever something is done to it
+  const pfGet = (id) => state.folios.find((p) => p.id === id) || null;
+
+  function pfNew(kind) {
+    if (state.folios.length >= Folio.MAX.folios) return toast(`There is room for ${Folio.MAX.folios} portfolios.`);
+    const k = Folio.KINDS.find(([id]) => id === kind) || Folio.KINDS[2], now = new Date().toISOString(), names = new Set(state.folios.map((p) => p.name));
+    let name = `${k[1] === 'Blank' ? 'My' : k[1]} portfolio`; for (let n = 2; names.has(name); n++) name = `${k[1] === 'Blank' ? 'My' : k[1]} portfolio ${n}`;
+    const p = Folio.clean([{ id: uid(), name, kind: k[0], colour: Folio.COLOURS[state.folios.length % Folio.COLOURS.length], layout: kind === 'evidence' ? 'time' : 'grid', parts: k[3].map((x) => ({ id: uid(), name: x })), items: [], made: now, updated: now }])[0];
+    state.folios.push(p); pfUI.id = p.id; pfUI.words = pfUI.skill = ''; save(); render();
+    const t = $('#view .pf-name'); if (t) { t.focus(); t.select(); }
+    return undefined;
+  }
+  const pfKindMenu = (x, y) => showMenu(x, y, Folio.KINDS.map(([id, name, tip]) => ({ label: `${name}: ${tip.toLowerCase()}`, fn: () => pfNew(id) })));
+  function pfCopy(p) { const before = snapshot(), c = Folio.clean([{ ...structuredClone(p), id: uid(), name: `${p.name} (copy)` }])[0]; c.items.forEach((x) => { x.id = uid(); }); state.folios.splice(state.folios.indexOf(p) + 1, 0, c); pfUI.id = c.id; pfTouch(c, `Copied “${p.name}”`, before); render(); }
+  function pfDelete(p) { const before = snapshot(); state.folios = state.folios.filter((x) => x.id !== p.id); pfUI.id = null; save(); undoable(`Deleted the portfolio “${p.name}”`, before); render(); }
+  function pfShift(p, by) { const i = state.folios.indexOf(p), j = i + by; if (j < 0 || j >= state.folios.length) return; [state.folios[i], state.folios[j]] = [state.folios[j], state.folios[i]]; save(); render(); }
+
+  // ----- the page -----
+  function renderPortfolio() { return keepPlace(renderPortfolioNow, $('#view')); }
+  function renderPortfolioNow() {
+    const p = pfNow(), view = $('#view'); document.title = `${p ? `${p.name} — ` : ''}Portfolio — Helium Workspace`;
+    pfSide(p);
+    if (!p) { view.replaceChildren(pfWelcome()); return; }
+    pfUI.id = p.id;
+    const wrap = el('div', 'pf'); wrap.style.setProperty('--pf', p.colour); wrap.style.setProperty('--pf-ink', Folio.ink(p.colour));
+    const page = el('article', 'pf-page'); page.append(pfHead(p), pfAbout(p), pfSkills(p)); for (const s of p.parts) page.append(pfPart(p, s));
+    page.append(pfBtn('pf-addpart', '+ Add a part', '', () => askName({ heading: 'Name of the part', name: '', maxLength: 80, onSave: (v) => { const q = pfGet(p.id); q.parts.push({ id: uid(), name: v }); pfTouch(q); } })));
+    wrap.append(pfBar(p), page); view.replaceChildren(wrap);
+  }
+  function pfWelcome() {
+    const w = el('div', 'pf-none'); w.append(el('h2', null, 'Portfolios'), el('p', 'set-hint', 'Collect what you have made and done, and show it as a page of its own. Make as many as you need: one for each job, course or client.'));
+    const row = el('div', 'pf-kinds'); for (const [id, name, tip] of Folio.KINDS) { const b = pfBtn('pf-kind', '', '', () => pfNew(id)); b.dataset.kind = id; b.append(el('b', null, name), el('span', null, tip)); row.append(b); }
+    w.append(row); return w;
+  }
+  function pfSide(now) {
+    const side = $('#side-portfolio'); if (!side) return;
+    side.replaceChildren(el('h3', 'lib-h', 'Portfolios'), pfBtn('btn ghost lib-side-add', '+ New portfolio', '', (e) => { const r = e.currentTarget.getBoundingClientRect(); pfKindMenu(r.left, r.bottom + 4); }));
+    for (const p of vFolios()) {
+      const b = pfBtn('pf-row' + (now && now.id === p.id ? ' on' : ''), '', '', () => { pfUI.id = p.id; pfUI.words = pfUI.skill = ''; render({ resetScroll: true }); }), dot = el('i'); dot.style.background = p.colour; b.dataset.folio = p.id;
+      if (now && now.id === p.id) b.setAttribute('aria-current', 'true'); b.append(dot, el('span', null, p.name), el('small', null, String(p.items.length)));
+      b.oncontextmenu = (e) => { e.preventDefault(); pfMenu(p, e.clientX, e.clientY); }; side.append(b);
+    }
+  }
+  function pfMenu(p, x, y) {
+    showMenu(x, y, [{ label: 'Make a copy', fn: () => pfCopy(p) }, { label: 'Move up', fn: () => pfShift(p, -1) }, { label: 'Move down', fn: () => pfShift(p, 1) }, { label: `${p.hide ? '✓ ' : ''}Hide while Private is on`, fn: () => { if (p.hide) delete p.hide; else p.hide = true; save(); render(); } }, null, { label: 'Delete', fn: () => (p.items.length ? askConfirm(`Delete “${p.name}” with its ${pfCount(p.items.length)}?`, 'Delete', () => pfDelete(pfGet(p.id))) : pfDelete(p)) }]);
+  }
+  function pfBar(p) {
+    const bar = el('div', 'pf-bar'), find = el('input', 'plain-input'); find.type = 'search'; find.placeholder = 'Find an entry'; find.setAttribute('aria-label', 'Find an entry'); find.value = pfUI.words; find.dataset.key = 'pf-find'; find.oninput = () => { pfUI.words = find.value; pfPaintParts(p); }; find.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape' && find.value) { e.preventDefault(); find.value = ''; find.oninput(); } };
+    const seg = el('div', 'views pf-layout'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Layout'); for (const [id, name] of Folio.LAYOUTS) { const b = pfBtn(p.layout === id ? 'active' : '', name, '', () => { p.layout = id; pfTouch(p); renderPortfolio(); }); b.setAttribute('aria-pressed', String(p.layout === id)); seg.append(b); }
+    const at = (e) => { const r = e.currentTarget.getBoundingClientRect(); return [r.left, r.bottom + 4]; };
+    const share = pfBtn('btn', 'Share ▾', '', (e) => { const [x, y] = at(e); showMenu(x, y, [{ label: 'Save as a web page…', fn: () => pfSaveWeb(p) }, { label: 'Print or PDF…', fn: () => pfPrint(p) }, { label: 'Save as a document in the Library', fn: () => pfDocument(p) }]); }); share.setAttribute('aria-haspopup', 'menu');
+    bar.append(pfBtn('btn primary', '+ Entry', 'Something you made or did', () => pfEdit(p, null)), find, el('div', 'spacer'), seg, pfBtn('btn ghost', 'Look…', 'Colour and picture', () => pfLook(p)), pfBtn('btn ghost', 'Show', 'Full window, one entry at a time', () => pfShow(p, 0)), share, pfBtn('btn ghost wg-mini', '⋯', 'More', (e) => pfMenu(p, ...at(e))));
+    return bar;
+  }
+  function pfHead(p) {
+    const h = el('header', 'pf-head' + (p.cover ? ' pic' : '')); if (p.cover && pfUrl({ file: p.cover })) h.style.backgroundImage = `url("${pfUrl({ file: p.cover }).replace(/["\\\n]/g, '')}")`;
+    const field = (cls, value, ph, max, put) => { const i = el('input', cls); i.value = value; i.placeholder = ph; i.maxLength = max; i.setAttribute('aria-label', ph); i.oninput = () => { put(i.value); pfTouch(p); }; i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') i.blur(); }; return i; };
+    h.append(field('pf-name', p.name, 'Name of the portfolio', 120, (v) => { p.name = v.trim() || 'Portfolio'; pfSide(p); }), field('pf-line', p.line, 'One line about it', 300, (v) => { p.line = v; }));
+    const go = el('div', 'pf-go'); for (const l of p.links) go.append(pfLink(l)); go.append(pfBtn('pf-edit1', p.links.length ? '✎' : '+ Links', 'Your e-mail, web site, code or profile', () => pfLinks(p))); h.append(go); return h;
+  }
+  function pfLink(l) { const a = el('a', 'pf-link', l.label || l.url.replace(/^(https?:\/\/|mailto:)/, '').replace(/\/$/, '')); a.href = l.url; a.title = l.url; a.rel = 'noopener noreferrer'; a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); if (api) api.openExternal(l.url).catch(() => toast('Could not open the link.')); }; return a; }
+  function pfAbout(p) {
+    const box = el('div', 'pf-about'); if (p.html) { const t = el('div', 'pf-text'); t.innerHTML = sanitize(p.html); box.append(t); }
+    box.append(pfBtn('pf-edit1', p.html ? '✎ Change the text' : '+ A few words about it', '', () => pfWords(p))); return box;
+  }
+  function pfSkills(p) {
+    const all = Folio.skills(p), box = el('div', 'pf-skills'); if (!all.length) return box;
+    if (pfUI.skill && !all.some(([t]) => t === pfUI.skill)) pfUI.skill = '';
+    for (const [t, n] of all.slice(0, 30)) { const b = pfBtn('pf-tag' + (pfUI.skill === t ? ' on' : ''), t, `${pfCount(n)}. Click to see only these`, () => { pfUI.skill = pfUI.skill === t ? '' : t; renderPortfolio(); }); b.setAttribute('aria-pressed', String(pfUI.skill === t)); b.append(el('small', null, String(n))); box.append(b); }
+    return box;
+  }
+  function pfPaintParts(p) { for (const s of p.parts) { const old = document.querySelector(`#view .pf-part[data-part="${CSS.escape(s.id)}"]`); if (old) old.replaceWith(pfPart(p, s)); } }
+  function pfPart(p, s) {
+    const box = el('section', 'pf-part'); box.dataset.part = s.id; const items = Folio.shown(p, s.id, pfUI.words, pfUI.skill), h = Folio.hours(items), head = el('div', 'pf-parth'), i = p.parts.indexOf(s);
+    head.append(el('h2', null, s.name), el('small', null, [pfCount(items.length), h ? `${h} hours` : ''].filter(Boolean).join(' · ')), el('div', 'spacer'), pfBtn('btn ghost wg-mini', '+', `Add an entry to ${s.name}`, () => pfEdit(p, null, s.id)), pfBtn('btn ghost wg-mini', '⋯', `More for ${s.name}`, (e) => {
+      const r = e.currentTarget.getBoundingClientRect(), swap = (j) => () => { [p.parts[i], p.parts[j]] = [p.parts[j], p.parts[i]]; pfTouch(p); renderPortfolio(); };
+      showMenu(r.left, r.bottom + 4, [{ label: 'Rename…', fn: () => askName({ heading: 'Name of the part', name: s.name, maxLength: 80, onSave: (v) => { s.name = v; pfTouch(p); } }) }, i > 0 && { label: 'Move up', fn: swap(i - 1) }, i < p.parts.length - 1 && { label: 'Move down', fn: swap(i + 1) }, p.parts.length > 1 && null, p.parts.length > 1 && { label: 'Delete', fn: () => { const all = p.items.filter((x) => x.part === s.id).length, go = () => { const before = snapshot(), q = pfGet(p.id); q.parts = q.parts.filter((x) => x.id !== s.id); q.items = q.items.filter((x) => x.part !== s.id); pfTouch(q, `Deleted the part “${s.name}”`, before); render(); }; if (all) askConfirm(`Delete “${s.name}” with its ${pfCount(all)}?`, 'Delete', go); else go(); } }].filter((x) => x !== false));
+    }));
+    const list = el('div', `pf-items ${p.layout}`), show = p.layout === 'time' ? Folio.byTime(items) : items; let year = '';
+    for (const x of show) { if (p.layout === 'time' && Folio.year(x) !== year) { year = Folio.year(x); list.append(el('h3', 'pf-year', year)); } list.append(pfCard(p, x)); }
+    if (!items.length) list.append(pfBtn('pf-empty', pfUI.words || pfUI.skill ? 'Nothing here fits.' : '+ Add the first entry', '', () => { if (!pfUI.words && !pfUI.skill) pfEdit(p, null, s.id); }));
+    pfDrop(list, p, s.id); box.append(head, list); return box;
+  }
+  function pfCard(p, x) {
+    const c = el('div', 'pf-card'); c.tabIndex = 0; c.setAttribute('role', 'button'); c.setAttribute('aria-label', x.title || 'Untitled'); c.dataset.item = x.id; c.dataset.key = `pf-${x.id}`;
+    const pic = x.media.find((m) => m.kind === 'image'), film = !pic && x.media.find((m) => m.kind === 'video');
+    if (pic) { const i = el('img', 'pf-pic'); i.src = pfUrl(pic); i.alt = ''; i.loading = 'lazy'; i.draggable = false; c.append(i); } else if (film) { const v = el('video', 'pf-pic'); v.src = `${pfUrl(film)}#t=0.5`; v.muted = true; v.preload = 'metadata'; v.tabIndex = -1; c.append(v); }
+    const t = el('div', 'pf-in'), h = el('h3', null, x.title || 'Untitled'); if (x.star) h.prepend(el('span', 'pf-star', '★ ')); t.append(h); const sub = [x.sub, Folio.dates(x), x.hours ? `${x.hours} hours` : ''].filter(Boolean).join(' · '); if (sub) t.append(el('div', 'pf-sub', sub));
+    const words_ = htmlLines(sanitize(x.html)).replace(/\s+/g, ' ').trim(); if (words_) t.append(el('p', 'pf-some', words_.slice(0, 220)));
+    if (x.tags.length || x.own) { const g = el('div', 'pf-tags'); if (x.own) g.append(el('span', 'pf-own', 'Only for you')); for (const k of x.tags.slice(0, 5)) g.append(el('span', null, k)); if (x.tags.length > 5) g.append(el('span', null, `+${x.tags.length - 5}`)); t.append(g); }
+    c.append(t); c.onclick = () => pfOpen(p, x.id); c.onkeydown = (e) => { if (e.target !== c) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pfOpen(p, x.id); } };
+    c.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); pfItemMenu(p, x, e.clientX, e.clientY); };
+    c.draggable = true; c.ondragstart = (e) => { pfUI.drag = x.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', x.title || 'entry'); c.classList.add('dragging'); }; c.ondragend = () => { pfUI.drag = null; c.classList.remove('dragging'); document.querySelectorAll('.pf-items .drop, .pf-items.drop').forEach((n) => n.classList.remove('drop')); };
+    return c;
+  }
+  // where a dragged entry would land: before the card under the pointer, or at the end of the part
+  function pfDrop(list, p, part) {
+    const at = (e) => { const n = e.target.closest && e.target.closest('.pf-card'); return n && list.contains(n) && n.dataset.item !== pfUI.drag ? n : null; };
+    list.ondragover = (e) => { if (!pfUI.drag) return; e.preventDefault(); const n = at(e); document.querySelectorAll('.pf-items .drop, .pf-items.drop').forEach((x) => x !== n && x.classList.remove('drop')); (n || list).classList.add('drop'); };
+    list.ondragleave = (e) => { if (!list.contains(e.relatedTarget)) { list.classList.remove('drop'); list.querySelectorAll('.drop').forEach((n) => n.classList.remove('drop')); } };
+    list.ondrop = (e) => { const id = pfUI.drag; if (!id) return; e.preventDefault(); e.stopPropagation(); const n = at(e); pfUI.drag = null; const before = snapshot(); p.items = Folio.move(p.items, id, part, n ? n.dataset.item : null); pfTouch(p, 'Moved an entry', before); renderPortfolio(); };
+  }
+  function pfItemMenu(p, x, x0, y0) {
+    const same = p.items.filter((i) => i.part === x.part), i = same.indexOf(x), change = (fn, msg) => () => { const before = snapshot(); fn(); pfTouch(p, msg, before); renderPortfolio(); };
+    const go = (part, to) => change(() => { p.items = Folio.move(p.items, x.id, part, to); }, 'Moved an entry');
+    showMenu(x0, y0, [{ label: 'Open', fn: () => pfOpen(p, x.id) }, { label: 'Change…', fn: () => pfEdit(p, x) }, { label: x.star ? 'Take the star off' : 'Star it', fn: change(() => { if (x.star) delete x.star; else x.star = true; }) }, { label: `${x.own ? '✓ ' : ''}Only for you (not on the shared page)`, fn: change(() => { if (x.own) delete x.own; else x.own = true; }) }, null,
+      i > 0 && { label: 'Move before', fn: go(x.part, same[i - 1].id) }, i < same.length - 1 && { label: 'Move after', fn: go(x.part, same[i + 2] ? same[i + 2].id : null) }, ...p.parts.filter((s) => s.id !== x.part).slice(0, 8).map((s) => ({ label: `Move to ${s.name}`, fn: go(s.id, null) })), null,
+      { label: 'Make a copy', fn: change(() => { p.items.splice(p.items.indexOf(x) + 1, 0, { ...structuredClone(x), id: uid(), title: `${x.title} (copy)`.slice(0, 200) }); }, 'Copied an entry') }, { label: 'Delete', fn: change(() => { p.items = p.items.filter((q) => q !== x); }, `Deleted “${x.title || 'Untitled'}”`) }].filter((q) => q !== false));
+  }
+
+  // ----- windows: one entry, changing it, words, links, look -----
+  function pfWindow(title, cls, back) {
+    const { box } = shWindow(title, `pf-win ${cls}`), over = box.closest('.overlay'), pf = pfNow(); if (pf) { over.style.setProperty('--pf', pf.colour); over.style.setProperty('--pf-ink', Folio.ink(pf.colour)); }
+    const gone = new MutationObserver(() => { if (over.isConnected) return; gone.disconnect(); over.querySelectorAll('video, audio').forEach((m) => { m.pause(); m.removeAttribute('src'); m.load(); }); if (back) back(); }); gone.observe(document.body, { childList: true });
+    return { over, box, close: () => over.remove() };
+  }
+  function pfMedia(x, big) {
+    const g = el('div', 'pf-media' + (big ? ' big' : ''));
+    for (const m of x.media) { const f = el('figure'), url = pfUrl(m); let n; if (m.kind === 'image') { n = el('img'); n.alt = m.note || m.name || ''; n.src = url; n.onclick = (e) => { e.stopPropagation(); pfBig(url, n.alt); }; } else { n = el(m.kind); n.controls = true; n.preload = 'metadata'; n.src = url; } f.append(n); if (m.note) f.append(el('figcaption', null, m.note)); g.append(f); }
+    return g;
+  }
+  function pfBig(url, alt) { const { box } = shWindow(alt || 'Picture', 'rb-big'), i = el('img'); i.src = url; i.alt = alt || ''; box.append(i); }
+  function pfInside(p, x) {
+    const t = el('div', 'pf-inside'); const sub = [x.sub, Folio.dates(x), x.hours ? `${x.hours} hours` : ''].filter(Boolean).join(' · '); if (sub) t.append(el('div', 'pf-sub', sub));
+    if (x.html) { const w = el('div', 'pf-text'); w.innerHTML = sanitize(x.html); codeUpgrade(w); t.append(w); }
+    if (x.tags.length) { const g = el('div', 'pf-tags'); for (const k of x.tags) g.append(el('span', null, k)); t.append(g); }
+    if (x.links.length || x.files.length) { const g = el('div', 'pf-links'); for (const l of x.links) g.append(pfLink(l)); for (const f of x.files) { const it = LIB().items.find((q) => q.id === f.id); const b = pfBtn('pf-link', `📄 ${it ? it.title : f.name}`, it ? 'Opens it in the Library' : 'It is no longer in the Library', () => { if (!it) return toast('That file is no longer in the Library.'); document.querySelectorAll('.pf-win').forEach((n) => n.closest('.overlay').remove()); return openResult('library', it.id); }); b.disabled = !it; g.append(b); } t.append(g); }
+    return t;
+  }
+  function pfOpen(p, id) {
+    const x = p.items.find((i) => i.id === id); if (!x) return; const order = p.parts.flatMap((s) => Folio.shown(p, s.id, pfUI.words, pfUI.skill)), i = order.indexOf(x), w = pfWindow(x.title || 'Untitled', 'pf-open'), go = (d) => { const n = order[i + d]; if (n) { w.close(); pfOpen(p, n.id); } };
+    const body = el('div', 'pf-openb'); if (x.media.length) body.append(pfMedia(x)); body.append(pfInside(p, x)); const foot = el('div', 'modal-foot'), a = pfBtn('btn ghost', '← Before', '', () => go(-1)), b = pfBtn('btn ghost', 'Next →', '', () => go(1)); a.disabled = i <= 0; b.disabled = i >= order.length - 1; foot.append(a, b, el('div', 'spacer'), pfBtn('btn primary', 'Change…', '', () => { w.close(); pfEdit(p, x); }));
+    w.box.append(body, foot); w.over.addEventListener('keydown', (e) => { if (e.target.closest('video, audio, input')) return; if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); }); w.box.tabIndex = -1; w.box.focus();
+  }
+  function pfRows(links, max) { // web addresses, one below the other
+    const box = el('div', 'pf-rows'), rows = [], add = (l = { label: '', url: '' }) => { if (rows.length >= max) return; const r = el('div', 'pf-lrow'), a = el('input', 'plain-input'), b = el('input', 'plain-input'); a.placeholder = 'Name, e.g. Code'; a.value = l.label; a.maxLength = 80; a.setAttribute('aria-label', 'Name of the link'); b.placeholder = 'example.com or an e-mail address'; b.value = l.url.replace(/^mailto:/, ''); b.setAttribute('aria-label', 'Address'); const one = { a, b }; rows.push(one); r.append(a, b, pfBtn('icon-btn', '✕', 'Remove', () => { rows.splice(rows.indexOf(one), 1); r.remove(); })); box.insertBefore(r, more); };
+    const more = pfBtn('btn ghost wg-mini', '+ Link', '', () => add()); box.append(more); links.forEach(add); if (!links.length) add();
+    return { box, read: () => { const out = []; for (const { a, b } of rows) { if (!b.value.trim()) continue; const url = Folio.href(b.value); if (!url) { b.focus(); toast(`“${b.value.trim().slice(0, 60)}” is not an address of a web page or an e-mail.`); return null; } out.push({ label: a.value.trim(), url }); } return out; } };
+  }
+  function pfFoot(w, label, fn) { const f = el('div', 'modal-foot'); f.append(el('div', 'spacer'), pfBtn('btn ghost', 'Cancel', '', w.close), pfBtn('btn primary', label, 'Ctrl + Enter', fn)); w.over.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); fn(); } }); w.box.append(f); }
+  function pfRich(html, ph) { const tools = el('div', 'rt-bar doc-tools'), body = el('div', 'pf-body doc-body'); tools.append(...rtControls(() => body)); body.contentEditable = 'true'; body.dataset.placeholder = ph; body.setAttribute('role', 'textbox'); body.setAttribute('aria-multiline', 'true'); body.setAttribute('aria-label', ph); body.innerHTML = sanitize(html); codeUpgrade(body); body.addEventListener('paste', (e) => { e.preventDefault(); const t = rtPasted(e.clipboardData); if (t) document.execCommand('insertHTML', false, t); else document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); }); return { tools, body }; }
+  function pfWords(p) { const w = pfWindow('A few words about it', 'pf-edit'), r = pfRich(p.html, 'Who you are, what this shows, what you are looking for'); w.box.append(r.tools, r.body); pfFoot(w, 'Save', () => { p.html = sanitize(r.body.innerHTML); if (!r.body.textContent.trim()) p.html = ''; pfTouch(p); w.close(); renderPortfolio(); }); r.body.focus(); }
+  function pfLinks(p) { const w = pfWindow('Links at the top', 'pf-edit small'), r = pfRows(p.links, Folio.MAX.links); w.box.append(r.box); pfFoot(w, 'Save', () => { const l = r.read(); if (!l) return; p.links = l; pfTouch(p); w.close(); renderPortfolio(); }); }
+  function pfLook(p) {
+    const w = pfWindow('Look of this portfolio', 'pf-edit small'), row = el('div', 'pf-cols'), own = el('input'); let c = p.colour, cover = p.cover; const pic = el('div', 'pf-cover');
+    const paint = () => { row.querySelectorAll('button').forEach((b) => { const on = b.dataset.c === c; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }); own.value = c; w.over.style.setProperty('--pf', c); pic.style.backgroundImage = cover ? `url("${pfUrl({ file: cover }).replace(/["\\\n]/g, '')}")` : ''; pic.textContent = cover ? '' : 'No picture: the colour is used'; };
+    row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-label', 'Colour'); for (const k of Folio.COLOURS) { const b = pfBtn('pf-col', '', `Colour ${k}`, () => { c = k; paint(); }); b.setAttribute('aria-label', `Colour ${k}`); b.setAttribute('role', 'radio'); b.dataset.c = k; b.style.background = k; row.append(b); } own.type = 'color'; own.setAttribute('aria-label', 'Your own colour'); own.oninput = () => { c = own.value; paint(); }; row.append(own);
+    const tools = el('div', 'lib-bar'); tools.append(pfBtn('btn', 'Choose a picture…', '', async () => { const got = await pfPick(); const m = got.find((g) => g.kind === 'image'); if (m) { cover = m.file; paint(); } }), pfBtn('btn ghost', 'No picture', '', () => { cover = ''; paint(); }));
+    w.box.append(el('h3', 'dcu-h', 'Colour'), row, el('h3', 'dcu-h', 'Picture at the top'), pic, tools); paint(); pfFoot(w, 'Save', () => { p.colour = c; p.cover = cover; pfTouch(p); w.close(); renderPortfolio(); });
+  }
+  async function pfPick() { if (!api) { toast('Pictures and videos need the desktop app.'); return []; } try { const r = await api.mediaAdd(); if (r.skipped) toast(`${plural(r.skipped, 'file')} skipped (only pictures, videos and sound, up to 1 GB).`); return r.items || []; } catch (e) { toast(`Could not add that: ${e && e.message || e}`); return []; } }
+
+  function pfEdit(p, was, part) {
+    const x = was ? structuredClone(was) : Folio.cleanItem({ id: uid(), part: part || p.parts[0].id }, p.parts), w = pfWindow(was ? 'Change the entry' : 'New entry', 'pf-edit'), form = el('div', 'pf-form'); let ended = false;
+    const field = (label, node, cls) => { const l = el('label', `pf-f ${cls || ''}`); l.append(el('span', null, label), node); form.append(l); return node; }, input = (v, ph, max) => { const i = el('input', 'plain-input'); i.value = v; i.placeholder = ph; i.maxLength = max; return i; };
+    const title = field('Title', input(x.title, 'What it is', 200), 'wide'), sub = field('Where, or your role', input(x.sub, p.kind === 'evidence' ? 'Ward, school, company…' : 'Lead programmer, client, team…', 200)), sec = field('Part', el('select')); for (const s of p.parts) sec.append(new Option(s.name, s.id)); sec.value = x.part;
+    const from = field('From', input(x.from, '2026-01', 7)), to = field('To', input(x.to === 'now' ? '' : x.to, '2026-06', 7)); from.type = to.type = 'month'; const now = el('input'); now.type = 'checkbox'; now.checked = x.to === 'now'; const nl = el('label', 'pf-now'); nl.append(now, document.createTextNode('still going on')); const sync = () => { to.disabled = now.checked; }; now.onchange = sync; sync(); to.after(nl);
+    const hours = field('Hours', input(x.hours ? String(x.hours) : '', 'if you count them', 8)); hours.inputMode = 'decimal'; const tags = field('Skills and tools, with commas between', input(x.tags.join(', '), 'Luau, teamwork, PCR', 600), 'wide');
+    const known = el('div', 'pf-tags pick'); for (const [t] of Folio.skills(p).slice(0, 14)) known.append(pfBtn('', t, 'Add this skill', () => { const all = Folio.tags(tags.value); tags.value = (all.includes(t) ? all.filter((k) => k !== t) : [...all, t]).join(', '); })); if (known.childElementCount) form.append(known);
+    const r = pfRich(x.html, p.kind === 'evidence' ? 'What happened, what you did, what you learned, what you will do next' : 'What it is, what you did, what came of it');
+    const shelf = el('div', 'pf-shelf'), paint = () => { if (ended) return; shelf.querySelectorAll('video, audio').forEach((m) => { m.pause(); m.removeAttribute('src'); m.load(); }); shelf.replaceChildren(...x.media.map((m, i) => { const f = el('figure'), url = pfUrl(m), n = el(m.kind === 'image' ? 'img' : m.kind); if (m.kind === 'image') n.alt = m.name; else { n.controls = true; n.preload = 'metadata'; } n.src = url; const note = input(m.note || '', i ? 'Caption' : 'Caption (this one is the cover)', 300); note.setAttribute('aria-label', `Caption of ${m.name || m.kind}`); note.oninput = () => { if (note.value) m.note = note.value; else delete m.note; }; const acts = el('div', 'pf-macts'); if (i) acts.append(pfBtn('icon-btn', '←', 'Earlier', () => { [x.media[i - 1], x.media[i]] = [x.media[i], x.media[i - 1]]; paint(); })); acts.append(pfBtn('icon-btn', '✕', 'Remove', () => { x.media.splice(i, 1); paint(); })); f.append(n, note, acts); return f; })); };
+    const put = (items) => { for (const m of items) if (x.media.length < Folio.MAX.media) x.media.push({ file: m.file, kind: m.kind, name: m.name || '' }); else { toast(`An entry holds ${Folio.MAX.media} files.`); break; } paint(); };
+    const files = el('div', 'pf-tags pick'), paintFiles = () => files.replaceChildren(...x.files.map((f, i) => pfBtn('', `📄 ${f.name} ✕`, 'Take it off', () => { x.files.splice(i, 1); paintFiles(); })));
+    const acts = el('div', 'lib-bar'); acts.append(pfBtn('btn', '+ Pictures, videos, sound…', 'Or drop them here', async () => put(await pfPick())), pfBtn('btn ghost', '+ File from the Library ▾', 'A certificate, a report, a paper', (e) => { const b = e.currentTarget.getBoundingClientRect(), all = vLibItems().filter((q) => !x.files.some((f) => f.id === q.id)).slice(-40).reverse(); if (!all.length) return toast('There is nothing in the Library yet.'); return showMenu(b.left, b.bottom + 4, all.map((q) => ({ label: String(q.title || q.file).slice(0, 60), fn: () => { if (x.files.length < Folio.MAX.files) x.files.push({ id: q.id, name: String(q.title || q.file).slice(0, 200) }); paintFiles(); } }))); }));
+    const links = pfRows(x.links, Folio.MAX.links), own = el('input'); own.type = 'checkbox'; own.checked = !!x.own; const ol = el('label', 'pf-now'); ol.append(own, document.createTextNode('Only for me: leave it out of the shared page'));
+    w.box.append(form, r.tools, r.body, el('h3', 'dcu-h', 'Pictures, videos and files'), shelf, files, acts, el('h3', 'dcu-h', 'Links'), links.box, ol); paint(); paintFiles();
+    w.box.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); w.box.classList.add('drop'); } }); w.box.addEventListener('dragleave', (e) => { if (!w.box.contains(e.relatedTarget)) w.box.classList.remove('drop'); });
+    w.box.addEventListener('drop', async (e) => { w.box.classList.remove('drop'); if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); if (!api) return; const got = []; let no = 0; for (const f of [...e.dataTransfer.files]) { try { const m = await api.mediaSave(f); if (m && ['image', 'video', 'audio'].includes(m.kind)) got.push(m); else no++; } catch { no++; } } put(got); if (no) toast(`${plural(no, 'file')} skipped. Only pictures, videos and sound go here; put other files in the Library first.`); });
+    pfFoot(w, was ? 'Save' : 'Add', () => {
+      const l = links.read(); if (!l) return; const q = pfGet(p.id); if (!q) { w.close(); return; }
+      const h = Number(String(hours.value).replace(',', '.')), y = Folio.cleanItem({ ...x, title: title.value.trim(), sub: sub.value.trim(), part: sec.value, from: from.value, to: now.checked ? 'now' : to.value, hours: h, tags: tags.value, html: r.body.textContent.trim() || r.body.querySelector('img, table') ? sanitize(r.body.innerHTML) : '', links: l, own: own.checked }, q.parts);
+      if (y.from && y.to && y.to !== 'now' && y.to < y.from) { toast('It ends before it begins. Check the two dates.'); to.focus(); return; }
+      if (!y.title) { toast('Give it a title.'); title.focus(); return; }
+      if (!was && q.items.length >= Folio.MAX.items) { toast(`A portfolio holds ${Folio.MAX.items} entries.`); return; }
+      const before = snapshot(), i = q.items.findIndex((k) => k.id === y.id); if (i >= 0) q.items[i] = y; else q.items.push(y); ended = true; pfTouch(q, was ? `Changed “${y.title}”` : '', before); w.close(); renderPortfolio();
+    });
+    title.focus();
+  }
+
+  // ----- showing it: the full window, one entry at a time -----
+  function pfShow(p, at) {
+    const items = p.parts.flatMap((s) => p.items.filter((x) => x.part === s.id && !x.own)); if (pfUI.show) pfUI.show.remove(); const over = el('div', 'pf-show'); over.tabIndex = -1; over.setAttribute('role', 'dialog'); over.setAttribute('aria-modal', 'true'); over.setAttribute('aria-label', p.name); over.style.setProperty('--pf', p.colour); over.style.setProperty('--pf-ink', Folio.ink(p.colour)); pfUI.show = over; const last = document.activeElement;
+    const stop = () => over.querySelectorAll('video, audio').forEach((m) => { m.pause(); m.removeAttribute('src'); m.load(); }), close = () => { stop(); over.remove(); if (pfUI.show === over) pfUI.show = null; if (last && last.isConnected) last.focus(); };
+    const paint = () => { stop(); const x = items[at - 1], stage = el('div', 'pf-stage' + (x ? '' : ' first')); if (!x) { if (p.cover) stage.style.backgroundImage = `linear-gradient(#0004, #000b), url("${pfUrl({ file: p.cover }).replace(/["\\\n]/g, '')}")`; stage.append(el('h1', null, p.name)); if (p.line) stage.append(el('p', null, p.line)); if (p.html) { const t = el('div', 'pf-text'); t.innerHTML = sanitize(p.html); stage.append(t); } } else { const s = p.parts.find((q) => q.id === x.part), t = el('div', 'pf-side'); t.append(el('small', null, s ? s.name : ''), el('h1', null, x.title || 'Untitled'), pfInside(p, x)); if (x.media.length) stage.append(pfMedia(x, true)); else stage.classList.add('words'); stage.append(t); }
+      const nav = el('div', 'pf-nav'), a = pfBtn('btn ghost', '←', 'Before (←)', () => go(-1)), b = pfBtn('btn ghost', '→', 'Next (→)', () => go(1)); a.disabled = !at; b.disabled = at >= items.length; nav.append(a, el('span', null, `${at + 1} / ${items.length + 1}`), b, pfBtn('btn ghost', '✕', 'Close (Esc)', close)); over.replaceChildren(stage, nav); over.focus(); };
+    const go = (d) => { const n = at + d; if (n < 0 || n > items.length) return; at = n; paint(); };
+    over.addEventListener('keydown', (e) => { if (e.key === 'F11') return; e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } else if (e.target.closest('video, audio')) return; else if (['ArrowRight', 'PageDown', ' '].includes(e.key) && !(e.key === ' ' && e.target.closest('button'))) { e.preventDefault(); go(1); } else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(-1); } else if (e.key === 'Home') { at = 0; paint(); } });
+    document.body.append(over); paint();
+  }
+
+  // ----- sharing it -----
+  // a picture as text for a page of its own: small ones as they are, large ones made smaller
+  async function pfInline(m, px_) {
+    const r = await fetch(pfUrl(m)); if (!r.ok) throw new Error('missing'); const blob = await r.blob();
+    if (m.kind !== 'image') return blob.size > PF_CLIP_MAX ? '' : rDataUrl(blob);
+    if (blob.size <= PF_PIC_KEEP && px_ >= PF_PIC_PX) return rDataUrl(blob); if (/gif|svg/.test(blob.type)) return blob.size > PF_CLIP_MAX ? '' : rDataUrl(blob);
+    const url = URL.createObjectURL(blob); try { const i = new Image(); i.src = url; await i.decode(); const k = Math.min(1, px_ / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.naturalWidth * k)); c.height = Math.max(1, Math.round(i.naturalHeight * k)); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.86); } finally { URL.revokeObjectURL(url); }
+  }
+  async function pfInlineAll(p, px_) {
+    const at = new Map(); let left = 0, sum = 0; const want = [...(p.cover ? [{ file: p.cover, kind: 'image' }] : []), ...p.items.filter((x) => !x.own).flatMap((x) => x.media)];
+    for (const m of want) { if (at.has(m.file)) continue; let d = ''; try { d = await pfInline(m, px_); } catch (e) { console.warn('portfolio', e); } if (d && sum + d.length > PF_PAGE_MAX) d = ''; if (!d) left++; sum += d.length; at.set(m.file, d); }
+    return { src: (m) => at.get(m.file) || '', left };
+  }
+  const pfFile = (p) => p.name.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Portfolio';
+  async function pfSaveWeb(p) {
+    if (!api) return toast('Saving files needs the desktop app.'); toast('Making the web page…', null, { safe: true });
+    const { src, left } = await pfInlineAll(p, PF_PIC_PX), text = Folio.page(p, { html: sanitize, src });
+    try { if (await api.saveFile({ name: `${pfFile(p)}.html`, text })) toast(left ? `Saved. ${plural(left, 'file')} left out: videos and sound over 20 MB, or more than 80 MB together. Put those on the web and add a link.` : 'Saved. It is one file: open it in a browser, send it, or put it on a web site.'); } catch (e) { toast(`Could not save: ${e && e.message || e}`); }
+    return undefined;
+  }
+  async function pfPrint(p) {
+    const doc = new DOMParser().parseFromString(Folio.page({ ...p, layout: 'grid' }, { html: sanitize, src: (m) => (m.kind === 'image' ? pfUrl(m) : '') }), 'text/html'), node = el('div', 'pf-print'); node.style.setProperty('--pf', p.colour); node.style.setProperty('--pf-ink', Folio.ink(p.colour));
+    node.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n))); document.body.append(node);
+    await Promise.all([...node.querySelectorAll('img')].map((i) => { i.loading = 'eager'; return i.decode().catch(() => { /* a picture that is gone leaves its place empty */ }); }));
+    printOnly(node, () => node.remove());
+  }
+  async function pfDocument(p) {
+    const { src } = await pfInlineAll({ ...p, cover: '' }, 900), h = (x) => `<h3>${escH(x.title || 'Untitled')}</h3>${[x.sub, Folio.dates(x), x.hours ? `${x.hours} hours` : ''].filter(Boolean).length ? `<p><i>${escH([x.sub, Folio.dates(x), x.hours ? `${x.hours} hours` : ''].filter(Boolean).join(' · '))}</i></p>` : ''}${sanitize(x.html)}${x.media.filter((m) => m.kind === 'image' && src(m)).map((m) => `<p><img src="${src(m)}"></p>${m.note ? `<p><i>${escH(m.note)}</i></p>` : ''}`).join('')}${x.tags.length ? `<p>${escH(x.tags.join(', '))}</p>` : ''}${x.links.length ? `<p>${x.links.map((l) => `<a href="${escH(l.url)}">${escH(l.label || l.url)}</a>`).join(', ')}</p>` : ''}`;
+    const html = `${p.line ? `<p>${escH(p.line)}</p>` : ''}${sanitize(p.html)}${p.parts.map((s) => { const items = p.items.filter((x) => x.part === s.id && !x.own); return items.length ? `<h2>${escH(s.name)}</h2>${items.map(h).join('')}` : ''; }).join('')}`;
+    if (html.length > DOC_MAX_CHARS) return toast('With its pictures this is too large for a document (over 4 MB). Save it as a web page.'); return newDocument({ title: p.name, html });
+  }
+  window.heliumDiagnostics.folio = () => ({ now: pfNow() && pfNow().id, n: state.folios.length, drag: pfUI.drag, show: !!pfUI.show });
+  window.heliumDiagnostics.folioPage = async (id) => { const p = pfGet(id), { src, left } = await pfInlineAll(p, PF_PIC_PX); return { html: Folio.page(p, { html: sanitize, src }), left }; };
   // ---------- Watch (2.8, collections and sleep in 2.9): sites you add yourself, each a real browser view ----------
   // Nothing is preset or suggested; the list starts empty. Each open tab is a child webview that
   // Rust lays over the .watch-stage box (watch.rs): its pages get no access to Helium, keep their
@@ -27576,10 +28810,10 @@
   // Ownership: splitUI.parts holds the frames; closing one stops it first (its listeners, tabs and
   // editors go), then copies the shared data into this page's own objects, so nothing keeps the
   // closed page alive in memory. The drag layer exists only while something is dragged.
-  const SPLIT_MODES = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings'];
+  const SPLIT_MODES = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
   // the data every part shares with the host, by reference
   const SPLIT_SHARED = ['events', 'categories', 'workspaces', 'pages', 'notes', 'links', 'alarms', 'reminders', 'strokes', 'stopwatch', 'weather', 'online', 'library', 'life', 'flash', 'focus', 'focusLog',
-    'lit', 'downloads', 'seqRuns', 'lab', 'habits', 'templates', 'sheets', 'desktop', 'settings', 'hideUncat'];
+    'lit', 'downloads', 'seqRuns', 'lab', 'habits', 'templates', 'folios', 'sheets', 'desktop', 'settings', 'hideUncat'];
   // where a section was, kept with the host so a part opens where you left that section
   const SPLIT_PLACE = { calendar: ['view', 'tab'], boards: ['boardId', 'projectId', 'projTab'], notes: ['notesView'] };
   const SPLIT_DRAG_PX = 7; // how far a press moves before it is a drag
@@ -27860,7 +29094,7 @@
         }
         splitDragMove(ev.clientX, ev.clientY);
       };
-      const done = (ev) => { document.removeEventListener('pointermove', move, true); document.removeEventListener('pointerup', done, true); document.removeEventListener('pointercancel', stop, true); document.removeEventListener('keydown', esc, true); setTimeout(() => node.removeEventListener('click', swallow, true), 60); if (splitUI.drag) splitDragEnd(ev.type === 'pointerup'); };
+      const done = (ev) => { document.removeEventListener('pointermove', move, true); document.removeEventListener('pointerup', done, true); document.removeEventListener('pointercancel', stop, true); document.removeEventListener('keydown', esc, true); dragSwallowEnd(node, swallow, ev.type === 'cancel'); if (splitUI.drag) splitDragEnd(ev.type === 'pointerup'); };
       const stop = () => { if (splitUI.drag) splitUI.drag.drop = null; done({ type: 'cancel' }); };
       const esc = (ev) => { if (ev.key === 'Escape' && splitUI.drag) { ev.preventDefault(); ev.stopImmediatePropagation(); stop(); } };
       document.addEventListener('pointermove', move, true);
@@ -28187,11 +29421,15 @@
   const LOOK_CLEAR = [['clear', 'Clear'], ['balanced', 'Balanced'], ['frosted', 'Frosted']];
   // how a moving background is drawn: [ms between drawings, share of the screen's pixels]. It starts
   // at the first and goes down a step when the computer cannot keep up. Never far down: it should
-  // stay sharp (3.4.0 went to 0.4 on every computer, by mistake)
-  const WALL_STEPS = [[33, 1], [50, 1], [80, 1], [80, 0.75]];
+  // stay sharp (3.4.0 went to 0.4 on every computer, by mistake). Drawings are counted in the
+  // screen's own frames (3.6): a timer of 33 ms fell now two, now three frames apart, and looked it
+  const WALL_STEPS = [[1000 / 60, 1], [1000 / 30, 1], [50, 1], [50, 0.75]];
   const WALL_NO_CARD = [120, 0.5]; // the "graphics card" is the processor
   const WALL_AGAIN_MS = 60 * 1000; // a step up is tried again after this, then after twice as long…
-  const WALL_ELSEWHERE_MS = 50; // outside the Desktop, or behind another program's window, fewer drawings do
+  const WALL_ELSEWHERE_MS = 1000 / 30; // outside the Desktop fewer drawings do
+  const WALL_BEHIND_MS = 50; // …and fewer still behind another program's window
+  const WALL_SHARE = 0.4; // of the time between two drawings, what the graphics card may work on one: the rest is for the page
+  const WALL_LOOK_MS = 250; // where the panes are is asked again this often, besides after every change
   // It never waits for what you do. For this long after a scroll or a press its speed is only not
   // judged: a late drawing then says nothing about the computer
   const WALL_BUSY_MS = 160;
@@ -28205,7 +29443,7 @@
   const WALL_DAY_MS = 5 * 60 * 1000; // a still picture of a living wallpaper follows the clock this often
   const WALL_PANES = 80; // panes drawn at once; more than a full Desktop has
   const WALL_SPARE = 260; // px of cards drawn above and below what is seen, for a fast scroll
-  const WALL_SLOW_MS = 28; // frames this much later than asked for, for a while: draw less
+  const WALL_SLOW_MS = 13; // drawings this much later than asked for, for a while: draw less
   const WALL_FIXED = '.sidebar, body.look-glass:not(.fs-hide) > .titlebar, body.sheet > #view';
   const WALL_CARDS = '.hd-card, .hd-find, .hd-act, .web-bar, .pj-strip, .dt-panel';
   const seeThroughMQ = window.matchMedia('(prefers-reduced-transparency: reduce)');
@@ -28214,7 +29452,7 @@
   const lookSet = () => (LOOKS.some(([k]) => k === state.settings.look) ? state.settings.look : 'current');
   const lookNow = () => (state.settings.contrast === 'high' || seeThroughMQ.matches ? 'current' : lookSet());
   const lookClear = () => (LOOK_CLEAR.some(([k]) => k === state.settings.lookClear) ? state.settings.lookClear : 'balanced');
-  const wall = { box: null, hold: null, back: null, cards: null, gl: null, raf: 0, timer: 0, day: 0, time: 40, last: 0, scale: 1, slow: 0, prev: 0, every: 33, due: 33, level: 0, since: 0, again: WALL_AGAIN_MS, noCard: false, media: null, parked: 0, draws: 0, broken: false, watch: null, settle: 0, blurred: false, busy: 0, follow: 0, lay: true, fixed: [], move: null };
+  const wall = { box: null, hold: null, back: null, cards: null, gl: null, raf: 0, timer: 0, day: 0, time: 40, last: 0, scale: 1, slow: 0, prev: 0, frame: 0, hz: 1000 / 60, skip: 0, measured: 0, every: 1000 / 60, due: 1000 / 60, level: 0, since: 0, again: WALL_AGAIN_MS, noCard: false, media: null, parked: 0, draws: 0, broken: false, watch: null, settle: 0, blurred: false, busy: 0, follow: 0, lay: true, fixed: [], move: null };
 
   function lookApply() {
     const look = lookNow(), b = document.body.classList;
@@ -28299,7 +29537,7 @@
   const WALL_KEEP_MS = 60 * 1000;
   function wallPark() {
     if (!wall.gl || lookNow() !== 'current' || wallBg().kind !== 'live') return wallStop();
-    clearTimeout(wall.timer); wall.timer = 0; clearInterval(wall.day); clearTimeout(wall.settle); cancelAnimationFrame(wall.raf); wall.raf = 0;
+    cancelAnimationFrame(wall.timer); wall.timer = 0; clearInterval(wall.day); clearTimeout(wall.settle); cancelAnimationFrame(wall.raf); wall.raf = 0;
     wall.box.remove();
     clearTimeout(wall.parked);
     wall.parked = setTimeout(wallStop, WALL_KEEP_MS);
@@ -28324,6 +29562,8 @@
   const WALL_HEAD = `precision highp float; varying vec2 v;
 uniform float kind, t, asp, night, px, day; uniform vec3 c0, c1, c2, c3; uniform sampler2D noise;
 float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// 1 near its middle in a cell, 0 from the cell's nearest side on: a glow fades out before it is cut off there
+float inside(vec2 at, float d){ vec2 m = min(at, 1. - at); float r = min(m.x, m.y); return smoothstep(r, r * .30, d); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }
 float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return texture2D(noise, (i + f + .5) / 256.).r; }
 float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * tn(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
@@ -28331,9 +29571,13 @@ float big(vec2 p){ return .62 * n(p) + .26 * n(p * 2.1 + 9.) + .12 * tn(p * 4.3 
 float glow(vec2 at, vec2 r, float end){ return clamp(1. - length((v - at) / r) / end, 0., 1.); }
 // one sheet of stars: a star is a point of light a pixel or two across, the brightest with a halo
 vec3 sheet(vec2 p, float g, float many, float k){ vec2 s = p * g, id = floor(s); float z = h(id + k * 31.7);
-  if (z > many) return vec3(0.); float big_ = pow(h(id + k * 5.3 + 2.), 7.); vec2 at = vec2(h(id + 3.1 + k), h(id + 7.7 + k)) * .7 + .15; float d = length(fract(s) - at) / g / px;
+  if (z > many) return vec3(0.); float big_ = pow(h(id + k * 5.3 + 2.), 7.); vec2 at = vec2(h(id + 3.1 + k), h(id + 7.7 + k)) * .7 + .15; float d = length(fract(s) - at), in_ = inside(at, d); d /= g * px;
   if (d > 24.) return vec3(0.); float size = .62 + 1.15 * big_, light = (.22 + .95 * big_) * (.86 + .14 * sin(t * (.7 + 2.3 * h(id + 9.)) + z * 400.));
-  return mix(vec3(.72, .83, 1.), vec3(1., .90, .76), h(id + 11.3)) * light * (exp(-d * d / (size * size)) + big_ * .16 * exp(-d / 3.6)); }
+  return mix(vec3(.72, .83, 1.), vec3(1., .90, .76), h(id + 11.3)) * light * in_ * (exp(-d * d / (size * size)) + big_ * .16 * exp(-d / 3.6)); }
+// Snowfall: where the hut stands (its middle, on the ground), and how large it is
+const float HUT = .070; vec2 hut(){ return vec2(.665 * asp, .800); }
+// the lake (kind 11): where its water begins
+const float LAKE = .655;
 vec3 sky(vec2 p, float extra){ return sheet(p, 9., .55, 1.) + sheet(p, 19., .34 + extra * .3, 2.) + sheet(p, 37., .24 + extra * .5, 3.) + sheet(p, 71., .10 + extra * .55, 4.) * .8; }
 `;
   const WALL_BASE = `${WALL_HEAD}
@@ -28366,7 +29610,92 @@ vec4 stars(){ if (day > .5) return morning(); vec2 p = vec2(v.x * asp, v.y); ret
 vec4 twinkle(){ vec2 p = vec2(v.x * asp, v.y); vec3 c = mix(mix(c0, c2, smoothstep(.10, .70, v.y)), c1, smoothstep(.50, 1., v.y)); float air = fbm(p * vec2(.9, 1.6) + 11.);
   c = mix(c, c3, .34 * smoothstep(.40, .75, air) * smoothstep(.95, .35, v.y)); float up = smoothstep(day > .5 ? .74 : .98, .30, v.y);
   c += (sheet(p, 61., .30, 4.) * .55 + sheet(p, 97., .34, 5.) * .36) * up; return hills(vec4(c, up), p.x + 3.7, day > .5 ? mix(c0, vec3(.16, .14, .38), .4) : c0 * .30, day > .5 ? mix(c1, c0, .48) : mix(c0, c1, .5) * .60, 1.0, .19); }
-void main(){ vec4 c = kind < 3.5 ? aurora() : kind < 4.5 ? tide() : kind < 6.5 ? stars() : kind < 7.5 ? twinkle() : sea(); gl_FragColor = clamp(c, 0., 1.); }`;
+// heaped clouds: lit from the lamp's side, flat and grey below. returns light and how thick
+vec2 heap(vec2 p, vec2 lamp){ vec2 q = p * vec2(2.3, 4.4) + 3.; float d = fbm(q + .55 * fbm(q * 2.3)), e = fbm(q + normalize(lamp - p) * vec2(.11, .21) + .55 * fbm(q * 2.3)); return vec2(clamp(.62 + (d - e) * 3.4, 0., 1.), smoothstep(.50, .72, d)); }
+// a wood's edge: round crowns side by side, each lit from above. x: how far below the top, y: light
+vec2 crowns(vec2 p, float w, float k){ vec2 best = vec2(-1., 0.); float c = floor(p.x / w);
+  for (int j = -2; j <= 2; j++) { float id = c + float(j), r = w * (.62 + .62 * h(vec2(id, k))), top = w * 1.3 * h(vec2(id, k + 4.)); vec2 e = vec2(p.x - (id + .5 + .5 * (h(vec2(id, k + 8.)) - .5)) * w, p.y + top); e += r * .20 * (vec2(tn(p * 5.2 / w + id), tn(p * 5.2 / w + id + 40.)) - .5) + r * .12 * (tn(p * 13. / w + id * 3.) - .5);
+    float in_ = e.y > 0. ? r - abs(e.x) : r - length(e); if (in_ > best.x) best = vec2(in_, clamp(.5 - .62 * e.y / r - .16 * e.x / r, 0., 1.)); } return best; }
+// a meadow: moon (by day the sun), clouds, far woods, and the ground the grass stands on
+vec4 meadow(){ vec2 p = vec2(v.x * asp, v.y); float low = smoothstep(.02, .62, v.y), light = max(day, 1. - night); vec3 c = mix(c0, c1, pow(low, 1.35)); vec2 at = vec2(.73 * asp, day > .5 ? .20 : mix(.30, .19, night)); float far = length(p - at); vec3 lamp = mix(c3, vec3(.90, .94, 1.), night);
+  c += (sky(p, .3) * .9) * night * smoothstep(.52, .12, v.y); c = mix(c, lamp, (day > .5 ? .50 : .42) * exp(-far * (3.4 + 2.8 * night))); c = mix(c, lamp, .55 * exp(-far * 13.));
+  float edge = mix(.036, .034, night), disc = smoothstep(px * 1.5, -px * 1.5, far - edge), marks = night * (.05 + .17 * smoothstep(.30, .72, fbm((p - at) * 78. + 3.))); c = mix(c, vec3(1., .985, .92), light * .9 * exp(-max(far - edge, 0.) * 46.)); c = mix(c, mix(vec3(1., .995, .96), vec3(.96, .98, 1.) * (1. - marks), night), disc);
+  vec2 cloud = heap(p, at); float cover = cloud.y * smoothstep(.62, .38, v.y) * smoothstep(-.10, .10, v.y); vec3 white = mix(mix(c1, vec3(1.), .55 + .4 * day), mix(c0, c1, .55), night), grey = mix(mix(c0, c1, .62), mix(c0, c1, .30), night); vec3 lit = mix(grey, white + lamp * .22 * exp(-far * 3.) , cloud.x); c = mix(c, lit, cover * (day > .5 ? .88 : mix(.74, .30, night)));
+  float open_ = 1.; float hill = v.y - (.615 - .075 * n(vec2(p.x * 1.15, 3.)) - .018 * n(vec2(p.x * 4.3, 5.))), h_ = smoothstep(-px, px, hill); c = mix(c, mix(mix(c1, c0, .34), mix(c1, lamp, .2), smoothstep(0., .09, hill) * .8), h_); open_ = mix(open_, .6, h_);
+  for (int i = 0; i < 2; i++) { float k = float(i), w = .017 + .013 * k; vec2 a = crowns(vec2(p.x + k * 3.7, v.y - (.632 + .030 * k - .030 * n(vec2(p.x * 1.9 + k * 6., 7.)))), w, k + 1.); float in_ = smoothstep(-px, px, a.x);
+    vec3 leaf = mix(c2 * mix(.30, .62, light), mix(c2, lamp, .30) * mix(.55, 1.06, light), a.y * a.y); leaf = mix(leaf, mix(c1, lamp, .15), .52 - .24 * k); c = mix(c, leaf, in_); open_ = mix(open_, .5, in_); }
+  float in_ = smoothstep(-.003, .008, v.y - (.665 + .020 * n(vec2(p.x * 1.1, 9.)))); vec3 ground = mix(mix(c2, c1, .42), c2 * mix(.34, .62, light), smoothstep(.66, .92, v.y)); float near_ = smoothstep(.66, .84, v.y);
+  ground *= .86 + .20 * tn(vec2(p.x * mix(420., 230., near_), v.y * mix(260., 90., near_))) + .16 * fbm(vec2(p.x * 3.1, v.y * 26. + 5.)); ground += lamp * light * .10 * exp(-abs(p.x - at.x) * 1.6) * smoothstep(.80, .67, v.y); return vec4(mix(c, ground, in_), mix(open_, 0., in_)); }
+// a fir as in a picture book: five skirts of boughs, one over the other, each with rounded corners, a soft shade on
+// the one below and a smooth cap of snow. e: from its foot, up is positive, in tree heights; one: a pixel in them
+float soft_(float a, float b, float k){ float q = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, q) - k * q * (1. - q); }
+vec4 fir(vec2 e, float k, float one, vec3 deep, vec3 leaf, vec3 shade, vec3 white){ vec4 c = vec4(deep * .8, smoothstep(-one, one, min(.020 - abs(e.x), min(e.y + .02, .14 - e.y)))); float full = .92 + .22 * h(vec2(k, 5.)); if (e.y < -.05 || e.y > 1.03 || abs(e.x) > .34) return vec4(0.);
+  for (int i = 0; i < 5; i++) { float q = float(i), foot = .055 + .172 * q, tall = .375 - .032 * q, w = (.250 - .040 * q) * full; vec2 m = vec2(e.x, e.y - foot); float a = m.x / w, u = m.y / tall; if (u < -.35 || u > 1.03 || abs(a) > 1.2) continue;
+    float hem = -.034 * a * a + .0065 * sin(a * 8.5 + k * 2.3 + q * 1.9), side = w * (1. - pow(clamp(u, 0., 1.), .88)) - abs(m.x), d = soft_(side, m.y - hem, .020) - .002, in_ = smoothstep(-one, one, d);
+    c.rgb *= 1. - .34 * smoothstep(-.050, .002, d) * (1. - in_) * step(.5, q); // its shade on the skirt below
+    vec3 bough = mix(deep, leaf, clamp(.18 + .62 * u - .26 * a, 0., 1.)); bough = mix(bough, deep, .35 * smoothstep(.030, .0, m.y - hem));
+    float cap = (.31 + .085 * sin(a * 5.2 + q * 2.1 + k) + .05 * sin(a * 11. + k * 3. + q)) * w * (.80 + .55 * u), snow_ = max(smoothstep(one * 1.6, -one * 1.6, side - cap), smoothstep(.70, .76, u + .03 * sin(a * 9. + k))) * smoothstep(.02, .10, u + .035 * sin(a * 7. + q)); vec3 pile = mix(shade, white, clamp(.66 - .52 * a + .18 * u - .35 * smoothstep(cap * .45, cap, side), 0., 1.));
+    bough = mix(bough, pile, snow_); c = vec4(mix(mix(bough, c.rgb, c.a), bough, in_), max(c.a, in_)); }
+  return c; }
+vec4 snow(){ vec2 p = vec2(v.x * asp, v.y); float light = max(day, 1. - night); vec3 c = mix(c0, c1, pow(smoothstep(.0, .66, v.y), 1.25)), lamp = mix(vec3(1., .95, .86), vec3(.72, .82, 1.), night); vec2 at = vec2(.24 * asp, day > .5 ? .22 : .30); float far = length(p - at);
+  c += sky(p, .4) * night * smoothstep(.60, .10, v.y); c = mix(c, mix(c3, vec3(1.), .5), light * (.55 * exp(-far * 3.1) + .45 * exp(-far * 11.))); c = mix(c, vec3(1., .99, .95), light * smoothstep(px * 1.5, -px * 1.5, far - .030));
+  vec2 cloud = heap(p * vec2(.8, 1.25) + 7., at + 7.); c = mix(c, mix(mix(c0, c1, .6), mix(c1, vec3(1.), .45 * light), cloud.x), cloud.y * smoothstep(.58, .30, v.y) * (day > .5 ? .72 : mix(.55, .26, night)));
+  // two ranges, their snow lit from the left, the further paler
+  for (int i = 0; i < 2; i++) { float k = float(i), x = p.x * (1.15 + .20 * k) + k * 7.3 + .9, a = 1. - abs(2. * n(vec2(x, 5. + k)) - 1.), b = 1. - abs(2. * n(vec2(x * 3.1 + 2., 9. + k)) - 1.), top = .60 + .035 * k - (.27 - .10 * k) * a * a - .060 * b * a - .016 * tn(vec2(p.x * 31., k + 4.)) - .006 * tn(vec2(p.x * 90., k + 6.)), up = v.y - top;
+    float fold = tn(vec2(p.x * 13. + up * 22. * (.4 + b), up * 9. + k * 4.)) * .6 + tn(vec2(p.x * 34. - up * 46., up * 24.)) * .4, side = smoothstep(.36, .64, fold); vec3 bright = mix(c2, lamp, .35) * mix(.62, 1., light), dim_ = mix(c0, c2, .42) * mix(.62, .92, light), rock = mix(dim_, bright, side);
+    rock = mix(rock, mix(c0, c1, .35) * mix(.5, .8, light), smoothstep(.60, .80, tn(vec2(p.x * 52., up * 34. + 9.)) * .6 + fold * .4) * smoothstep(.005, .07, up) * .75); c = mix(c, mix(rock, c1, (.44 - .18 * k) + .45 * smoothstep(.02, .20, up)), smoothstep(-px, px, up)); }
+  // firs, row by row down to the clearing: the further, the paler
+  for (int i = 0; i < 3; i++) { float k = float(i), w = .021 + .022 * k + .021 * k * k, ground = .655 + .040 * k + .020 * k * k + (k > 1.5 ? .0 : .012) * n(vec2(p.x * 2.2, k + 2.)); float cell = floor(p.x / w);
+    float hill = smoothstep(-px, px, v.y - ground); vec3 field = mix(mix(c2, c1, .40 - .16 * k), c2 * mix(.60, .97, light), .5); c = mix(c, mix(field, mix(c0, c2, .55) * mix(.6, 1., light), .16 * smoothstep(.0, .07, v.y - ground)), hill);
+    vec3 away = c1, white = mix(mix(c2, lamp, .34) * mix(.80, 1.02, light), away, .30 - .13 * k), shade = mix(mix(c0, c2, .62) * mix(.62, .96, light), away, .30 - .13 * k), deep = mix(mix(c0, vec3(.07, .20, .16), .84) * mix(.62, 1.15, light), away, .40 - .18 * k), leaf = mix(mix(c0, vec3(.22, .46, .33), .86) * mix(.60, 1.18, light), away, .36 - .16 * k);
+    for (int j = -2; j <= 2; j++) { float id = cell + float(j), r = h(vec2(id, k + 11.)), foot = (id + .5 + .62 * (h(vec2(id, k + 21.)) - .5)) * w, tall = w * (k > 1.5 ? 1.75 + 1.15 * r : 2.1 + 1.6 * r); if (r < (k > 1.5 ? .30 : .08) || (k > .5 && abs(foot - hut().x + .012) < .105 + .07 * (k - 1.))) continue;
+      vec4 tree = fir(vec2(p.x - foot, ground + .010 * k - v.y) / tall, id + k * 9., px / tall, deep, leaf, shade, white); c = mix(c, tree.rgb, tree.a); } }
+  // the snow in front, in long soft waves with blue hollows
+  float wave = .775 + .020 * sin(p.x * 2.1 + .6) + .014 * n(vec2(p.x * 3.4, 4.)), front = v.y - wave, in_ = smoothstep(-px, px * 2., front), fine = tn(p * 260.) * .6 + tn(p * 130. + 7.) * .4; vec3 shade = mix(c0, c2, mix(.50, .70, light)) * mix(.80, 1., light), top_ = mix(c2, lamp, .32); vec3 white = mix(top_, shade, .10 + .35 * smoothstep(.06, .0, front));
+  for (int i = 0; i < 3; i++) { float k = float(i), y = wave + .030 + .050 * k + .028 * (n(vec2(p.x * (2.0 - .3 * k) + k * 4.7, k + 14.)) - .5) + .016 * sin(p.x * (2.8 - .5 * k) + k * 2.3), up = v.y - y; white = mix(white, mix(top_, shade, clamp(.02 + .95 * smoothstep(.0, .075, up) * (.55 + .65 * tn(vec2(p.x * 3.3 + k * 5., v.y * 9.))), 0., 1.)), smoothstep(-px, px * 3., up)); white *= 1. - .10 * smoothstep(-.014, 0., up) * step(up, 0.); }
+  float path = abs(p.x - hut().x - .004 - .9 * (v.y - .80) * (v.y - .80) * 6. + .010 * sin(v.y * 60.)) - (.007 + .11 * (v.y - .80)); white = mix(white, shade * .93, smoothstep(.012, -.006, path + .010 * (fine - .5)) * smoothstep(.79, .82, v.y) * (.42 + .3 * tn(vec2(p.x * 60., v.y * 95.)))); white *= mix(.68, 1., light) * (.965 + .06 * fine); c = mix(c, white, in_);
+  // the hut: boards, a roof heavy with snow, a chimney. Its lamps are lit in WALL_PAPER
+  vec2 e = (p - hut()) / HUT; e.y = -e.y; if (abs(e.x) < 2.6 && e.y > -.4 && e.y < 2.4) { float wall_ = min(1. - abs(e.x), min(e.y + .12, 1.75 - e.y - abs(e.x) * .82)); vec3 wood = mix(vec3(.20, .12, .09), vec3(.50, .31, .20), light) * (.78 + .30 * step(.16, fract(e.y * 6.5)) + .16 * tn(vec2(e.x * 6., floor(e.y * 6.5) * 3.))); wood *= .72 + .28 * smoothstep(1., -.6, e.x);
+    float pipe = min(.13 - abs(e.x - .52), min(e.y - .9, 1.86 - e.y)); c = mix(c, wood * .8, smoothstep(-.02, .02, pipe)); c = mix(c, mix(c2, lamp, .3) * mix(.72, 1., light), smoothstep(-.02, .02, min(.17 - abs(e.x - .52), .07 - abs(e.y - 1.88)))); c = mix(c, wood, smoothstep(-.02, .02, wall_));
+    float slope = 1.72 - abs(e.x) * .82, roof = min(1.28 - abs(e.x), min(e.y - slope + .13, slope + .17 + .05 * n(vec2(e.x * 3., 2.)) - e.y)); vec3 pile = mix(c2, lamp, .35) * mix(.66, 1.02, light) * (.86 + .14 * smoothstep(-1., 1., e.y - slope + e.x * -.4)); c = mix(c, pile, smoothstep(-.02, .03, roof)); c = mix(c, wood * .5, smoothstep(.02, -.01, abs(e.y - slope + .15) - .022) * step(abs(e.x), 1.26));
+    float drift = e.y - (.02 + .07 * n(vec2(e.x * 2.6, 6.))); c = mix(c, mix(c2, lamp, .2) * mix(.62, .98, light), smoothstep(.03, -.03, drift) * smoothstep(1.5, 1.05, abs(e.x)) * smoothstep(-.34, -.04, e.y)); }
+  return vec4(c, smoothstep(.62, .50, v.y)); }
+// a lake among round hills, a village on its far bank. The water is made in WALL_PAPER, from what stands above it.
+// a: 1 the open sky, .7 land, .4 water, 0 what stands in front
+float box(vec2 e, vec2 m, vec2 half_){ vec2 q = abs(e - m) - half_; return -(min(max(q.x, q.y), 0.) + length(max(q, 0.))); }
+// a tree as in a picture book. e: from its foot, up is positive, in tree heights; one: a pixel in them; way: 1 when the light comes from the left.
+// kind_: below .62 a round crown of soft heaps, below .82 a poplar, else a fir. rgb and how much of it covers
+vec4 tree(vec2 e, float kind_, float k, float one, vec3 leaf, vec3 deep, vec3 bright, vec3 bark, float way){ if (abs(e.x) > .62 || e.y < -.06 || e.y > 1.08) return vec4(0.); e.x *= way;
+  if (kind_ > .82) { vec4 f = fir(e * vec2(1.12, 1.), k, one, deep, leaf, mix(leaf, bright, .30), mix(leaf, bright, .62)); return f; }
+  float wide = .026 + .020 * smoothstep(.10, .0, e.y), stem = min(wide - abs(e.x), min(e.y + .05, .50 - e.y)); vec4 c = vec4(bark * (1. - .35 * smoothstep(-.01, .03, e.x)), smoothstep(-one, one, stem));
+  if (kind_ > .62) { vec2 q = vec2(e.x / (.128 * (1. - .30 * smoothstep(.45, 1., e.y))), (e.y - .56) / .44); float d = (1. - length(q)) * .128, in_ = smoothstep(-one, one, d), lit = clamp(.50 - .46 * q.x + .20 * q.y, 0., 1.); vec3 l = mix(deep, leaf, smoothstep(.08, .52, lit)); l = mix(l, bright, .62 * smoothstep(.55, 1., lit)); l = mix(l, deep, .30 * smoothstep(-.55, -1., q.y)); return vec4(mix(c.rgb, l, in_), max(c.a, in_)); }
+  for (int i = 0; i < 6; i++) { float q = float(i), r = .5 + .5 * sin(k * 7.3 + q * 2.4); // heaps of leaves from the back to the front, each lit from above
+    vec2 at = i == 0 ? vec2(.02, .74) : i == 1 ? vec2(-.21, .60) : i == 2 ? vec2(.22, .57) : i == 3 ? vec2(-.10, .47) : i == 4 ? vec2(.13, .45) : vec2(-.02, .63); float R = (i == 0 ? .235 : i == 1 ? .185 : i == 2 ? .175 : i == 3 ? .165 : i == 4 ? .150 : .190) * (.90 + .20 * r); at += .030 * vec2(sin(k * 3.1 + q * 1.7), cos(k * 2.3 + q));
+    vec2 m = (e - at) / R; float d = (1. - length(m)) * R, in_ = smoothstep(-one, one, d), lit = clamp(.46 - .30 * m.x + .50 * m.y, 0., 1.); vec3 l = mix(deep, leaf, smoothstep(.0, .55, lit)); l = mix(l, bright, .66 * smoothstep(.62, 1., lit)); c.rgb = mix(c.rgb, mix(c.rgb, deep, .30 * c.a), smoothstep(-.055, .0, d) * (1. - in_)); c = vec4(mix(c.rgb, l, in_), max(c.a, in_)); }
+  return c; }
+vec4 lake(){ vec2 p = vec2(v.x * asp, v.y); float light = max(day, 1. - night), open_ = 1.; vec3 lamp = mix(mix(c3, vec3(1.), .5), vec3(.80, .86, 1.), night), c = mix(c0, c1, pow(smoothstep(-.02, LAKE, v.y), 1.35)); vec2 at = vec2(.30 * asp, day > .5 ? .24 : mix(.40, .20, night)); float far = length(p - at);
+  c += sky(p, .35) * night * smoothstep(.56, .10, v.y); c = mix(c, lamp, (.50 * light + .16 * night) * exp(-far * 3.2) + (.40 * light + .30 * night) * exp(-far * 12.)); float edge = mix(.036, .030, night); c = mix(c, mix(mix(mix(c3, vec3(1.), .45), vec3(1., .985, .93), day), vec3(.95, .96, 1.) * (1. - .16 * smoothstep(.35, .7, fbm((p - at) * 60. + 3.))), night), smoothstep(px * 1.5, -px * 1.5, far - edge));
+  vec2 cloud = heap(p * vec2(.75, 1.3) + 12., at + 12.); c = mix(c, mix(mix(c0, c1, .62), mix(c1, vec3(1.), .55 * light), cloud.x), cloud.y * smoothstep(.52, .26, v.y) * smoothstep(.02, .16, far - edge) * mix(.62, .20, night));
+  for (int i = 0; i < 3; i++) { float k = float(i), x = p.x * (1.25 + .35 * k) + k * 5.1 + 1.7, top = LAKE - .012 - (.225 - .062 * k) * smoothstep(.10, .95, n(vec2(x, 21. + k))) - .020 * n(vec2(x * 2.6, 31. + k)), up = v.y - top, in_ = smoothstep(-px, px, up);
+    vec3 near_ = c2 * mix(.52, 1.04, light), hill = mix(near_, c1, .58 - .20 * k); hill = mix(hill, mix(hill, lamp, .34), smoothstep(.05, .0, up) * (.35 + .65 * light) * smoothstep(1.2, .0, abs(p.x - at.x))); hill = mix(hill, c1, .30 * smoothstep(.03, .16, up)); c = mix(c, hill, in_); open_ = mix(open_, .7, in_); }
+  // the wood along the bank, and the houses before it
+  for (int i = 0; i < 3; i++) { float k = float(i), w = i == 0 ? .021 : i == 1 ? .034 : .062, foot = LAKE - .010 + .0045 * k, cell = floor(p.x / w), way = 1.; if (v.y < foot - .115 || v.y > foot + .006) continue;
+    if (i == 0) { float up = v.y - (foot - .016 - .012 * n(vec2(p.x * 6., 47.))), in_ = smoothstep(-px, px, up); c = mix(c, mix(c2 * mix(.34, .84, light), c1, .42), in_); open_ = mix(open_, .7, in_); } // the dusk between the trunks
+    for (int j = -2; j <= 2; j++) { float id = cell + float(j), r = h(vec2(id, k + 101.)), z = h(vec2(id, k + 103.)); if (i == 2 && z < .30) continue; float X = (id + .5 + .55 * (h(vec2(id, k + 105.)) - .5)) * w, kind_ = h(vec2(id, k + 107.)), tall = (i == 0 ? .040 : i == 1 ? .056 : .070) * (.78 + .48 * r) * (kind_ > .62 && kind_ < .82 ? 1.28 : 1.), away = .50 - .19 * k; way = X > at.x ? 1. : -1.;
+      vec3 wood_ = mix(c2, vec3(.33, .58, .42), .62 * (1. - day)); vec3 hue = r < .30 ? mix(wood_, vec3(.62, .74, .30), .42) : r < .58 ? mix(wood_, vec3(.26, .56, .46), .40) : r < .82 ? mix(wood_, vec3(.46, .68, .40), .45) : z < .62 ? vec3(.93, .66, .34) : vec3(.90, .56, .47); if (kind_ > .82) hue = mix(wood_, vec3(.18, .46, .40), .55); float dark_ = day > .5 ? 0. : smoothstep(.10, 1., night), dusk = (1. - day) * night * (1. - night) * 4.; hue = mix(hue * mix(vec3(1.), vec3(1.06, .82, .84), min(dusk * 1.6, 1.)), hue * mix(c1, c2, .45) * 1.55 + mix(c0, c1, .5) * .14, dark_); hue = mix(hue, c1, away * mix(.55, .30, dark_));
+      float dim_ = mix(1., .92, dark_); vec3 leaf = hue * mix(.86, 1.02, light) * dim_, deep = mix(hue * .56, c0, .22) * dim_, bright = mix(hue, lamp, mix(.42, .30, dark_)) * mix(1.12, 1., dark_) * dim_, bark = mix(vec3(.42, .30, .24), c1, away * .5) * mix(.32, 1., light); vec4 one_ = tree(vec2(p.x - X, foot - v.y) / tall, kind_, id + k * 17., px / tall, leaf, deep, bright, bark, way); c = mix(c, one_.rgb, one_.a); open_ = mix(open_, .7, one_.a); } }
+  for (int i = 0; i < 9; i++) { float k = float(i), r = h(vec2(k, 61.)), s = .0165 + .0075 * r, X = (.085 + .098 * k + .030 * (r - .5) + (k > 4.5 ? .05 : 0.)) * asp; vec2 e = vec2(p.x - X, LAKE + .002 - v.y) / s; if (abs(e.x) > 2. || e.y < -.2 || e.y > 3.4) continue; float one = px / s, tall = .95 + .5 * h(vec2(k, 63.)), slope = tall + .98 - abs(e.x) * .86;
+    vec3 wall_ = (r < .34 ? vec3(.96, .88, .76) : r < .67 ? vec3(.90, .74, .66) : vec3(.80, .87, .90)), tile = h(vec2(k, 67.)) < .5 ? vec3(.80, .40, .32) : vec3(.44, .50, .66); float shade = mix(.44, 1., light); vec3 cool = mix(mix(c0, c1, .72) * 1.9, vec3(1.), light); wall_ *= shade * cool * (1. - .16 * smoothstep(-.2, 1., e.x * sign(X - at.x))); tile *= shade * cool;
+    float pipe = box(e, vec2(.48, tall + .75), vec2(.11, .34)); c = mix(c, wall_ * .75, smoothstep(-one, one, pipe)); float in_ = smoothstep(-one, one, min(1. - abs(e.x), min(e.y + .1, slope - e.y))); c = mix(c, wall_, in_); open_ = mix(open_, .7, in_);
+    float roof = min(1.24 - abs(e.x), min(e.y - slope + .17, slope + .13 - e.y)); float r_ = smoothstep(-one, one, roof); c = mix(c, mix(tile, lamp * shade, .18 * smoothstep(-.1, .13, e.y - slope)), r_); open_ = mix(open_, .7, r_);
+    float pane = max(box(e, vec2(-.42, tall * .52), vec2(.19, .22)), max(box(e, vec2(.42, tall * .52), vec2(.19, .22)), box(e, vec2(0., tall + .34), vec2(.13, .15)))); vec3 glass = mix(vec3(.30, .38, .46), mix(c3, vec3(1., .93, .72), .45), max(night, .55 * (1. - day) * step(.5, r))); c = mix(c, glass, smoothstep(-one, one, pane)); }
+  float bank = smoothstep(-px, px, v.y - LAKE + .004 + .004 * n(vec2(p.x * 7., 71.))); c = mix(c, c2 * mix(.30, .78, light), bank); open_ = mix(open_, .7, bank); float wet = smoothstep(-px, px, v.y - LAKE); c = mix(c, c0, wet); open_ = mix(open_, .4, wet);
+  // in front: a jetty with a lamp on the right
+  vec3 plank = vec3(.52, .36, .26) * mix(.34, 1., light) * mix(mix(c0 * 2.2, vec3(1.), .35), vec3(1.), light); float x0 = .775 * asp, deck = min(p.x - x0, min(v.y - .868, .890 - v.y)), one = px; float post = -1.; for (int i = 0; i < 4; i++) { float X = x0 + .030 + .125 * float(i); post = max(post, min(.0085 - abs(p.x - X), min(v.y - .838, 1.02 - v.y))); }
+  vec3 dark = plank * mix(.62, .42, smoothstep(.89, 1., v.y)); c = mix(c, dark * (1. - .25 * smoothstep(-.004, .009, mod(p.x - x0 - .030 + .0625, .125) - .0625)), smoothstep(-one, one, post)); open_ = mix(open_, 0., smoothstep(-one, one, post)); float line = smoothstep(.0016, .0, abs(mod(p.x - x0, .031) - .0155) - .0004); vec3 top_ = mix(plank * .74, plank * 1.12, smoothstep(.879, .874, v.y)) * (1. - .30 * line); c = mix(c, top_, smoothstep(-one, one, deck)); open_ = mix(open_, 0., smoothstep(-one, one, deck));
+  float pole = max(min(.0042 - abs(p.x - x0 - .030), min(v.y - .705, .87 - v.y)), min(.0030 - abs(v.y - .712), min(p.x - x0 + .012, x0 + .034 - p.x))); c = mix(c, dark, smoothstep(-one, one, pole)); open_ = mix(open_, 0., smoothstep(-one, one, pole));
+  return vec4(c, open_); }
+void main(){ vec4 c = kind < 3.5 ? aurora() : kind < 4.5 ? tide() : kind < 6.5 ? stars() : kind < 7.5 ? twinkle() : kind < 8.5 ? sea() : kind < 9.5 ? meadow() : kind < 10.5 ? snow() : lake(); gl_FragColor = clamp(c, 0., 1.); }`;
   // two rows for each of the aurora's three curtains: its lower edge in two parts (one byte is too
   // coarse for a sharp edge), its rays and how strong it is; then how far up it reaches
   // …and, for the night sky, its gas: worked out once, then made to flow by reading it from places
@@ -28383,7 +29712,7 @@ void main(){ if (kind > 5.5) { gas(); return; } float row = floor((1. - v.y) * 6
   float y = clamp(.50 + .10 * k - .30 * (big(vec2(u * .85, t * .020 + k * 7.)) - .22) + .045 * sin(u * 2.3 + t * .11), 0., .999) * 255.;
   gl_FragColor = vec4(floor(y) / 255., fract(y), ray, smoothstep(.12, .52, big(vec2(u * .6 - t * .01, k * 5. + 2.)))); }`;
   const WALL_PAPER = `${WALL_HEAD}
-uniform float angle, dim; uniform vec3 bg; uniform sampler2D pic, base, rows; uniform vec4 fit;
+uniform float angle, dim; uniform vec3 bg; uniform sampler2D pic, base, rows; uniform vec4 fit; uniform vec4 fly[28]; uniform vec2 band[7]; // the lanterns over the lake (Wall.lanterns): where, how near, how much of it shows. Four by four by height; band: how far four of them reach
 vec4 still(){ return texture2D(base, vec2(v.x, 1. - v.y)); }
 vec3 aurora(){ vec4 b = still(); vec3 c = b.rgb; if (b.a < .01) return c;
   for (int i = 0; i < 3; i++) { float k = float(i); vec4 a_ = texture2D(rows, vec2(v.x, (k * 2. + .5) / 6.)); float up = a_.r + a_.g / 255. - v.y; if (up < -.05) continue;
@@ -28460,15 +29789,76 @@ vec3 sea(){ vec4 b = still(); float x = v.x * asp, sun = 1. - night; vec2 p = ve
   if (night > .02) for (int i = 0; i < 7; i++) { float k = float(i), s = .026 + .050 * pow(h(vec2(k, 21.)), 1.6), high = 1.62, beat = t * (.85 + .4 * h(vec2(k, 23.))) + k * 2.2; vec2 at = vec2((.16 + .125 * k + .05 * h(vec2(k, 25.))) * asp + .045 * sin(t * .06 + k * 1.9), high - .42 - mod((k * .618 + .22) * high + t * (.0055 + .004 * h(vec2(k, 29.))), high) + s * .10 * sin(beat));
     vec4 j = jelly(p, at, s, beat); vec3 tint = mix(c3, vec3(1., .62, .86), .75 * step(.5, h(vec2(k, 31.)))); c += tint * (j.x * .84 + j.w * .10) * night; }
   // what floats in the water and catches the light; at night it glows by itself
-  for (int i = 0; i < 3; i++) { float k = float(i), g = 9. + 9. * k; vec2 q = p * g + vec2(.35 * sin(t * .11 + k * 2.), t * (.09 + .05 * k)), id = floor(q); float z = h(id + k * 19.); if (z > .34) continue; vec2 to = vec2(h(id + 4.), h(id + 8.)) * .6 + .2 + .10 * vec2(sin(t * .5 + z * 90.), cos(t * .4 + z * 70.)); float d = length(fract(q) - to) / g / px;
-    c += mix(c2, c3, night) * (exp(-d * d / (1.6 + 2.4 * z)) * .55 + night * .16 * exp(-d / 4.5)) * (.35 + .65 * sin(t * (.5 + z) + z * 300.) * sin(t * (.5 + z) + z * 300.)) * (day > .5 ? .8 : 1.) * smoothstep(0., .1, v.y); }
+  for (int i = 0; i < 3; i++) { float k = float(i), g = 9. + 9. * k; vec2 q = p * g + vec2(.35 * sin(t * .11 + k * 2.), t * (.09 + .05 * k)), id = floor(q); float z = h(id + k * 19.); if (z > .34) continue; vec2 to = vec2(h(id + 4.), h(id + 8.)) * .36 + .32 + .08 * vec2(sin(t * .5 + z * 90.), cos(t * .4 + z * 70.)); float d = length(fract(q) - to), in_ = inside(to, d); d /= g * px;
+    c += in_ * mix(c2, c3, night) * (exp(-d * d / (1.6 + 2.4 * z)) * .55 + night * .16 * exp(-d / 4.5)) * (.35 + .65 * sin(t * (.5 + z) + z * 300.) * sin(t * (.5 + z) + z * 300.)) * (day > .5 ? .8 : 1.) * smoothstep(0., .1, v.y); }
   return c; }
+// blades of grass, three rows of them, the wind going through; and what is in the air: seeds by day, fireflies at night
+vec3 meadow(){ vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; float sun = 1. - night; vec3 lamp = mix(c3, vec3(.62, .78, .92), night);
+  float haze = tn(vec2(p.x * 1.7 - t * .035, v.y * 6. + 2.)) * .6 + tn(vec2(p.x * 4.1 - t * .06, v.y * 15.)) * .4; c = mix(c, mix(c1, vec3(1.), day > .5 ? .55 : .10), smoothstep(.30, .85, haze) * smoothstep(.57, .655, v.y) * smoothstep(.80, .69, v.y) * (day > .5 ? .50 : .44));
+  if (v.y > .66) for (int i = 0; i < 3; i++) { float k = float(i), w = .0085 + .0085 * k + .004 * k * k, root = .80 + .115 * k + .012 * k * k, tall = .075 + .062 * k + .02 * k * k; if (v.y < root - tall * 1.12) break;
+    float high_ = max(root - v.y, 0.) / tall, gust = tn(vec2(p.x * 1.5 - t * .32, k)) - .42, X = p.x - tall * high_ * high_ * gust * .85, cover = smoothstep(-.02, .05, v.y - root); 
+      // the wind bends the row as one, so that no blade leaves its place by more than the three beside it
+      vec3 dark = c2 * mix(.40, .24, k * .5) * mix(1., 1.55, max(day, sun * .7)), blade = dark;
+    for (int j = -3; j <= 3; j++) { float id = floor(X / w) + float(j), r = h(vec2(id, k * 7. + 1.)), up = (root + .012 * r - v.y) / (tall * (.52 + .58 * h(vec2(id, k + 3.)))); if (up > 1.10) continue; float u = max(up, 0.);
+      float own = (r - .5) * .42 + .07 * sin(t * (1.1 + r) + id), foot = (id + .5 + (r - .5) * .9) * w; float x = X - foot - tall * u * u * own; float d = abs(x) - w * .20 * pow(max(1. - u, 0.), .75);
+      float in_ = smoothstep(px, -px, d) * step(up, 1.); if (in_ > .0) { vec3 g = mix(dark, c2 * mix(.62, 1.25, max(day, sun)), u * u); g += lamp * (.17 + .15 * max(day, sun)) * u * smoothstep(.0, w * .16, x * sign(.73 * asp - p.x)) ; blade = mix(blade, g, in_); cover = max(cover, in_); }
+      if (max(day, sun) > .1 && r > .86 && k > .5) { vec2 e = vec2(X - foot - tall * own, (up - 1.) * tall * (.52 + .58 * h(vec2(id, k + 3.)))) / (w * .34); float q = length(e), turn = atan(e.y, e.x); float petal = smoothstep(.12, -.12, q - .72 - .28 * abs(cos(turn * 2.5 + r * 9.)));
+        vec3 kind_ = r > .96 ? vec3(1., .56, .52) : r > .91 ? vec3(1., .86, .36) : vec3(1., .98, .97); vec3 f = mix(kind_, r > .91 && r <= .96 ? vec3(.95, .62, .16) : vec3(1., .82, .30), smoothstep(.36, .22, q)); float a = petal * max(day, sun); blade = mix(blade, f * mix(.80, 1., day), a); cover = max(cover, a); } }
+    c = mix(c, blade, cover); }
+  if (night > .02 && v.y > .30) for (int i = 0; i < 3; i++) { float k = float(i), g = 5.2 + 3.4 * k; vec2 q = p * g + vec2(.5 * sin(t * .07 + k * 2.) - t * .05, .3 * sin(t * .09 + k)) + k * 3.3, id = floor(q); float z = h(id + k * 23.); if (z > .52) continue;
+    vec2 to = .5 + .20 * vec2(sin(t * (.21 + .2 * z) + z * 80.) + .35 * sin(t * .73 + z * 31.), cos(t * (.17 + .2 * z) + z * 50.) + .35 * cos(t * .61 + z * 17.)) / 1.35; float d = length(fract(q) - to), in_ = inside(to, d); d /= g * px * (1.9 - .45 * k);
+    float beat = .5 + .5 * sin(t * (.55 + .7 * h(id + 5.)) + z * 400.); beat = beat * beat * (3. - 2. * beat); c += in_ * night * (.10 + .90 * beat) * (mix(c3, vec3(1.), .55) * exp(-d * d / 3.2) + c3 * (.30 * exp(-d / 4.6) + .10 * exp(-d / 15.))) * smoothstep(.30, .52, v.y); }
+  float seeds = max(day, sun * .8); if (seeds > .05) for (int i = 0; i < 2; i++) { float k = float(i), g = 4.2 + 3.1 * k; vec2 q = p * g + vec2(-t * (.085 + .04 * k), .5 * sin(t * .13 + k) + t * .012) + k * 5.7, id = floor(q); float z = h(id + k * 29.); if (z > .27) continue;
+    vec2 to = .5 + .17 * vec2(sin(t * .31 + z * 70.), cos(t * .27 + z * 40.)), e = fract(q) - to; float d = length(e), in_ = inside(to, d), size = (11. - 3.5 * k) * (.7 + z); d /= g * px; float turn = atan(e.y, e.x) + .5 * sin(t * .4 + z * 9.);
+    float fluff = smoothstep(.55, 1., abs(cos(turn * 4.5))) * smoothstep(size, size * .55, d) * .55 + exp(-d * d / 2.2) * .9 + .16 * exp(-d / 5.); c = mix(c, vec3(1., .99, .95), clamp(fluff * in_, 0., 1.) * seeds * .85 * smoothstep(.10, .40, v.y)); }
+  if (seeds > .3) for (int i = 0; i < 4; i++) { float k = float(i), go = t * (.020 + .006 * k) + k * .31, wide = asp + .3; vec2 at = vec2(mod(go * wide * (k > 1.5 ? -1. : 1.) + k * .23, wide) - .15 + .035 * sin(t * .9 + k * 2.), .70 + .055 * k * .8 + .040 * sin(t * .55 + k * 1.7) + .012 * sin(t * 3.1 + k)); float s = .0085 + .0022 * k; vec2 e = (p - at) / s; if (abs(e.x) > 2.2 || abs(e.y) > 2.2) continue;
+    float tilt = .35 * sin(t * .7 + k); e = mat2(cos(tilt), -sin(tilt), sin(tilt), cos(tilt)) * e; float open_ = .22 + .78 * abs(sin(t * (7.5 + k) + k)); vec2 w = vec2(abs(e.x) / open_, e.y); float up_ = length((w - vec2(.72, -.48)) * vec2(1., 1.15)) - .74, low_ = length((w - vec2(.56, .52)) * vec2(1.1, 1.)) - .52, d = min(up_, low_), aa = px / s;
+    vec3 wing = mod(k, 2.) < .5 ? vec3(1., .72, .26) : vec3(.62, .80, 1.); wing = mix(wing, wing * .45, smoothstep(-.20, -.04, d)); wing = mix(wing, vec3(1.), .8 * smoothstep(.13, .06, length(w - vec2(1.02, -.62)))); c = mix(c, wing * (.72 + .28 * open_), smoothstep(aa, -aa, d) * seeds); c = mix(c, vec3(.16, .11, .10), smoothstep(aa, -aa, max(abs(e.x) - .10, abs(e.y) - .72)) * seeds); }
+  return c; }
+// the hut's lamps and smoke, and snow falling: far flakes small and slow, near ones large and soft
+vec3 snow(){ vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; float light = max(day, 1. - night), lit = mix(.10, 1., 1. - light); vec2 q = p - hut(), e = q / HUT; e.y = -e.y;
+  if (night > .02 && v.y < .52) for (int i = 0; i < 2; i++) { float k = float(i), x = p.x * (1. - .25 * k) + k * 3.1, fold = x + .22 * sin(x * 2.3 + t * .05 + k) + .10 * tn(vec2(x * 2.1, t * .05 + k)), hem = .50 - .12 * k - .40 * tn(vec2(fold * .85 + t * .010, 6. + k * 3.)) + .035 * sin(fold * 4.1 + t * .04), up = hem - v.y; if (up < -.03) continue; float ray = tn(vec2(fold * 21. + t * .12, k)) * .55 + tn(vec2(fold * 57. - t * .10, k + 3.)) * .45, some = smoothstep(.30, .72, tn(vec2(fold * .9 - t * .014, 11. + k * 5.)));
+    c += mix(vec3(.13, .80, .56), vec3(.46, .32, .90), smoothstep(.03, .24, up + .06 * ray)) * smoothstep(-.018, .022, up) * exp(-max(up, 0.) * (6. + 6. * (1. - ray))) * (.25 + .95 * ray * ray) * some * (.56 - .18 * k) * night * b.a; }
+  float flick = .90 + .07 * tn(vec2(t * 3.1, 1.)) + .05 * sin(t * 1.3); vec3 warm = c3 * flick;
+  if (abs(e.x) < 1.2 && e.y > -.1 && e.y < 1.5) { float pane = 9.; for (int i = 0; i < 2; i++) { float s = i == 0 ? -.46 : .56; vec2 w = abs(vec2(e.x - s, e.y - .62)) - vec2(.20, .22); pane = min(pane, max(w.x, w.y)); } float bars = min(min(abs(e.x + .46), abs(e.x - .56)), abs(e.y - .62)); vec2 loft = abs(vec2(e.x, e.y - 1.24)) - vec2(.11, .10); pane = min(pane, max(loft.x, loft.y));
+    vec3 glass = mix(mix(warm, vec3(1., .93, .74), .45), mix(c0, vec3(.30, .28, .30), .6), light * .72); c = mix(c, vec3(.12, .07, .05), smoothstep(.07, .05, pane) * .85); c = mix(c, glass * (1. - .72 * smoothstep(.035, .02, bars) * step(pane, .0) * step(e.y, .95)), smoothstep(.015, -.015, pane)); vec2 door = abs(vec2(e.x - .06, e.y - .42)) - vec2(.15, .36); c = mix(c, vec3(.17, .10, .07) * (1. + light), smoothstep(.02, -.02, max(door.x, door.y))); }
+  c += warm * lit * (.34 * exp(-dot(q, q) * 95.) * (1. - .5 * light) + (v.y > hut().y - .004 ? .55 * exp(-abs(q.x) * 13. - (v.y - hut().y) * 17.) * (.6 + .4 * tn(p * vec2(26., 60.))) : 0.)); // on the snow before the door
+  vec2 out_ = vec2(q.x - .52 * HUT, -q.y - 1.95 * HUT); if (out_.y > -.002 && out_.y < .34) { float bend = .07 * out_.y + .9 * out_.y * out_.y * (.7 + .5 * sin(t * .11)) + .016 * sin(out_.y * 26. - t * .9) * smoothstep(0., .1, out_.y), wide = .007 + .13 * out_.y, off = (out_.x - bend) / wide; float puff_ = tn(vec2(out_.x * 46., out_.y * 40. - t * 1.3)) * .6 + tn(vec2(out_.x * 90., out_.y * 85. - t * 2.1)) * .4;
+    float a = exp(-off * off * 1.6) * smoothstep(.12, .75, puff_ + .25 * exp(-off * off)) * smoothstep(.34, .06, out_.y) * smoothstep(-.002, .01, out_.y); c = mix(c, mix(mix(c1, vec3(1.), .35 + .4 * light), warm, .25 * (1. - light) * exp(-out_.y * 24.)), a * .62); }
+  for (int i = 0; i < 7; i++) { float k = float(i), near_ = step(5.5, k), g = near_ > .5 ? 3.6 : 34. - 5.0 * k, fall = .030 + .017 * k + .05 * near_; vec2 s = p; s.x += .022 * k * sin(t * .23 + k) + t * .005 * (1. + k) + .010 * sin(v.y * 9. + t * .6 + k * 2.); s.y -= t * fall; s = s * g + k * 7.7; vec2 id = floor(s); float z = h(id + k * 13.); if (z > mix(.46, .30, near_)) continue;
+    vec2 to = .5 + .30 * (vec2(h(id + 3.), h(id + 9.)) - .5) + .07 * vec2(sin(t * (.8 + z) + z * 60.), cos(t * .7 + z * 40.)); float d = length(fract(s) - to), in_ = inside(to, d), size = near_ > .5 ? .040 + .040 * h(id + 15.) : (.0010 + .00048 * k + .0009 * h(id + 15.) * (.4 + .2 * k)) * g;
+    float a = (near_ > .5 ? .20 * smoothstep(size, 0., d) : exp(-d * d / (size * size) * 1.1) * (.55 + .07 * k)) * in_ * mix(.86, 1., light); c = mix(c, mix(mix(c2, vec3(1.), .66), warm, .45 * lit * (1. - light) * exp(-dot(q, q) * 34.)), a); }
+  return c; }
+// a paper lantern: a round top, sides that draw in to the open foot, the flame seen through the paper. x: the paper, y: its light, z: the glow around
+vec3 paper(vec2 e, float one, float beat){ float d2 = dot(e, e); if (d2 > 18.) return vec3(0.); float half_ = e.y < -.45 ? .80 * sqrt(max(1. - pow((-.45 - e.y) / .62, 2.), 0.)) : .80 - .20 * (e.y + .45) / 1.5, d = min(half_ - abs(e.x), 1.05 - e.y); if (e.y < -1.07) d = -1.;
+  float in_ = smoothstep(-one, one, d), rib = .5 + .5 * cos(3.1416 * 3. * asin(clamp(e.x / max(half_, .01), -1., 1.)) / 1.5708), light = (.58 + .52 * exp(-dot(e - vec2(0., .72), e - vec2(0., .72)) * 1.15) - .20 * smoothstep(.1, -1., e.y)) * (.93 + .07 * rib) * (1. - .14 * smoothstep(.16, .0, half_ - abs(e.x))) * beat;
+  return vec3(in_, light, exp(-d2 * .32) * smoothstep(18., 7., d2) * beat); }
+// a balloon: the envelope in stripes, its mouth, ropes and basket. e: from its middle, 1 is its half width
+vec4 balloon(vec2 e, float one, vec3 a, vec3 b, float side){ if (abs(e.x) > 1.1 || e.y < -1.1 || e.y > 2.2) return vec4(0.); float u = clamp((e.y - .30) / 1.05, 0., 1.), half_ = e.y < .30 ? sqrt(max(1. - e.y * e.y, 0.)) : mix(.954, .20, u) + .15 * u * (1. - u), in_ = smoothstep(-one, one, min(half_ - abs(e.x), min(1.35 - e.y, e.y + 1.)));
+  float turn = asin(clamp(e.x / max(half_, .01), -1., 1.)), f = turn * 2.55, stripe = smoothstep(-one * 2., one * 2., cos(f * 2.4)), band = smoothstep(.34 + one, .34 - one, abs(e.y + .02 + .06 * cos(turn)) * 2.6); vec3 c = mix(b, a, stripe); c = mix(c, mix(a, b, stripe), band * .9); c = mix(c, a, smoothstep(1.16 - one, 1.16 + one, e.y));
+  float seam = smoothstep(.10, .0, abs(fract(f * 2.4 / 3.1416) - .5)) * .06; float lit = clamp(.74 + .30 * side * e.x - .26 * e.y - .22 * abs(e.x) * abs(e.x), .0, 1.2); c *= mix(vec3(.62, .62, .78), vec3(1.06, 1.04, .98), lit) * (1. - seam); c += .16 * exp(-dot(e - vec2(.38 * side, -.46), e - vec2(.38 * side, -.46)) * 7.);
+  vec4 o = vec4(c, in_); float rope = min(one * .9 - abs(abs(e.x) - mix(.19, .15, clamp((e.y - 1.35) / .4, 0., 1.))), min(e.y - 1.34, 1.74 - e.y)); o = mix(o, vec4(.25, .18, .15, 1.), smoothstep(-one, one, rope) * .8); vec2 q = abs(vec2(e.x, e.y - 1.88)) - vec2(.135, .125); float basket = .045 - length(max(q, 0.)) - min(max(q.x, q.y), 0.); o = mix(o, vec4(mix(vec3(.55, .36, .22), vec3(.80, .58, .36), smoothstep(1.80, 1.74, e.y)) * (.85 + .15 * step(.5, fract(e.y * 13.))), 1.), smoothstep(-one, one, basket)); return o; }
+// all that is above the water: what stands still, and what floats. Asked once more, upside down, for the water
+vec3 above(vec2 p, float one){ vec4 b = texture2D(base, vec2(p.x / asp, 1. - p.y)); vec3 c = b.rgb; float dusk = day > .5 ? 0. : 1., sun = day > .5 ? 1. : 1. - smoothstep(.25, .75, night);
+  if (sun > .01) for (int i = 0; i < 7; i++) { float k = float(i), z = i < 3 ? .15 + .10 * k : .50 + .13 * (k - 3.), s = mix(.020, .092, z * z), wide = asp + .5; vec2 at = vec2(mod((.16 + .295 * k + (k > 3.5 ? .21 : 0.) - (k > 4.5 ? .05 : 0.)) * wide + t * (.0011 + .0026 * z), wide) - .25, .50 - .30 * fract(k * .618 + .31) - .05 * z + .010 * sin(t * (.13 + .02 * k) + k * 2.1)); vec2 e = (p - at) / s; if (abs(e.x) > 1.2 || e.y < -1.2 || e.y > 2.3) continue; float lean = .035 * sin(t * .21 + k * 1.7); e.x += lean * e.y;
+    float w = mod(k, 5.); vec3 cloth = w < .5 ? vec3(.93, .42, .36) : w < 1.5 ? vec3(.24, .62, .66) : w < 2.5 ? vec3(.96, .70, .28) : w < 3.5 ? vec3(.52, .44, .78) : vec3(.36, .60, .88); vec4 o = balloon(e, one / s, cloth, w < .5 ? vec3(1., .95, .84) : w < 1.5 ? vec3(.98, .92, .78) : w < 2.5 ? vec3(.90, .44, .34) : w < 3.5 ? vec3(.98, .78, .80) : vec3(1., .97, .92), sign(.30 * asp - at.x));
+    o.rgb = mix(o.rgb * mix(mix(c1, vec3(1.), .4), vec3(1.), day), c1, .46 * (1. - z) * (1. - z)); c = mix(c, o.rgb, o.a * sun); }
+  if (dusk > .01) for (int g = 0; g < 7; g++) { if (p.y < band[g].x || p.y > band[g].y) continue; for (int i = 0; i < 4; i++) { vec4 f = fly[g * 4 + i]; if (f.w <= 0.) break; float z = f.z, s = mix(.0042, .034, z * z); vec2 e = (p - f.xy) / s; if (dot(e, e) > 18.) continue; float lean = .10 * sin(t * .5 + f.z * 40.); e.x += lean * e.y;
+    float beat = .92 + .08 * sin(t * (2.1 + .3 * z) + f.z * 90.); vec3 o = paper(e, one / s, beat), hot = mix(c3, vec3(1., .95, .72), clamp(o.y * 1.25 - .52, 0., 1.)), red = mix(c3, vec3(.96, .34, .16), .72); float there = f.w; c += mix(red, c3, .5) * o.z * (.13 + .15 * z) * there * (1. - o.x); c = mix(c, mix(red, hot, clamp(o.y * 1.35 - .30, 0., 1.)) * (.62 + .46 * o.y), o.x * there * mix(.80, 1., z)); } }
+  return c; }
+vec3 lake(){ vec2 p = vec2(v.x * asp, v.y); vec4 b = still(); if (b.a < .02) { vec3 c = b.rgb; return c + (1. - day) * night * c3 * .55 * exp(-length(p - vec2(.775 * asp - .010, .752)) * 26.); } float light = max(day, 1. - night), into = v.y - LAKE; vec3 c;
+  if (into < 0.) c = above(p, px); else { // the water: what is above, upside down, drawn out and broken by small waves
+    float far = 1. / (into * 5. + .16), row = 9. * log(into + .035), small = tn(vec2(p.x * (5. + 2.2 * far) + t * .10, row * 4.2 + t * .55)) - .5, long_ = tn(vec2(p.x * (1.7 + far) - t * .07, row * 1.7 - t * .30)) - .5, amp = smoothstep(0., .10, into); vec2 q = vec2(p.x + (small * .020 + long_ * .022) * amp, LAKE - .004 - into * 1.16 + (small * .030 + long_ * .034) * amp);
+    c = above(vec2(q.x, max(q.y, .004)), px * (1.6 + 5. * amp)); vec3 deep = mix(mix(c0, c2, .42) * mix(.52, .92, light), c1, .16); c = mix(c * mix(vec3(.80, .84, .96), vec3(.93, .97, 1.), light), deep, .20 + .34 * smoothstep(.0, .36, into)); float glint = smoothstep(.20, .42, small + .45 * long_); c += mix(c1, c3, .35) * glint * (.05 + .07 * light) * smoothstep(.36, .0, into); c = mix(c, mix(c1, vec3(1.), .4 * light), .45 * exp(-into * 150.) * light + .20 * exp(-into * 60.)); }
+  float haze = tn(vec2(p.x * 1.9 - t * .022, v.y * 11. + 2.)) * .62 + tn(vec2(p.x * 4.7 - t * .036, v.y * 26.)) * .38; c = mix(c, mix(c1, vec3(1.), .30 + .30 * light), smoothstep(.34, .84, haze) * exp(-pow(into / .040, 2.)) * mix(.42, .62, light)); 
+  if (b.a < .4) c = mix(b.rgb, c, b.a / .4); vec2 l = vec2(p.x - .775 * asp + .010, v.y - .752); float s = .014, beat = .95 + .05 * sin(t * 1.7); vec3 o = paper(vec2(l.x + .06 * sin(t * .8) * (l.y + .04), l.y) / s, px / s, beat); vec3 lamp = mix(mix(vec3(.93, .52, .40), vec3(1., .82, .60), o.y), mix(c3, vec3(1., .94, .74), o.y) * (.5 + .6 * o.y), day > .5 ? 0. : night); float cord = smoothstep(px, 0., abs(l.x) - .0008) * step(-.040, l.y) * step(l.y, -.012); c = mix(c, vec3(.16, .11, .10), cord);
+  if (day < .5) c += c3 * night * (.34 * exp(-length(l) * 17.) + .10 * exp(-length(l) * 5.)); c = mix(c, lamp, o.x); return c; }
 // a star that flares up and dies down in its own time, the bright ones with a fine cross of light
 vec3 gem(vec2 p, float g, float many, float k){ vec2 s = p * g, id = floor(s); float z = h(id + k * 17.3); if (z > many) return vec3(0.);
-  float big_ = pow(h(id + k * 3.7 + 1.), 3.2), beat = .5 + .5 * sin(t * (.8 + 2.6 * h(id + 4.4)) + z * 600.); beat = .16 + .84 * beat * beat * beat; vec2 at = vec2(h(id + 6.1 + k), h(id + 8.9 + k)) * .56 + .22, e = (fract(s) - at) / g / px; float d = length(e); if (d > 46.) return vec3(0.);
+  float big_ = pow(h(id + k * 3.7 + 1.), 3.2), beat = .5 + .5 * sin(t * (.8 + 2.6 * h(id + 4.4)) + z * 600.); beat = .16 + .84 * beat * beat * beat; vec2 at = vec2(h(id + 6.1 + k), h(id + 8.9 + k)) * .56 + .22, e = fract(s) - at; float in_ = inside(at, length(e)); e /= g * px; float d = length(e); if (d > 46.) return vec3(0.);
   float size = .70 + .95 * big_, core = exp(-d * d / (size * size)) * (.45 + .9 * big_), halo = big_ * .20 * exp(-d / 4.2), reach = 2.2 + 11. * big_ * beat; vec2 a = abs(e);
   float cross_ = smoothstep(.34, .60, big_) * (exp(-a.y * a.y / .55 - a.x / reach) + exp(-a.x * a.x / .55 - a.y / reach)) * .62;
-  return mix(vec3(.70, .82, 1.), vec3(1., .88, .70), h(id + 12.7)) * (core + halo + cross_) * beat; }
+  return mix(vec3(.70, .82, 1.), vec3(1., .88, .70), h(id + 12.7)) * (core + halo + cross_) * beat * in_; }
 vec3 twinkle(){ vec4 b = still(); vec2 p = vec2(v.x * asp, v.y); vec3 c = b.rgb; if (b.a < .01) return c;
   c += (gem(p, 6., .62, 1.) * 1.15 + gem(p, 11., .50, 2.) + gem(p + 1.3, 19., .42, 3.) * .85 + gem(p + 2.1, 33., .30, 4.) * .7) * b.a * mix(.65, 1., night) * 1.15;
   for (int i = 0; i < 2; i++) { float j = float(i), k = floor((t + j * 4.7) / 9.) + j * 50., go = fract((t + j * 4.7) / 9.) * 11.; if (go > 1.) continue;
@@ -28480,7 +29870,7 @@ void main(){ vec3 c;
     c = mix(c, vec3(.733, .420, .851), (day > .5 ? .56 : .50) * glow(vec2(.92, .08), vec2(.50), .70)); c = mix(c, c0, (day > .5 ? .66 : .56) * glow(vec2(.12, 0.), vec2(.60, .55), .70)); }
   else if (kind < 1.5) { vec2 d = vec2(sin(angle), -cos(angle)); float l = abs(asp * d.x) + abs(d.y); c = mix(c0, c1, clamp(dot((v - .5) * vec2(asp, 1.), d) / l + .5, 0., 1.)); }
   else if (kind < 2.5) c = texture2D(pic, v * fit.zw + fit.xy).rgb;
-  else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else if (kind < 6.5) c = stars(); else if (kind < 7.5) c = twinkle(); else c = sea();
+  else if (kind < 3.5) c = aurora(); else if (kind < 4.5) c = tide(); else if (kind < 5.5) c = drift(); else if (kind < 6.5) c = stars(); else if (kind < 7.5) c = twinkle(); else if (kind < 8.5) c = sea(); else if (kind < 9.5) c = meadow(); else if (kind < 10.5) c = snow(); else c = lake();
   c += (h(v * 911. + .5) - .5) / 160.; // no stripes in the long gradients
   gl_FragColor = vec4(mix(clamp(c, 0., 1.), bg, dim), 1.); }`;
   const WALL_BLUR = `precision highp float; varying vec2 v; uniform sampler2D src; uniform vec2 step_;
@@ -28523,14 +29913,14 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
       const at = {};
       return { p, u: (name) => (name in at ? at[name] : (at[name] = gl.getUniformLocation(p, name))) };
     };
-    const layer = { canvas, gl, tex: {}, pic: null, stale: true, seen: null, made: '' };
+    const layer = { canvas, gl, tex: {}, pic: null, stale: true, seen: null, made: '', clock: gl.getExtension('EXT_disjoint_timer_query'), asked: null, ms: 0 };
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     layer.noCard = !!info && /swiftshader|llvmpipe|softpipe|basic render|software/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
     // all are started before the first is asked about: the driver works on them side by side
     Object.assign(layer, { paper: program(WALL_VERT, WALL_PAPER), blur: program(WALL_VERT, WALL_BLUR), base: program(WALL_VERT, WALL_BASE), rows: program(WALL_VERT, WALL_ROWS), pane: program(WALL_PANE_VERT, WALL_PANE), copy: program(WALL_VERT, WALL_COPY) });
     for (const { p } of [layer.paper, layer.base, layer.rows, layer.blur, layer.pane, layer.copy]) {
       if (gl.getProgramParameter(p, gl.LINK_STATUS)) continue;
-      const why = gl.getProgramInfoLog(p) || 'program', lose = gl.getExtension('WEBGL_lose_context');
+      const why = [gl.getProgramInfoLog(p), ...(gl.getAttachedShaders(p) || []).map((x) => gl.getShaderInfoLog(x))].filter(Boolean).join(' ').slice(0, 400) || 'program', lose = gl.getExtension('WEBGL_lose_context');
       if (lose) lose.loseContext();
       throw new Error(why);
     }
@@ -28568,6 +29958,8 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
         wall.watch = new ResizeObserver((all) => wallLater(all.some((x) => x.target === wall.box)));
         wall.watch.observe(wall.box);
         wall.watch.observe($('#view')); // the sheet a section lies on
+        wall.changes = new MutationObserver(() => { wall.lay = true; });
+        wall.changes.observe($('#view'), { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
       }
       if (glass && !wall.cards) {
         wall.cards = wallLayer();
@@ -28583,11 +29975,12 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     return true;
   }
   function wallClose() {
-    cancelAnimationFrame(wall.raf); clearTimeout(wall.timer); clearTimeout(wall.settle); clearInterval(wall.day);
+    cancelAnimationFrame(wall.raf); cancelAnimationFrame(wall.timer); clearTimeout(wall.settle); clearInterval(wall.day);
     if (wall.watch) wall.watch.disconnect();
+    if (wall.changes) wall.changes.disconnect();
     if (wall.hold) wall.hold.remove();
     const { back, cards } = wall;
-    Object.assign(wall, { gl: null, back: null, cards: null, hold: null, raf: 0, timer: 0, settle: 0, day: 0, watch: null, fixed: [], move: null, follow: 0 });
+    Object.assign(wall, { gl: null, back: null, cards: null, hold: null, raf: 0, timer: 0, settle: 0, day: 0, watch: null, changes: null, fixed: [], move: null, follow: 0 });
     wallLose(back); wallLose(cards);
   }
   // The Desktop is made anew when something on it changes: the canvas goes back in at once, with
@@ -28678,6 +30071,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     const { gl } = layer;
     cols.forEach((c, i) => gl.uniform3f(u(`c${i}`), ...c));
     for (const [name, v] of [['kind', kind], ['t', t], ['asp', asp], ['night', night], ['px', 1 / h], ['day', light ? 1 : 0]]) gl.uniform1f(u(name), v);
+    if (kind > 10.5 && u('fly[0]')) { const f = Wall.lanterns(t, asp, light ? 0 : night); gl.uniform4fv(u('fly[0]'), f.fly); gl.uniform2fv(u('band[0]'), f.band); }
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, layer.grain); gl.uniform1i(u('noise'), 1);
   }
   // what a living wallpaper is put together from: the part that stands still, when its size or
@@ -28753,7 +30147,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   function wallMeasure() {
     const corner = (n, r) => Math.min(parseFloat(getComputedStyle(n).borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
     const look = lookNow();
-    wall.fixed = []; wall.move = null; wall.lay = false;
+    wall.fixed = []; wall.move = null; wall.lay = false; wall.measured = performance.now();
     if (look === 'current') return;
     for (const n of document.querySelectorAll(WALL_FIXED)) {
       const r = n.getBoundingClientRect();
@@ -28821,36 +30215,58 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     if (!wall.gl || !wall.box || !wall.box.isConnected) return;
     const w = window.innerWidth, h = window.innerHeight;
     if (!w || !h) return;
-    const lay = wall.lay || (wall.move && !wall.move.wrap.isConnected);
+    const lay = wall.lay || now - wall.measured > WALL_LOOK_MS || (wall.move && !wall.move.wrap.isConnected);
     if (lay) wallMeasure();
-    const { back, cards } = wall, desk = !!wall.move && !!cards, again = back.stale || lay;
+    const { back, cards } = wall, desk = !!wall.move && !!cards;
     wallPace(now);
     for (const layer of [back, desk ? cards : null]) {
-      if (!layer || !layer.stale) continue;
-      if (!wallPaper(layer, w, h)) return;
-      wallSoften(layer, w, h);
-      layer.stale = false;
+      if (!layer) continue;
+      const again = layer.stale || lay || layer === cards;
+      const ok = wallTimed(layer, () => {
+        if (layer.stale) { if (!wallPaper(layer, w, h)) return false; wallSoften(layer, w, h); layer.stale = false; }
+        if (again) { if (layer === back) wallDrawBack(w, h); else wallDrawCards(w, h); }
+        return true;
+      });
+      if (!ok) return;
     }
-    if (again) wallDrawBack(w, h);
-    if (desk) wallDrawCards(w, h);
     wall.draws++;
     wall.panes = wall.fixed.length + (desk ? wall.move.panes.length : 0);
     if (now < wall.follow) wallLater();
   }
+  // How long the graphics card works on a drawing (`layer.ms`), where it can say so: every tenth
+  // is timed, and the answer is fetched later, when it is there. Nothing waits for it.
+  function wallTimed(layer, draw) {
+    const { gl, clock } = layer;
+    if (!clock) return draw();
+    if (layer.asked && clock.getQueryObjectEXT(layer.asked, clock.QUERY_RESULT_AVAILABLE_EXT)) {
+      const ms = clock.getQueryObjectEXT(layer.asked, clock.QUERY_RESULT_EXT) / 1e6;
+      if (!gl.getParameter(clock.GPU_DISJOINT_EXT) && ms > 0) layer.ms = layer.ms ? layer.ms * 0.7 + ms * 0.3 : ms;
+      clock.deleteQueryEXT(layer.asked); layer.asked = null;
+    }
+    if (layer.asked || wall.draws % 10) return draw();
+    layer.asked = clock.createQueryEXT();
+    clock.beginQueryEXT(clock.TIME_ELAPSED_EXT, layer.asked);
+    try { return draw(); } finally { clock.endQueryEXT(clock.TIME_ELAPSED_EXT); }
+  }
+  const wallMs = () => (wall.back && wall.back.ms || 0) + (wall.move && wall.cards && wall.cards.ms || 0);
   function wallStep(level) {
     wall.level = level; wall.since = performance.now(); wall.slow = 0;
     const [every, scale] = wall.noCard ? WALL_NO_CARD : WALL_STEPS[level];
     if (scale !== wall.scale && wall.gl) wallStale();
     wall.every = every; wall.scale = scale;
   }
-  // Drawings that come much later than they were asked for, many times over: a step down. After a
-  // while a step up is tried again, since it may only have been busy with something else.
+  // Too much work for the graphics card, or drawings that come much later than they were asked for,
+  // many times over: a step down. After a while a step up is tried again, if there is room for it,
+  // since the computer may only have been busy with something else.
   function wallPace(now) {
-    const gap = now - wall.prev;
+    const gap = now - wall.prev, ms = wallMs();
     wall.prev = now;
     if (!wall.timer || wall.noCard || gap > 500 || wall.blurred || now < wall.busy) { wall.slow = 0; return; }
-    wall.slow = gap > wall.due + WALL_SLOW_MS ? wall.slow + 1 : Math.max(0, wall.slow - 1);
-    if (wall.slow > 15) { if (wall.level < WALL_STEPS.length - 1) { if (wall.up) wall.again *= 2; wall.up = false; wallStep(wall.level + 1); } else wall.slow = 0; } else if (wall.level && now - wall.since > wall.again) { wall.up = true; wallStep(wall.level - 1); }
+    wall.slow = gap > wall.due + WALL_SLOW_MS || ms > wall.due * WALL_SHARE ? wall.slow + 1 : Math.max(0, wall.slow - 1);
+    if (wall.slow > 15) { if (wall.level < WALL_STEPS.length - 1) { if (wall.up) wall.again *= 2; wall.up = false; wallStep(wall.level + 1); } else wall.slow = 0; } else if (wall.level && now - wall.since > wall.again) {
+      if (ms && ms > WALL_STEPS[wall.level - 1][0] * WALL_SHARE * 0.8) { wall.since = now; return; } // no room for it
+      wall.up = true; wallStep(wall.level - 1);
+    }
   }
   // The living wallpaper's clock: wherever it can be seen, and motion is allowed. Nothing
   // you do stops it, another window neither (it may be beside Helium, or be a dialog of Helium's own). Stage and the lock screen cover it whole.
@@ -28862,18 +30278,24 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     const film = wall.media && wall.media.key.startsWith('video') ? wall.media.node : null;
     if (film) { if (wallFront()) { if (film.paused) film.play().catch(() => {}); } else if (!film.paused) film.pause(); }
     if (wall.timer || !wallMoves()) return;
-    wall.last = performance.now();
+    wall.last = wall.frame = performance.now(); wall.skip = 0;
     const step = () => {
-      wall.timer = 0;
-      if (!wallMoves()) return;
-      const now = performance.now();
-      wall.time += Math.min(0.25, (now - wall.last) / 1000);
+      const now = performance.now(), gap = now - wall.frame;
+      wall.frame = now;
+      if (gap > 3 && gap < 25) wall.hz += (gap - wall.hz) * 0.04; // how long one frame of this screen is
+      wall.timer = requestAnimationFrame(step);
+      wall.due = wall.blurred ? Math.max(WALL_BEHIND_MS, wall.every) : state.mode === 'desktop' ? wall.every : Math.max(WALL_ELSEWHERE_MS, wall.every);
+      if (state.settings.wallPace === 'calm') wall.due = Math.max(1000 / 30, wall.due);
+      // counted in frames, so that they are evenly apart; by the clock when the page itself is slow
+      if (++wall.skip < Math.round(wall.due / wall.hz) && now - wall.last < wall.due + wall.hz) return;
+      wall.skip = 0;
+      if (!wallMoves()) { cancelAnimationFrame(wall.timer); wall.timer = 0; return; }
+      wall.time += Math.min(2, (now - wall.last) / 1000);
       wall.last = now;
-      wallLater(true);
-      wall.due = state.mode === 'desktop' && !wall.blurred ? wall.every : Math.max(WALL_ELSEWHERE_MS, wall.every);
-      wall.timer = setTimeout(step, wall.due);
+      wallStale();
+      cancelAnimationFrame(wall.raf); wallDraw(now); // at once: this is a frame of the screen
     };
-    wall.timer = setTimeout(step, wall.every);
+    wall.timer = requestAnimationFrame(step);
   }
 
   function wireLooks() {
@@ -28913,7 +30335,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     }
     return box;
   }
-  window.heliumDiagnostics.wall = () => ({ look: lookNow(), on: !!wall.box && wall.box.isConnected, gl: !!wall.gl, broken: wall.broken, draws: wall.draws, panes: wall.panes || 0, moving: !!wall.timer, every: wall.every, level: wall.level, noCard: wall.noCard, size: wall.back ? [wall.back.canvas.width, wall.back.canvas.height, wall.back.tex.sharp ? wall.back.tex.sharp.w : 0] : null, film: !!(wall.media && wall.media.key.startsWith('video') && !wall.media.node.paused), time: wall.time, scale: wall.scale, waiting: !!wall.raf, kind: wallBg().kind });
+  window.heliumDiagnostics.wall = () => ({ look: lookNow(), on: !!wall.box && wall.box.isConnected, gl: !!wall.gl, broken: wall.broken, draws: wall.draws, panes: wall.panes || 0, moving: !!wall.timer, every: wall.every, level: wall.level, ms: wallMs(), hz: wall.hz, noCard: wall.noCard, size: wall.back ? [wall.back.canvas.width, wall.back.canvas.height, wall.back.tex.sharp ? wall.back.tex.sharp.w : 0] : null, film: !!(wall.media && wall.media.key.startsWith('video') && !wall.media.node.paused), time: wall.time, scale: wall.scale, waiting: !!wall.raf, kind: wallBg().kind });
   // the colour on the screen at a point, for the in-app test: drawn and read in one go
   window.heliumDiagnostics.wallPixel = (x, y) => {
     if (!wall.gl) return null;
@@ -29764,6 +31186,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     if (m === 'notes') return n(vNotes().length, 'note');
     if (m === 'library') return n(vLibItems().length, 'item');
     if (m === 'lab') return (LAB_SECTIONS.find(([id]) => id === labUI.section) || ['', 'Lab'])[1];
+    if (m === 'portfolio') return n(vFolios().length, 'portfolio');
     if (m === 'watch') return watchUI.open.length ? `${n(watchUI.open.length, 'tab')} open` : 'needs internet';
     return `Helium ${upd.about ? upd.about.version : ''}`.trim();
   }
@@ -30595,7 +32018,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     return slot;
   }
   // what a drag has in common: the window's listeners, one frame at a time, and an end
-  function wgHold(e, { start, step, end, slack = 5 }) {
+  function wgHold(e, { start, step, end, undo, slack = 5 }) {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
     if (e.currentTarget && e.currentTarget.focus) e.currentTarget.focus({ preventScroll: true });
@@ -30612,13 +32035,17 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
       for (const n of ['pointermove', 'pointerup', 'pointercancel', 'blur']) window.removeEventListener(n, n === 'pointermove' ? move : up);
       cancelAnimationFrame(raf); raf = 0;
       document.body.classList.remove('wg-dragging'); wgEd.held = null;
-      if (on) { if (ev.type === 'pointerup') step(at); end(); }
+      window.removeEventListener('keydown', esc, true);
+      if (on) { if (ev.type === 'pointerup') step(at); else if (ev.type === 'keydown') undo(); end(); }
       on = false;
     };
+    // Esc puts it back as it was, and closes nothing
+    const esc = (ev) => { if (ev.key !== 'Escape' || !on) return; ev.preventDefault(); ev.stopImmediatePropagation(); up(ev); };
+    window.addEventListener('keydown', esc, true);
     window.addEventListener('pointermove', move); for (const n of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(n, up);
   }
   function wgDrag(slot, e) {
-    const body = $('#widgets-body'); let off = null;
+    const body = $('#widgets-body'), next = slot.nextElementSibling; let off = null;
     const place = (n) => { const t = n.style.transform; n.style.transform = ''; const r = n.getBoundingClientRect(); n.style.transform = t; return r; };
     wgHold(e, {
       start: (at) => { const r = slot.getBoundingClientRect(); off = { x: at.fromX - r.left, y: at.fromY - r.top }; slot.classList.add('lifted'); },
@@ -30633,6 +32060,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
         slot.style.transform = `translate(${at.x - off.x - now.left}px, ${at.y - off.y - now.top}px) scale(1.03)`;
         return near && body.scrollTop !== was;
       },
+      undo: () => { const p = slot.parentElement; if (p) wgGlide(() => p.insertBefore(slot, next && next.parentElement === p ? next : null), slot); },
       end: () => {
         const t = slot.style.transform; slot.style.transform = ''; slot.classList.remove('lifted'); wgEd.last = null;
         if (!calmMotion() && t) slot.animate([{ transform: t }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, .9, .3, 1)' });
@@ -30642,7 +32070,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     });
   }
   function wgPull(slot, e) {
-    const id = slot.dataset.wg, sq = WG_SQUARE.has(id); let was = null;
+    const id = slot.dataset.wg, sq = WG_SQUARE.has(id), first = wgSize(id); let was = null;
     wgHold(e, {
       slack: 3,
       start: () => { const r = wgCard(slot).getBoundingClientRect(); was = { w: r.width, h: r.height }; slot.classList.add('sizing'); },
@@ -30654,6 +32082,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
         if (now.w !== old.w || now.h !== old.h) { if (now.w !== old.w || sq) wgGlide(widgetsLayout, slot); else widgetsLayout(); }
         return false;
       },
+      undo: () => { wgResize(id, first.w, first.h); wgGlide(widgetsLayout, slot); },
       end: () => { slot.classList.remove('sizing'); save(); if (wall.gl) wallLater(); },
     });
   }

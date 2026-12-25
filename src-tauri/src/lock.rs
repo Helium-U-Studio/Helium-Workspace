@@ -356,7 +356,8 @@ pub fn check(dir: &Path, password: &str) -> Result<bool, String> {
 // ------------------------------------------------------------------ the other files
 
 /// The files sealed besides the data file: backups, pre-migration and damaged copies, `.bak`,
-/// and the Library's extracted text.
+/// the Library's extracted text, Library › Code's folder and R's files. Whatever is saved with
+/// `write_maybe_sealed` must be found here: `disable` opens these, and then the key is gone.
 fn other_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut add_dir = |d: PathBuf, keep: &dyn Fn(&str) -> bool| {
@@ -379,17 +380,35 @@ fn other_files(dir: &Path) -> Vec<PathBuf> {
     add_dir(crate::library::dir(dir).join(".text"), &|n: &str| {
         n.ends_with(".txt")
     });
+    files_below(&crate::code::root(dir), FOLDERS_DEEP, &mut out);
+    files_below(&crate::rbox::files_dir(dir), FOLDERS_DEEP, &mut out);
     out
 }
-fn is_json_file(p: &Path) -> bool {
+/// Deeper than Library › Code lets anyone go (8), so that nothing is left behind.
+const FOLDERS_DEEP: usize = 12;
+/// Every file in `dir` and its folders. Links are not followed.
+fn files_below(dir: &Path, deep: usize, out: &mut Vec<PathBuf>) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        match e.file_type() {
+            Ok(t) if t.is_file() => out.push(e.path()),
+            Ok(t) if t.is_dir() && deep > 0 => files_below(&e.path(), deep - 1, out),
+            _ => {}
+        }
+    }
+}
+/// Helium's own data, sealed as JSON inside JSON. A .json file among the person's code is bytes like
+/// any other.
+fn is_json_file(dir: &Path, p: &Path) -> bool {
     p.extension().is_some_and(|e| e == "json" || e == "bak")
+        && !p.starts_with(crate::code::root(dir))
+        && !p.starts_with(crate::rbox::files_dir(dir))
 }
 /// Seals every other file (on turning the lock on). Returns how many were sealed.
 pub fn seal_existing(dir: &Path) -> Result<usize, String> {
     let mut n = 0;
     for p in other_files(dir) {
         let Ok(bytes) = fs::read(&p) else { continue };
-        let out = if is_json_file(&p) {
+        let out = if is_json_file(dir, &p) {
             match serde_json::from_slice::<Value>(&bytes) {
                 Ok(v) if is_envelope(&v) => continue,
                 Ok(v) => seal_json(&v)?,
@@ -415,7 +434,7 @@ pub fn disable(dir: &Path, password: &str) -> Result<bool, String> {
     }
     for p in other_files(dir) {
         let Ok(bytes) = fs::read(&p) else { continue };
-        let out = if is_json_file(&p) {
+        let out = if is_json_file(dir, &p) {
             match serde_json::from_slice::<Value>(&bytes) {
                 Ok(v) if is_envelope(&v) => match open_json(&v)? {
                     Some(plain) => serde_json::to_vec(&plain).map_err(|e| e.to_string())?,
@@ -496,6 +515,38 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).expect("dir");
         d
+    }
+
+    /// 3.6: code files are sealed when saved with the lock on, so turning it off must open them
+    /// before the key goes. It did not, and they could never be read again.
+    #[test]
+    fn code_and_r_files_survive_turning_the_lock_off() {
+        reset_for_tests();
+        let d = tmp("code");
+        fs::create_dir_all(d.join("code/sub")).expect("dir");
+        fs::create_dir_all(d.join("r/files")).expect("dir");
+        fs::write(d.join("code/old.R"), b"was here before").expect("w");
+        setup(&d, "correct horse").expect("setup");
+        assert_eq!(
+            seal_existing(&d).expect("seal"),
+            1,
+            "older code is sealed too"
+        );
+        let place = crate::code::Place::helium(&d);
+        crate::code::write(&place, "sub/new.R", "mean(1:3)").expect("write");
+        crate::code::write(&place, "data.json", "[1,2").expect("half a JSON file is code too");
+        write_maybe_sealed(&d.join("r/files/a.csv"), b"x,y").expect("write");
+        let raw = fs::read(d.join("code/sub/new.R")).expect("r");
+        assert!(is_sealed_bytes(&raw), "sealed while the lock is on");
+        assert!(disable(&d, "correct horse").expect("ok"));
+        assert_eq!(fs::read(d.join("code/sub/new.R")).expect("r"), b"mean(1:3)");
+        assert_eq!(fs::read(d.join("code/data.json")).expect("r"), b"[1,2");
+        assert_eq!(
+            fs::read(d.join("code/old.R")).expect("r"),
+            b"was here before"
+        );
+        assert_eq!(fs::read(d.join("r/files/a.csv")).expect("r"), b"x,y");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

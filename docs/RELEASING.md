@@ -70,7 +70,7 @@ offers to add a licence, choose None: theirs puts the account's name in it.
 - Mac, on a Mac: `npx tauri build --target universal-apple-darwin --bundles app,dmg`
 - Linux, on Ubuntu 22.04 or later: the packages listed in `release.yml`, then `npx tauri build --bundles deb,appimage`
 
-Before each: `npm ci`, `sh scripts/fetch-luau-lsp.sh <system>` and `sh scripts/build-mcp-helper.sh <system>`.
+Before each: `npm ci`, `node scripts/fetch-webr.mjs`, `sh scripts/fetch-luau-lsp.sh <system>` and `sh scripts/build-mcp-helper.sh <system>`.
 
 ## State
 

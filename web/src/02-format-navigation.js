@@ -55,7 +55,7 @@
   function setView(v) {
     if (state.view === v) return;
     state.view = v;
-    save();
+    save({ place: true });
     render({ resetScroll: true });
   }
 
@@ -76,15 +76,19 @@
       state.workspaces.push(w);
       state.boardId = b.id;
       state.projectId = w.id;
+      save();
     }
-    save();
+    save({ place: true });
     render({ resetScroll: true });
     viewIn();
   }
   // a section fades in when you go to it (styles.css; never with less motion, nor over a web page)
   function viewIn() {
     if (calmMotion() || watchIsShown()) return;
-    for (const n of [$('#view'), $('.sidebar')]) { n.classList.remove('view-in'); void n.offsetWidth; n.classList.add('view-in'); }
+    const both = [$('#view'), $('.sidebar')], again = both.filter((n) => n.classList.contains('view-in'));
+    // it still runs from the switch before: it starts over only after the page was laid out without it
+    if (again.length) { for (const n of again) n.classList.remove('view-in'); void both[0].offsetWidth; }
+    for (const n of both) n.classList.add('view-in');
     clearTimeout(viewIn.t);
     viewIn.t = setTimeout(() => document.querySelectorAll('.view-in').forEach((n) => n.classList.remove('view-in')), 260);
   }
@@ -96,7 +100,7 @@
     if (state.mode === 'split') splitLeave();
     if (state.mode !== 'calendar') { if (PANE) HOST.mode(PANE, 'calendar'); state.mode = 'calendar'; reset = true; }
     if (view && view !== state.view) { state.view = view; reset = true; }
-    if (reset) save();
+    if (reset) save({ place: true });
     render({ resetScroll: reset });
   }
 

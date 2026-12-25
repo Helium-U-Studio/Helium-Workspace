@@ -26,6 +26,7 @@
 | Alt + arrows (on a page card) | move it to the next column, or up and down |
 | Ctrl + Enter (in a page) | tick the checklist line |
 | Tab (in a page's table) | next cell; in the last one, a new row |
+| Ctrl + Enter, Ctrl + Shift + Enter (Lab › R) | run this statement, run the whole script |
 | A, W, P | clock panel, widgets, play/pause music |
 | Ctrl+Z / Ctrl+Y | undo / redo |
 | Ctrl+C, Ctrl+V, Ctrl+D | copy; paste a blank one in the same style; paste a full copy |
@@ -45,7 +46,7 @@
 On macOS use Cmd in place of Ctrl.
 
 ## Split view: sections side by side (3.3.1)
-- **Drag a section** (Desktop, Calendar, Projects, Notes, Library, Lab, Internet, Settings) from the bar at the top. Drop it at a side for half the window, in a corner for a quarter, at the bottom for the lower half, or on one of the little boxes that appear for another layout. A coloured area shows where it will go. Escape cancels.
+- **Drag a section** (Desktop, Calendar, Projects, Notes, Library, Lab, Portfolio, Internet, Settings) from the bar at the top. Drop it at a side for half the window, in a corner for a quarter, at the bottom for the lower half, or on one of the little boxes that appear for another layout. A coloured area shows where it will go. Escape cancels.
 - **Or press the split button** at the top right and pick a layout. An empty part asks what goes in it. The same section can be in two parts (a PDF and a Life Note, say); Internet can be in one.
 - **Up to four parts.** Drag the line between them to resize, or focus it and use the arrow keys; double-click evens them out.
 - **Each part's bar:** press its name to change the section or swap parts, or drag it onto another part to swap. ☰ shows or hides its side panel, ⤢ gives it the whole window, ✕ closes it.
@@ -70,12 +71,12 @@ On macOS use Cmd in place of Ctrl.
 
 ## Your background (3.4.1)
 Desktop › **Background**.
-- **Living**: Aurora, Tide, Drift, Night sky (its gas drifts slowly), Twinkling stars and, since 3.5, **Under the sea**: fish and sunlight by day, glowing jellyfish at night. Helium draws them itself at your screen's full resolution, so they work offline. In the light theme they have light colours of their own, and Night sky becomes **Above the clouds**. **Follow the time of day**: light in the morning, dark at night.
+- **Living**: Aurora, Tide, Drift, Night sky (its gas drifts slowly), Twinkling stars and, since 3.5, **Under the sea**: fish and sunlight by day, glowing jellyfish at night. Since 3.6 there are also **Firefly meadow** (butterflies by day, fireflies under the moon), **Snowfall** (a cabin among the firs, northern lights at night) and **Lantern lake** (hot-air balloons by day, paper lanterns at night). Helium draws them itself at your screen's full resolution, so they work offline. In the light theme they have light colours of their own, and some are another picture: Night sky becomes **Above the clouds**, Firefly meadow **Summer meadow**, Snowfall **Snowy morning** and Lantern lake **Balloon lake**. **Follow the time of day**: light in the morning, dark at night.
 - **Your own**: a picture, a GIF, or a video (MP4 with H.264, or WebM; up to 1 GB). A video plays without sound and starts again at its end.
 - **Blur**: of the background itself. Off shows every detail.
 - **Behind glass** (Glass and Water): how blurred it is behind cards, bars and menus. Off: it shows through clearly. Choosing **How clear** in Settings brings that setting's own blur back.
 - **Soften** lays the page's own colour over it, for easier reading.
-- What moves keeps moving whatever you do: scroll, press, open things or click another program. It rests only while Helium is minimised. "Less motion" keeps the living ones and videos still.
+- What moves keeps moving whatever you do: scroll, press, open things or click another program. It rests only while Helium is minimised. "Less motion" keeps the living ones and videos still. Settings › Appearance › **Moving background**: Smooth draws up to 60 pictures a second, Save power half of that.
 
 ## Cards where you want them (3.3.2)
 - **Drag a card by its top line** to put it anywhere; the others make room. **Pull its lower right corner** to resize it. Esc while dragging puts it back. Ctrl + Z undoes it.
@@ -549,7 +550,47 @@ large. Settings and which view is open are not undoable. History is forgotten wh
 - **Timers**: name a timer and give hours, minutes and seconds, or use a preset (30 s to overnight). Several run at once, they keep going while you use the rest of Helium, and each rings with a notification. +1 min, Pause, Reset, Remove.
 - **Dilutions**: C1V1 = C2V2 (choose which one to solve; units from M to pM, mass per volume, % and X), a **serial dilution** table, and **molarity** (mass, molarity, volume or molar mass).
 - **Notebook**: dated entries with Aim / Method / Results / Conclusion, tags, search, Insert time, Copy as Markdown, Share, and Lock. "Add to notebook" in Colonies and the ID key puts their result into today's entry.
+- **R**: see the next part.
 - **ID key**: answer the Gram stain and bench-test questions to reach a genus (a teaching key: confirm with your lab's methods). **Tick these in Sequence ID** makes a run with your answers ticked.
+
+## Portfolio (3.6)
+Show what you have made and done. **+ New portfolio** in the sidebar makes one; have as many as you like. **Work** is for projects, **Evidence** for a course, a job or an application (hours, certificates, reflections), **Blank** has one part you name yourself. The three only differ in the parts they start with.
+- **+ Entry** adds something. Give it a title, your role, months, skills, hours, words, pictures, videos, sound, links and files from the Library. Pictures can be dropped on the window. The first picture is on the card.
+- **Drag** a card to another place or part. Right-click it for more: star, copy, move, delete, **Only for you**.
+- **Skills** at the top are buttons: press one to see only its entries. **Cards**, **List** and **Timeline** change how entries are laid out. **Look…** sets the colour and the picture at the top.
+- **Show** fills the window with one entry at a time: ← and → to go on, Esc to leave.
+- **Share › Save as a web page** makes one file with the pictures in it. Open it in any browser, send it or put it on a web site. Large pictures are made smaller; a video or sound over 20 MB is left out, and Helium says so. **Print or PDF** and **Save as a document in the Library** are there too.
+- **Hide while Private is on** (right-click a portfolio) keeps one off the screen while you stream.
+
+Nothing is sent anywhere: a portfolio is on your computer until you share the file yourself.
+
+## R (Lab › R, 3.6)
+Write and run R code. It works offline.
+
+**Two kinds of R.** The button above the console says which one runs, and changes it.
+- **Built-in R** is there from the start. It cannot read or change your files, and cannot use the internet. It only sees the files you add to it.
+- **R on this PC** is the R you installed yourself. Helium asks before it starts it. Code in it can do whatever a program can, so only run code you trust. The same menu takes the permission back, or picks another R.
+
+**Scripts** are on the left. **+ New script** makes one with an example in it. They save by themselves and are also in Library › Code, in the folder R.
+
+| Keys | Does |
+|---|---|
+| Ctrl + Enter | runs the statement you are in, or what is selected, and goes to the next one |
+| Ctrl + Shift + Enter | runs the whole script |
+| F1 | help on the function under the caret |
+| Alt + − , Ctrl + Shift + M | writes `<-`, writes `|>` |
+| Tab, ↑ and ↓, Esc (console) | completes a name; earlier lines; stops R |
+
+- **Console**: type a line and press Enter. A line that is not finished waits for the rest. Click a red error to go to its line.
+- **Stop** ends what R is doing. Your variables stay. **Restart** gives you an empty R.
+- **Variables**: click a table to open it, and a heading to sort. **Make a sheet of it** copies it to Library › Sheets.
+- **Plots**: the arrows go through them. **Save** has PNG, SVG, PDF, a copy for pasting, your notes and cards.
+- **Files** (built-in R): add a .csv or drop it there, then click it to read it in. What R writes is kept there too. Files up to 50 MB, 200 at most.
+- **Sheets**: `read_sheet("My sheet")` reads a sheet of Helium. `write_sheet(table, "Name")` makes one. Writing again to a sheet R made replaces it, and Undo brings the old one back. A sheet of your own is never replaced.
+- **Packages** (needs internet the first time): allow installing once, then type a name such as ggplot2. Installed packages work offline. Tick one to use it. For the built-in R they come from repo.r-wasm.org, which has thousands of CRAN's packages but not all of them.
+- **Reports**: **+ New report** makes a file with words and R code. **Make the report** runs it from top to bottom in an empty workspace and shows the page. Save it as a document, a web page or a PDF. Your own variables are not touched.
+
+The built-in R is slower than an installed one, uses up to 4 GB of memory, and has no Shiny, Stan or anything else that needs another program.
 
 ## Workspace lock (Settings › Privacy, 2.7)
 - **Turn on…** asks for a password (8 or more characters) and shows a **recovery key once**: save it somewhere other than this computer. Helium restarts.
@@ -662,6 +703,7 @@ Every download is checked: one that was not made by Helium U Studios, or was cha
 | NASA ADS, MDN Web Docs (Online library) | only if ticked; api.adsabs.harvard.edu with your token, developer.mozilla.org |
 | Lab › Sequence ID | only when you press Search; NCBI BLAST |
 | News | only after you turn it on; asks the sites of the feeds in your list |
+| R packages (Lab › R) | only after you allow installing, and when you install one; repo.r-wasm.org for the built-in R. The R on your PC uses the internet as you tell it to |
 | Gmail alerts | only after you set them up; asks imap.gmail.com every 5 minutes |
 | Long YouTube playlists | while a YouTube playlist plays; asks youtube.com for the playlist's song list |
 | Desktop, Sheets, screenshots and recordings | never; they work offline |

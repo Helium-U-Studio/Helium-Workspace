@@ -39,3 +39,12 @@ test('following the day is a choice, and stars come out at night', () => {
   assert.strictEqual(W.night(23), 1);
   assert.ok(W.night(19) > 0 && W.night(19) < 1);
 });
+
+test('the lanterns over the lake: none by day, fewer at dusk, each inside the band of its four, moving without a jump', () => {
+  const few = (a) => [...Array(28)].map((_, i) => [...a.fly.slice(i * 4, i * 4 + 4), i >> 2]).filter((f) => f[3] > 0);
+  assert.equal(few(W.lanterns(10, 1.78, 0)).length, 0);
+  const a = W.lanterns(10, 1.78, 1), now = few(a), next = few(W.lanterns(10.02, 1.78, 1));
+  assert.ok(now.length > 20 && now.every((f) => f[3] <= 1 && f[2] > 0 && f[2] < 1 && a.band[f[4] * 2] < f[1] && a.band[f[4] * 2 + 1] > f[1]));
+  assert.ok(few(W.lanterns(10, 1.78, 0.3)).length < now.length);
+  assert.ok(now.filter((f) => next.some((g) => Math.hypot(f[0] - g[0], f[1] - g[1]) < 0.002)).length >= now.length - 1);
+});

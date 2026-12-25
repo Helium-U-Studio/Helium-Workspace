@@ -18,15 +18,24 @@
   // every redraw of a page keeps its scroll position and focus (00-core.js)
   function render(opts = {}) { return slow(`draw ${state.mode}`, () => renderNow(opts)); }
   function renderNow(opts = {}) {
-    return keepPlace(() => renderPage(opts), $('#view'));
+    // another section than the one shown: nothing of the old page to keep, so it is not looked through
+    const same = renderNow.shown === state.mode;
+    renderNow.shown = state.mode;
+    if (same) return keepPlace(() => renderPage(opts), $('#view'));
+    keepPlace.fresh = true;
+    try { return renderPage(opts); } finally { keepPlace.fresh = false; }
   }
   function renderPage(opts = {}) {
     releaseMedia();
     if (state.mode !== 'library') { pdfClose(); vaultClear(); } // the PDF reader lets its document go; nothing from the vault stays shown
     const m = state.mode;
     document.body.dataset.mode = m;
+    wheelMode();
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
-    if ($('#mode').scrollWidth > $('#mode').clientWidth) $('#mode button.active').scrollIntoView({ block: 'nearest', inline: 'nearest' }); // a small window: the strip scrolls
+    // a small window: the strip scrolls. Asked once the new page is there: asked here, the browser
+    // would have to lay out the page as it is halfway, for nothing (up to 20 ms)
+    cancelAnimationFrame(renderPage.strip);
+    renderPage.strip = requestAnimationFrame(() => { const s = $('#mode'), on = s.querySelector('button.active'); if (on && s.scrollWidth > s.clientWidth) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
     $('#cal-nav').hidden = m !== 'calendar';
     $('#views').hidden = m !== 'calendar';
     $('#board-nav').hidden = m !== 'boards';
@@ -37,6 +46,8 @@
     $('#side-desk').hidden = m !== 'desktop';
     $('#side-lab').hidden = m !== 'lab';
     $('#lab-nav').hidden = m !== 'lab';
+    $('#side-portfolio').hidden = m !== 'portfolio';
+    $('#portfolio-nav').hidden = m !== 'portfolio';
     $('#watch-nav').hidden = m !== 'watch';
     $('#side-watch').hidden = m !== 'watch';
     // tabs are hidden (not closed) wherever the browser is not on screen: Watch, Lab › Online,
@@ -54,6 +65,7 @@
     if (m === 'library') { document.title = `${libUI.tab === 'life' ? 'Life Notes' : libUI.tab === 'cards' ? 'Flashcards' : libUI.tab === 'sheets' ? 'Sheets' : libUI.tab === 'code' ? 'Code' : libUI.tab === 'vault' ? 'Vault' : libUI.tab === 'online' ? 'Online library' : 'Library'} — Helium Workspace`; return renderLibrary(); }
     if (m === 'desktop') { document.title = 'Desktop — Helium Workspace'; return renderDesktop(); }
     if (m === 'lab') return renderLab();
+    if (m === 'portfolio') return renderPortfolio();
     if (m === 'watch') return renderWatch('watch'); // Watch's own surface, whichever was drawn last
     if (m === 'notes' || m === 'settings') {
       document.title = `${m === 'notes' ? 'Sticky notes' : 'Settings'} — Helium Workspace`;

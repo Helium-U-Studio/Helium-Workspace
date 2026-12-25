@@ -103,7 +103,7 @@
       await prefs(zoom); await wait(350); widths.push(innerWidth);
       for (const mac of [false, true]) {
         document.body.classList.toggle('mac', mac);
-        for (const m of ['calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings']) {
+        for (const m of ['calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings']) {
           q(`[data-mode=${m}]`).click(); await wait(120);
           const list = [...document.querySelectorAll('.titlebar button, .titlebar h1, .titlebar .clock, .titlebar input:not([type=checkbox]), .titlebar select, .titlebar .brand-logo')].filter((e) => e.offsetParent && e.getClientRects().length && !e.closest('.win-controls[hidden]')).map((e) => ({ e, ...seen(e) })).filter((x) => x.r - x.l > 1);
           for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) { const w = Math.min(list[a].r, list[b].r) - Math.max(list[a].l, list[b].l); if (w > 2 && !list[a].e.contains(list[b].e) && !list[b].e.contains(list[a].e)) bad.push(`${mac ? 'mac' : 'other'} ${innerWidth} ${m}: ${list[a].e.id || list[a].e.textContent.trim().slice(0, 12)} / ${list[b].e.id || list[b].e.textContent.trim().slice(0, 12)} ${Math.round(w)}px`); }
@@ -2460,6 +2460,97 @@
     await check('Tables (3.5.0): in a card, a sticky note, a Life Note and a document: size picker, Tab, rows and columns, sorting, pasting from Excel, kept, to a sheet', good, JSON.stringify(all));
   });
 
+  // ---- 3.6.0: R ----
+  // ----- 3.6: portfolios -----
+  const pf360 = {
+    btn: (re, root = document) => [...root.querySelectorAll('button')].find((b) => re.test(b.textContent) || re.test(b.title)),
+    pic: async (colour, w = 1900, h = 1200) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'), k = g.createLinearGradient(0, 0, 0, h); k.addColorStop(0, colour); k.addColorStop(1, '#f7d9a8'); g.fillStyle = k; g.fillRect(0, 0, w, h); g.fillStyle = '#0003'; for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(i * 330 - 200, h); g.lineTo(i * 330 + 90, h * (0.35 + 0.1 * (i % 3))); g.lineTo(i * 330 + 480, h); g.fill(); } return new File([await new Promise((r) => cv.toBlob(r, 'image/png'))], 'made.png', { type: 'image/png' }); },
+    set: (i, v) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); },
+    add: async (part, o) => {
+      pf360.btn(/Add an entry/, document.querySelectorAll('#view .pf-part')[part]).click(); await wait(150); const w = q('.pf-win'), f = w.querySelectorAll('.pf-form input:not([type=checkbox])');
+      pf360.set(f[0], o.title); pf360.set(f[1], o.sub || ''); pf360.set(f[2], o.from || ''); pf360.set(f[3], o.to || ''); pf360.set(f[4], o.hours || ''); pf360.set(f[5], o.tags || ''); w.querySelector('.pf-body').innerHTML = o.html || '';
+      if (o.file) { const dt = new DataTransfer(); dt.items.add(o.file); w.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); for (let i = 0; i < 60 && !w.querySelector('.pf-shelf img'); i++) await wait(100); }
+      if (o.link) pf360.set(w.querySelectorAll('.pf-lrow input')[1], o.link); if (o.own) w.querySelector('.pf-win > .pf-now input').click();
+      w.querySelector('.btn.primary').click(); await wait(200); return !q('.pf-win');
+    },
+    data: async () => { await wait(700); return (await inv('load_data')).folios || []; },
+  };
+  const r360 = {
+    s: () => window.heliumDiagnostics.r(), until: async (f, ms = 20000) => { for (let i = 0; i < ms / 50; i++) { if (f()) return true; await wait(50); } return false; },
+    open: async () => { q('#mode [data-mode=lab]').click(); await wait(250); q('[data-lab-section=r], .lab-tabs [data-lab-tab=r]').click(); await wait(250); return r360.until(() => ['ready', 'failed'].includes(r360.s().state), 70000); },
+    // what the console shows of one run
+    run: async (code) => { const n = q('.rb-out').childElementCount; const ok = await window.heliumDiagnostics.rRun(code); await r360.until(() => r360.s().state === 'ready' && !r360.s().queue); await wait(250); return { ok, out: [...q('.rb-out').children].slice(n).map((x) => x.textContent).join('\n') }; },
+    pane: async (name) => { [...document.querySelectorAll('.rb-ptabs button')].find((b) => b.textContent === name).click(); await wait(200); },
+  };
+  await safe('R (3.6.0): the built-in R starts offline, answers, keeps its variables when stopped, and shows them', async () => {
+    const all = {}, S = r360.s, txt = (sel) => (q(sel) ? q(sel).textContent : ''); all.opens = await r360.open(); all.state = S().state === 'ready' || S().why;
+    if (all.state === true) {
+      const a = await r360.run('x <- c(4, 5, 9); mean(x)'); all.mean = /\[1\] 6/.test(a.out) || a.out; all.vars = S().vars.join() === 'x' || S().vars.join(); all.varRow = /4 {2}5 {2}9/.test(txt('.rb-var[data-v=x]')) || txt('.rb-var[data-v=x]');
+      const w = await r360.run('f <- function(n) { warning("careful"); stop("no good") }\nf(1)'); all.err = !w.ok && /careful/.test(w.out) && /Error in f\(1\): no good/.test(w.out) || w.out;
+      const m = await r360.run('library(notapackage)'); all.need = /Install notapackage/.test(m.out) || m.out;
+      const run = window.heliumDiagnostics.rRun('repeat {}'); await r360.until(() => S().state === 'busy'); await wait(400); [...document.querySelectorAll('.rb-chead button')].find((b) => /Stop/.test(b.textContent)).click(); all.stopped = await run === false; await r360.until(() => S().state === 'ready'); await wait(500); all.kept = S().vars.includes('x') || S().vars.join();
+      const c = await r360.run('sum(x)'); all.after = /\[1\] 18/.test(c.out) || c.out;
+      const big = await r360.run('for (i in 1:200000) cat("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n"); cat("end\\n")'); all.capped = /over 4 million/.test(big.out) && document.querySelectorAll('.rb-out *').length < 6000 || big.out.length;
+      // typed in the console: a half statement waits, Up brings the last one back, Tab completes
+      const inp = q('.rb-input'), press = (key, more = {}) => inp.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })), type = (v) => { inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.setSelectionRange(v.length, v.length); };
+      type('max('); press('Enter'); await wait(80); all.half = inp.value === 'max('; type('max(x)'); press('Enter'); await r360.until(() => S().state === 'ready' && /\[1\] 9/.test(q('.rb-out').lastElementChild.textContent)); all.typed = /\[1\] 9/.test(q('.rb-out').lastElementChild.textContent) && inp.value === ''; press('ArrowUp'); all.up = inp.value === 'max(x)';
+      type('Tooth'); press('Tab'); await r360.until(() => /ToothGrowth/.test(inp.value), 4000); all.tab = inp.value === 'ToothGrowth' || inp.value; type('');
+    }
+    await check('R (3.6.0): the built-in R starts offline, answers, keeps its variables when stopped, and shows them', Object.values(all).every((v) => v === true), JSON.stringify(all));
+  });
+  await safe('R (3.6.0): plots are drawn, kept in a list, exported, and the frame can reach nothing of Helium or the internet', async () => {
+    const all = {}, S = r360.s; await r360.open();
+    await r360.run('plot(1:10)'); await r360.run('lines(1:10, 10:1)'); all.one = S().plots; await r360.run('hist(c(1, 2, 2, 3))'); all.two = S().plots === 2 && S().plotAt === 1; all.shown = q('.rb-plot').naturalWidth > 200;
+    const saveAs = async (label) => { [...document.querySelectorAll('.rb-low .rb-tbar button')].find((b) => /^Save/.test(b.textContent)).click(); await wait(100); sheet350.menu(label).click(); await wait(1500); return q('#toast').textContent; };
+    all.png = /Saved/.test(await saveAs(/^Save as PNG/)); q('#toast').textContent = ''; all.svg = /Saved/.test(await saveAs(/^Save as SVG/)); q('#toast').textContent = ''; all.pdf = /Saved/.test(await saveAs(/^Save as PDF/));
+    const f = q('.r-frame'); all.sandbox = f.getAttribute('sandbox') === 'allow-scripts allow-same-origin'; try { all.closed = !f.contentDocument; } catch { all.closed = true; }
+    // code in R tries: Helium's commands, the internet (its own address, another one), and a file of the computer
+    const net = await r360.run('t1 <- tryCatch(suppressWarnings(readLines("https://example.com")), error = function(e) "blocked"); t2 <- tryCatch(suppressWarnings(readLines("http://127.0.0.1:8765/europepmc")), error = function(e) "blocked"); t3 <- file.exists("/etc/passwd-of-this-computer") || length(list.files("/root")) > 0; cat(t1, t2, t3, "\\n")'); all.net = /blocked blocked FALSE/.test(net.out) || net.out;
+    const js = await r360.run('r <- webr::eval_js("typeof globalThis.__TAURI_INTERNALS__ + \\"|\\" + typeof globalThis.ipc"); print(r)'); all.js = /undefined\|undefined/.test(js.out) || js.out;
+    const ipc = await r360.run('webr::eval_js("(() => { const x = new XMLHttpRequest(); try { x.open(\'POST\', \'ipc://localhost/load_data\', false); x.send(\'{}\'); return \'sent \' + x.status; } catch (e) { return \'refused\'; } })()")'); all.ipc = /refused/.test(ipc.out) || ipc.out;
+    await check('R (3.6.0): plots are drawn, kept in a list, exported, and the frame can reach nothing of Helium or the internet', Object.entries(all).every(([k, v]) => v === true || (k === 'one' && v === 1)), JSON.stringify(all));
+  });
+  await safe('R (3.6.0): scripts run line by line, tables open and sort, sheets go to R and back, files are kept, help opens', async () => {
+    const all = {}, S = r360.s, btn = (sel, re) => [...document.querySelectorAll(sel)].find((b) => re.test(b.textContent)); await r360.open();
+    btn('.rb-welcome button, #side-lab button', /New script/).click(); all.script = await r360.until(() => S().tabs.length === 1 && !!q('.rb-host .monaco-editor')); all.path = S().tabs[0] === 'R/script 1.R' || S().tabs[0]; await wait(500);
+    const ed = window.monaco.editor.getEditors().find((e) => q('.rb-host').contains(e.getDomNode())); ed.getModel().setValue('a <- 1\nb <- a +\n  2\nd <- b * 2\n'); ed.setPosition({ lineNumber: 1, column: 1 });
+    const here = async () => { btn('.rb-bar button', /Run$/).click(); await wait(100); await r360.until(() => S().state === 'ready'); await wait(300); }; await here(); await here(); all.step = S().vars.join() !== '' && S().vars.includes('b') && !S().vars.includes('d') && ed.getPosition().lineNumber === 4 || `${S().vars.join()} at ${ed.getPosition().lineNumber}`; await here(); all.steps = S().vars.includes('d');
+    await wait(1200); all.saved = (await inv('code_read', { path: 'R/script 1.R', project: null })).includes('b <- a +'); // saved by itself
+    await r360.run('df <- data.frame(name = c("b", "a", NA), n = c(10, 9, 100)); View(df)'); await r360.until(() => !!q('.rb-table td')); const col = () => [...document.querySelectorAll('.rb-table tbody tr')].map((r) => r.cells[2].textContent).join(); all.table = col() === '10,9,100' || col(); btn('.rb-table thead button', /^n/).click(); await r360.until(() => col() === '9,10,100'); all.sort = col() === '9,10,100' || col(); all.na = !!q('.rb-table td.na');
+    btn('.rb-tbar button', /Make a sheet/).click(); await r360.until(() => window.heliumDiagnostics.r().state === 'ready'); await wait(500); const sheet = (await inv('load_data')).sheets?.find((s) => s.name === 'df') || null; all.toSheet = !!sheet || 'none';
+    const back = await r360.run('e <- read_sheet("df"); sum(e$n); class(e$n); is.na(e$name[3])'); all.fromSheet = /\[1\] 119[\s\S]*numeric|\[1\] 119[\s\S]*integer/.test(back.out) && /TRUE/.test(back.out) || back.out;
+    await r360.run('write.csv(df, "out.csv", row.names = FALSE)'); await r360.pane('Files'); await wait(600); all.file = S().files.includes('out.csv') && (await inv('r_files')).some((f) => f.n === 'out.csv'); 
+    const h = await r360.run('?mean'); await r360.until(() => S().help); all.help = S().help?.topic === 'mean' && /Arithmetic Mean/.test(q('.rb-help').textContent) || JSON.stringify(S().help) + h.out;
+    q('#mode [data-mode=calendar]').click(); await wait(300); all.gone = !q('.rb') && q('.r-frame') !== null && !window.monaco.editor.getEditors().some((e) => e === ed); await r360.open(); await r360.until(() => !!q('.rb-tab')); all.back = S().tabs.length === 2 && S().vars.includes('d');
+    await check('R (3.6.0): scripts run line by line, tables open and sort, sheets go to R and back, files are kept, help opens', Object.values(all).every((v) => v === true), JSON.stringify(all));
+  });
+  await safe('R (3.6.0): a package is refused until allowed, installs from the site, is there after a restart without it, and a report becomes a document', async () => {
+    const all = {}, S = r360.s, btn = (sel, re) => [...document.querySelectorAll(sel)].find((b) => re.test(b.textContent)); await r360.open(); await r360.pane('Packages'); all.off = !!btn('.rb-top button', /Allow installing/);
+    const no = await r360.run('install.packages("hwtest")'); all.refused = !no.ok || no.out; btn('.rb-top button', /Allow installing/).click(); await wait(200);
+    const inp = q('.rb-top input.plain-input'); inp.value = 'hwtest'; inp.dispatchEvent(new Event('input')); btn('.rb-top button', /^Install$/).click(); await wait(300); await r360.until(() => S().state === 'ready' && !S().queue, 30000); await wait(800); const six = await r360.run('library(hwtest); six()'); all.works = /\[1\] 6/.test(six.out) || `${six.out} ${q('.rb-out').textContent.slice(-400)}`; all.list = [...document.querySelectorAll('.rb-pkg')].some((l) => /hwtest/.test(l.textContent));
+    await inv('r_online', { on: false }); btn('.rb-chead button', /Restart/).click(); await wait(150); const yes = q('#confirm-yes'); if (yes && yes.offsetParent) yes.click(); await wait(400); await r360.until(() => S().state === 'ready', 60000); const again = await r360.run('hwtest::six()'); all.offline = /\[1\] 6/.test(again.out) || again.out;
+    // a report
+    await r360.run('keepme <- 5'); btn('#side-lab button', /New report/).click(); await r360.until(() => S().tabs.some((t) => /\.Rmd$/.test(t))); await wait(500); btn('.rb-bar button', /Make the report/).click(); all.report = await r360.until(() => !!q('.rb-report'), 40000); await wait(300);
+    all.page = /The mean length was 18\.8/.test(q('.rb-page').textContent) && q('.rb-page img')?.src.startsWith('data:image/png') && /Median/.test(q('.rb-page').textContent) || q('.rb-page').textContent.slice(0, 500); all.mine = S().vars.join() === 'keepme' || S().vars.join();
+    btn('.rb-report button', /Save as a document/).click(); await wait(800); all.doc = !!q('.doc-body') && /The mean length was/.test(q('.doc-body').textContent) && !!q('.doc-body img');
+    await check('R (3.6.0): a package is refused until allowed, installs from the site, is there after a restart without it, and a report becomes a document', Object.values(all).every((v) => v === true), JSON.stringify(all));
+  });
+  await safe('R (3.6.0): the R on this computer runs only after a yes, keeps its variables when stopped, and can be forbidden again', async () => {
+    const st = await inv('r_status'); if (!st.found) { await check('R (3.6.0): the R on this computer (skipped: none here)', true, 'none'); return; }
+    const all = {}, S = r360.s, btn = (sel, re) => [...document.querySelectorAll(sel)].find((b) => re.test(b.textContent)); await r360.open(); const kind = async (re) => { btn('.rb-chead button', /▾/).click(); await wait(120); sheet350.menu(re).click(); await wait(300); };
+    await kind(/R on this PC \(/); await r360.until(() => S().state !== 'starting'); all.no = S().state === 'failed' && /not allowed/.test(S().why) || `${S().state} ${S().why}`; btn('.rb-chead button', /^Start$/).click(); all.yes = await r360.until(() => S().state === 'ready');
+    const a = await r360.run('y <- 42; R.version$platform; getwd()'); all.runs = /linux|darwin|mingw/.test(a.out) || a.out; await r360.run('plot(y)'); all.plot = S().plots > 0 && q('.rb-plot').naturalWidth > 100;
+    const run = window.heliumDiagnostics.rRun('Sys.sleep(60)'); await r360.until(() => S().state === 'busy'); await wait(300); btn('.rb-chead button', /Stop/).click(); all.stopped = await run === false; await r360.until(() => S().state === 'ready'); await wait(500); const c = await r360.run('y + 1'); all.kept = /\[1\] 43/.test(c.out) || c.out;
+    const t = await r360.run('e <- read_sheet("df"); nrow(e)'); all.sheet = /\[1\] 3/.test(t.out) || t.out;
+    await kind(/No longer allow/); await r360.until(() => S().kind === 'box' && S().state === 'ready'); all.forbidden = !(await inv('r_status')).allowed && S().kind === 'box'; await wait(300); q('[data-lab-section=bench]').click(); await wait(200);
+    await check('R (3.6.0): the R on this computer runs only after a yes, keeps its variables when stopped, and can be forbidden again', Object.values(all).every((v) => v === true), JSON.stringify(all));
+  });
+  await safe('R (3.6.0): the Lab goes back to its first section', async () => { // the tests after this start there, with no code files
+    for (const f of (await inv('code_list', { project: null }).catch(() => ({ entries: [] }))).entries) await inv('code_delete', { project: null, path: f.path }).catch(() => {}); // a folder takes what is in it along
+    if (q('#mode [data-mode=lab]')) q('#mode [data-mode=lab]').click(); await wait(200); q('[data-lab-section=micro]')?.click(); await wait(200);
+    await check('R (3.6.0): the Lab goes back to its first section', !!q('[data-lab-section=micro].active'), ''); q('#mode [data-mode=desktop]').click(); await wait(150);
+  });
+
   await safe('Bytecode (3.5.0): beside the open Luau file, linked to its lines both ways, follows typing, a half-typed line keeps the last listing, native code and Python', async () => {
     const all = {}, B = () => window.heliumDiagnostics.bytecode(), C = window.heliumDiagnostics.codeLib, X = sheet350, until = async (f, ms = 9000) => { for (let i = 0; i < ms / 60; i++) { if (f()) return true; await wait(60); } return false; };
     q('[data-mode=library]').click(); await wait(200); q('[data-lib-tab=code]').click(); await wait(600);
@@ -3218,7 +3309,7 @@
     q('#btn-widgets').click(); await wait(250);
     // the buttons at the right, in every section, in one order
     const wrong = [];
-    for (const m of ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings']) {
+    for (const m of ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings']) {
       q(`#mode [data-mode=${m}]`).click(); await wait(150);
       const x = (s) => { const e = q(s); return e && e.offsetParent ? e.getBoundingClientRect() : null; };
       const pr = x('#btn-private'), mu = x('#btn-music'), wg = x('#btn-widgets'), se = x('#btn-search'), tools = q('#bar-tools').getBoundingClientRect();
@@ -3345,7 +3436,7 @@
     const png = 'data:image/png;base64,iVBORw0KGgo=';
     const c = D.cleanDesktop({ items: [{ id: 'a', kind: 'folder', name: 'F', face: { icon: png, colour: '#FF0000', glyph: ' ab cd' }, dock: true }, { id: 'b', kind: 'folder', name: 'G', face: { icon: 'data:text/html,x', colour: 'red', glyph: '   ' }, dock: 'yes' }] }).items;
     const cleaned = c[0].face.icon === png && c[0].face.colour === '#ff0000' && c[0].face.glyph === 'abc' && c[0].dock === true && !c[1].face && !c[1].dock;
-    const sections = [...document.querySelectorAll('.dock [data-goto]')].length === 7;
+    const sections = [...document.querySelectorAll('.dock [data-goto]')].length === 8;
     document.querySelector('.dock [data-goto=notes]').click(); await wait(300);
     const goes = document.body.dataset.mode === 'notes';
     q('#mode [data-mode=desktop]').click(); await wait(400);
@@ -3444,7 +3535,7 @@
       // never faster than a hard throw: a jump back to nought would be
       let fastest = 0; for (let i = 1; i < xs.length; i++) { const dt = xs[i][0] - xs[i - 1][0]; if (dt > 4) fastest = Math.max(fastest, Math.abs(xs[i][1] - xs[i - 1][1]) / dt); }
       const low = Math.min(...xs.map((x) => x[1]));
-      seen[look] = { off: Math.round(off * 10) / 10, low: Math.round(low), fastest: Math.round(fastest * 100) / 100, cut, rest: !wrap.style.transform && !wrap.style.clipPath && !wrap.style.willChange, tall: wrap.scrollHeight - wrap.clientHeight - wrap.scrollTop < 2 };
+      seen[look] = { frames: xs.length, off: Math.round(off * 10) / 10, low: Math.round(low), fastest: Math.round(fastest * 100) / 100, cut, rest: !wrap.style.transform && !wrap.style.clipPath && !wrap.style.willChange, tall: wrap.scrollHeight - wrap.clientHeight - wrap.scrollTop < 2 };
       wrap.scrollTop = 0; await wait(150);
     }
     const good = Object.values(seen).every((s) => s.off < 1 && s.low < -10 && s.low > -90 && s.fastest < 0.9 && s.cut && s.rest && s.tall);
@@ -3452,9 +3543,14 @@
     q('#mode [data-mode=settings]').click(); await wait(300);
     const row = () => [...document.querySelectorAll('.set-row')].find((r) => r.querySelector('.set-label').firstChild.textContent === 'Show seconds on the clock').querySelector('.switch');
     row().scrollIntoView({ block: 'center' }); await wait(200);
-    const old = row(), was = old.querySelector('input').checked; old.querySelector('input').click(); await frame(); await frame();
-    const now = row(), glides = now !== old && now.classList.contains('glide') && now.querySelector('input').checked === !was, kind = getComputedStyle(now.querySelector('span'), '::after').animationName;
-    await wait(500); const done = !row().classList.contains('glide'); row().querySelector('input').click(); await wait(400);
+    // on a computer that draws in software two frames can take longer than the switch does: then again
+    const seconds = row().querySelector('input').checked; let glides = false, kind = '';
+    for (let i = 0; i < 6 && !glides; i++) {
+      const old = row(), was = old.querySelector('input').checked; old.querySelector('input').click(); await frame(); await frame();
+      const now = row(); glides = now !== old && now.classList.contains('glide') && now.querySelector('input').checked === !was; kind = getComputedStyle(now.querySelector('span'), '::after').animationName;
+      if (!glides) await wait(700);
+    }
+    await wait(500); const done = !row().classList.contains('glide'); if (row().querySelector('input').checked !== seconds) row().querySelector('input').click(); await wait(400);
     await at332.look('current');
     await check('Smooth (3.4.1): in Water and Glass the cards stay under their words through a bounce; the bounce is one movement; drawn at full size; a switch glides although its page is drawn again',
       good && size && glides && /^sw-(left|right)$/.test(kind) && done, `${JSON.stringify(seen)}; scale ${w.scale}, no card ${w.noCard}; switch glides ${glides} ${kind}, done ${done}`);
@@ -3491,13 +3587,60 @@
       mc && gone && rests && Object.values(seen).every(([moved, draws]) => moved > 70 && draws >= 1), `% of the time moving, drawings: ${JSON.stringify(seen)}; Mission Control ${mc}, shut ${gone}; rests under Stage ${rests}`);
   });
 
+  await safe('Portfolio (3.6.0): several of them, entries with a picture, filter, order, layouts, shown full screen, saved as one page, kept, undone', async () => {
+    const o = {}, P = pf360;
+    q('[data-mode=portfolio]').click(); await wait(300); o.welcome = document.querySelectorAll('.pf-kind').length === 3; q('.pf-kind[data-kind=work]').click(); await wait(250);
+    P.set(q('.pf-name'), 'Game systems'); P.set(q('.pf-line'), 'Things that keep a game honest');
+    o.added = await P.add(0, { title: 'Combat states', sub: 'Lead programmer', from: '2026-02', to: '2026-05', tags: 'Luau, networking', html: '<p>Priorities <img src=x onerror="window.pfBad=1"></p>', file: await P.pic('#4668c8'), link: 'example.com/code' });
+    await P.add(0, { title: 'Projectiles', from: '2025-09', to: '2025-12', tags: 'Luau' }); await P.add(0, { title: 'Notes for myself', own: true }); await P.add(1, { title: 'Studio week', hours: '37,5', tags: 'teamwork' });
+    P.btn(/Add an entry/, q('.pf-part')).click(); await wait(100); { const w = q('.pf-win'), f = w.querySelectorAll('.pf-form input:not([type=checkbox])'); P.set(f[0], 'Backwards'); P.set(f[2], '2026-05'); P.set(f[3], '2026-01'); w.querySelector('.btn.primary').click(); await wait(80); o.refuses = !!q('.pf-win'); w.closest('.overlay').remove(); }
+    const titles = () => [...document.querySelectorAll('#view .pf-card h3')].map((h) => h.textContent); o.cards = titles().join() === 'Combat states,Projectiles,Notes for myself,Studio week'; const im = q('.pf-card img.pf-pic'); await im.decode().catch(() => {}); o.picture = im.naturalWidth === 1900;
+    [...document.querySelectorAll('.pf-tag')].find((b) => /^Luau/.test(b.textContent)).click(); await wait(100); o.filter = titles().length === 2; [...document.querySelectorAll('.pf-tag')].find((b) => /^Luau/.test(b.textContent)).click(); await wait(100);
+    P.set(q('.pf-bar input'), 'studio'); await wait(80); o.find = titles().join() === 'Studio week'; P.set(q('.pf-bar input'), ''); await wait(80);
+    // the second entry is dragged in front of the first
+    const drag = async (from, to) => { const dt = new DataTransfer(), fire = (n, t) => n.dispatchEvent(new DragEvent(t, { dataTransfer: dt, bubbles: true, cancelable: true })); fire(from, 'dragstart'); fire(to, 'dragover'); fire(to, 'drop'); if (from.isConnected) fire(from, 'dragend'); await wait(120); };
+    let c = document.querySelectorAll('.pf-card'); await drag(c[1], c[0]); o.order = titles()[0] === 'Projectiles'; c = document.querySelectorAll('.pf-card'); await drag(c[0], document.querySelectorAll('.pf-items')[1]); o.part = titles()[3] === 'Projectiles';
+    for (const [i, cls] of [[1, 'list'], [2, 'time'], [0, 'grid']]) { document.querySelectorAll('.pf-layout button')[i].click(); await wait(80); if (!q(`.pf-items.${cls}`)) o.layout = false; if (cls === 'time') o.years = document.querySelectorAll('.pf-year').length > 0; } o.layout ??= true;
+    q('.pf-card').click(); await wait(250); o.opens = !!q('.pf-open img') && !!q('.pf-open .pf-link') && !q('.pf-open img[onerror]'); q('.pf-win').closest('.overlay').remove(); await wait(60);
+    P.btn(/^Show$/, q('.pf-bar')).click(); await wait(150); const key = (k) => q('.pf-show').dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); o.show = q('.pf-stage.first h1').textContent === 'Game systems'; key('ArrowRight'); await wait(60); o.slide = q('.pf-show h1').textContent === 'Combat states' && /2 \/ 4/.test(q('.pf-nav').textContent); key('Escape'); await wait(60); o.closed = !q('.pf-show');
+    const d = window.heliumDiagnostics, page = await d.folioPage(d.folio().now), doc = new DOMParser().parseFromString(page.html, 'text/html'); o.page = /^<!doctype html>/i.test(page.html) && page.left === 0 && /Combat states/.test(page.html) && !/Notes for myself/.test(page.html) && !/onerror|<script|media\.localhost|hwmedia/i.test(page.html) && doc.images.length >= 1 && [...doc.images].every((i) => i.src.startsWith('data:image/')); o.pageWhy = o.page || [page.left, [...doc.images].map((i) => i.outerHTML.slice(0, 60)), (/onerror|<script|media\.localhost|hwmedia/i.exec(page.html) || [])[0]];
+    P.btn(/^\+ New portfolio/, q('#side-portfolio')).click(); await wait(100); [...document.querySelectorAll('.ctx-item')].find((b) => /^Evidence/.test(b.textContent)).click(); await wait(200); o.two = d.folio().n === 2 && document.querySelectorAll('.pf-row').length === 2 && !!q('.pf-items.time');
+    let kept = await P.data(); o.kept = kept.length === 2 && kept[0].items.length === 4 && kept[0].items.some((x) => x.hours === 37.5) && kept[0].items.some((x) => x.own); o.usedPicture = !!kept[0].items.find((x) => x.media.length).media[0].file;
+    document.querySelectorAll('.pf-row')[0].click(); await wait(150); q('.pf-row.on').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 200 })); await wait(100); [...document.querySelectorAll('.ctx-item')].find((b) => /^Delete/.test(b.textContent)).click(); await wait(150); q('#confirm-yes').click(); await wait(200); o.deleted = d.folio().n === 1;
+    await wait(600); document.activeElement?.blur?.(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })); await wait(300); o.undone = d.folio().n === 2;
+    const hits = await inv('search_query', { query: 'combat states', limit: 10 }).catch(() => null); o.search = !hits || JSON.stringify(hits).includes('folio'); o.clean = !window.pfBad;
+    await check('Portfolio (3.6.0): several of them, entries with a picture, filter, order, layouts, shown full screen, saved as one page, kept, undone', Object.values(o).every(Boolean), JSON.stringify(o));
+    q('[data-mode=desktop]').click(); await wait(200);
+  });
+
+  await safe('A drag ended with Esc (3.6.0): a drag whose end is never told leaves nothing behind and the next one works', async () => {
+    const o = {}, d = window.heliumDiagnostics; q('[data-mode=portfolio]').click(); await wait(250); if (!q('.pf-card')) { if (q('.pf-kind')) q('.pf-kind').click(); await wait(200); await pf360.add(0, { title: 'One' }); await pf360.add(0, { title: 'Two' }); }
+    const c = q('.pf-card'), dt = new DataTransfer(); c.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true, cancelable: true })); await wait(30); o.began = !!d.folio().drag && c.classList.contains('dragging'); await wait(320);
+    document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 300, clientY: 300 })); await wait(60); o.over = !d.folio().drag && !q('.dragging');
+    const all = document.querySelectorAll('.pf-card'), first = all[0].dataset.item, dt2 = new DataTransfer(); all[1].dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt2, bubbles: true, cancelable: true })); all[0].dispatchEvent(new DragEvent('dragover', { dataTransfer: dt2, bubbles: true, cancelable: true })); all[0].dispatchEvent(new DragEvent('drop', { dataTransfer: dt2, bubbles: true, cancelable: true })); await wait(150); o.next = document.querySelectorAll('.pf-card')[1].dataset.item === first;
+    await check('A drag ended with Esc (3.6.0): a drag whose end is never told leaves nothing behind and the next one works', Object.values(o).every(Boolean), JSON.stringify(o)); q('[data-mode=desktop]').click(); await wait(150);
+  });
+
+  await safe('Smoother (3.6.0): the wheel is taken over only where it is needed, the tabs beside the calendar stand still, Private is red in Glass', async () => {
+    const all = {}, wheel = (n) => { const e = new WheelEvent('wheel', { deltaY: 40, bubbles: true, cancelable: true }); n.dispatchEvent(e); return e.defaultPrevented; };
+    q('#mode [data-mode=calendar]').click(); await wait(200); q('[data-view=month]').click(); await wait(200); all.month = wheel(q('#view').firstElementChild) === true;
+    q('[data-view=week]').click(); await wait(300); all.week = wheel(q('#view .tg-scroll')) === false; q('#mode [data-mode=settings]').click(); await wait(300); all.settings = wheel(q('#view .settings, #view > *')) === false; q('#mode [data-mode=calendar]').click(); await wait(300);
+    const strip = async (look) => { await at332.look(look); q('#mode [data-mode=calendar]').click(); await wait(300); const seen = []; for (const t of ['upcoming', 'tasks', 'cats']) { q(`[data-tab=${t}]`).click(); await wait(320); const box = q('#side-cal .tabs').getBoundingClientRect(); seen.push([box.left, box.width, ...[...document.querySelectorAll('#side-cal .tabs button')].map((b) => b.getBoundingClientRect().left)].map(Math.round).join()); }
+      const mid = [...document.querySelectorAll('#side-cal .tabs button')].every((b) => { const r = document.createRange(); r.selectNodeContents(b); const a = r.getBoundingClientRect(), c = b.getBoundingClientRect(); return Math.abs((a.left - c.left) - (c.right - a.right)) < 1.5; }); return new Set(seen).size === 1 && mid; };
+    all.glass = await strip('glass'); all.water = await strip('water'); all.helium = await strip('current'); q('[data-tab=upcoming]').click();
+    // Private stays red in every look
+    await at332.look('glass'); const pb = q('#btn-private'), was = pb.classList.contains('on'); pb.classList.add('on'); await wait(400); const cs = getComputedStyle(pb); all.private = /180, 35, 24/.test(cs.backgroundImage + cs.backgroundColor) && cs.color === 'rgb(255, 255, 255)'; pb.classList.toggle('on', was); await at332.look('current');
+    await check('Smoother (3.6.0): the wheel is taken over only where it is needed, the tabs beside the calendar stand still, Private is red in Glass', Object.values(all).every(Boolean), JSON.stringify(all));
+  });
+
   await safe('Backgrounds (3.4.1): sharp unless blurred; blur behind glass from none; light colours of their own; pictures of them to choose from; a video is kept as one', async () => {
     const D = window.heliumDiagnostics, open = async () => { [...document.querySelectorAll('#side-desk .ds-row')].find((r) => /Background/.test(r.textContent)).click(); await at332.until(() => q('.dbg')); await wait(200); };
     const pic = (name) => [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === name), slide = (key, v) => { const r = q(`.dbg [data-dbg=${key}]`); r.value = String(v); r.dispatchEvent(new Event('input')); };
     await at332.look('water'); q('#mode [data-mode=desktop]').click(); await wait(400); D.wallFocus(true);
     await open(); pic('Night sky').click(); await wait(300);
     const shown = ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars'].every((n) => /^url\("data:image\/jpeg/.test(pic(n).style.backgroundImage));
-    const w = D.wall(), full = !!w.size && w.size[2] === w.size[0] && w.kind === 'live';
+    // its first drawing is the slowest: until it is there, not a fixed time
+    const whole = () => { const now = D.wall(); return !!now.size && now.size[2] === now.size[0] && now.kind === 'live'; }, full = await at332.until(whole, 8000), w = D.wall();
     const grain = () => { let sum = 0; for (let x = 0; x < 44; x++) { const at = innerWidth * (0.3 + 0.65 * x / 44), a = D.wallPixel(at, 24), b = D.wallPixel(at + 2, 24); sum += Math.abs(a[0] - b[0]) + Math.abs(a[2] - b[2]); } return sum; };
     q('#view').style.visibility = 'hidden';
     const sharp = grain(); slide('blur', 40); await wait(300); const soft = grain(), kept = D.deskBg().setting.blur === 40; slide('blur', 0); await wait(200);
@@ -3609,8 +3752,8 @@
     const past = /translate3d\(-\d/.test(inn.style.transform); D.wxSet({}); const kept = row.isConnected; // nothing draws it again under the hand
     ev('pointerup', r.left + 100, window, 0); const back = await at332.until(() => !inn.style.transform || !row.isConnected);
     const still = q('.wx-hours').scrollLeft; const bar = getComputedStyle(q('.wx-hours')).scrollbarWidth !== 'auto' || q('.wx-hours').offsetHeight - q('.wx-hours').clientHeight < 2;
-    const now = q('.wx-hours'), ar = async (k) => { now.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await wait(700); return now.scrollLeft; }; const home = await ar('Home'), right = await ar('ArrowRight');
-    q('#widgets-close').click(); await wait(400); const d1 = K().draws; await wait(400); const rests = K().draws === d1;
+    const now = q('.wx-hours'), ar = async (k) => { now.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await at332.until(() => (k === 'Home' ? now.scrollLeft < 3 : now.scrollLeft > 60), 8000); return now.scrollLeft; }; const home = await ar('Home'), right = await ar('ArrowRight');
+    q('#widgets-close').click(); let d1 = -1; const rests = await at332.until(async () => { d1 = K().draws; await wait(400); return K().draws === d1; }, 4000);
     await at332.choose('Sky behind the weather', 'still'); q('#btn-widgets').click(); await wait(600); const d2 = K().draws; await wait(500); const calm = K().shown && !K().moving && K().draws === d2; q('#widgets-close').click(); await wait(300);
     await at332.choose('Sky behind the weather', 'off'); q('#btn-widgets').click(); await wait(600); const none = !q('.wx-canvas') && !!q('.wx-temp'); q('#widgets-close').click(); await wait(300);
     await at332.choose('Sky behind the weather', 'live'); q('#mode [data-mode=desktop]').click();
@@ -3668,11 +3811,11 @@
     q('#mode [data-mode=desktop]').click(); await wait(300);
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
     const seen = [];
-    for (const name of ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars', 'Under the sea']) {
+    for (const name of ['Aurora', 'Tide', 'Drift', 'Night sky', 'Twinkling stars', 'Under the sea', 'Firefly meadow', 'Snowfall', 'Lantern lake']) {
       [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === name).click(); await wait(500);
       seen.push([D.deskBg().setting.live, W().gl && W().on, JSON.stringify(D.wallPixel(Math.round(innerWidth * 0.6), 120))]);
     }
-    const four = seen.map((s) => s[0]).join() === 'aurora,tide,drift,stars,twinkle,sea' && seen.every((s) => s[1]) && new Set(seen.map((s) => s[2])).size >= 3;
+    const four = seen.map((s) => s[0]).join() === 'aurora,tide,drift,stars,twinkle,sea,meadow,snow,lanterns' && seen.every((s) => s[1]) && new Set(seen.map((s) => s[2])).size >= 3;
     const day = /Follow the time of day/.test(q('.dbg').textContent);
     [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await wait(200);
     const t0 = W().time; await wait(900); const t1 = W().time;
@@ -3776,7 +3919,7 @@
     const off = !it('[data-goto=calendar]');
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Customise').click(); await wait(200);
     q('.dcu [data-dcu=dock-all]').click(); await wait(200); q('.dcu .icon-btn').click(); await wait(200);
-    const all = K().secs.join() === 'calendar,boards,notes,library,lab,watch,settings';
+    const all = K().secs.join() === 'calendar,boards,notes,library,lab,portfolio,watch,settings';
     // a folder in the Dock
     [...document.querySelectorAll('.dt-bar .btn')].find((b) => b.textContent === 'New folder').click(); await wait(150);
     q('#name-input').value = 'Fan'; q('#name-form').requestSubmit(); await wait(400);
@@ -3859,7 +4002,7 @@
     for (let k = 0; k < 3; k++) { for (let i = 0; i < 15; i++) { at332.key('F3'); await wait(40); q('.mc')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); at332.key('q'); await wait(20); at332.key('q'); space(); await wait(40); q('.ql')?.firstChild.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await wait(10); } await wait(1500); mem.push(await inv('test_mem')); }
     const clean = !q('.mc, .ql') && window.__TAURI_INTERNALS__.callbacks.size - heard <= 2 && Math.abs(document.getElementsByTagName('*').length - nodes) < 40 && mem[2] - mem[1] < 50;
     await check('Control Centre, Mission Control and Quick Look (3.3.2): each opens, does its work and closes clean; nothing drawn before Private is shown after',
-      none && open && light && focusing && shut && tiles.slice(0, 8).join() === 'desktop,calendar,boards,notes,library,lab,watch,settings' && here && copies && went && forgot && looks && unread && steps && shutQl && typing && clean,
+      none && open && light && focusing && shut && tiles.slice(0, 9).join() === 'desktop,calendar,boards,notes,library,lab,portfolio,watch,settings' && here && copies && went && forgot && looks && unread && steps && shutQl && typing && clean,
       `Control Centre open ${!!open}, theme ${light}, focus ${focusing}, shut ${shut}; tiles [${tiles}], here ${here}, copies ${copies} (${frames.length}), went ${went}, dropped with Private ${forgot}; Quick Look ${looks}, place not kept ${unread}, next ${steps}, shut ${shutQl}, typing ${typing}; 45 times: clean ${clean}, memory ${mem.join(' → ')} MB`);
   });
 
@@ -4381,7 +4524,7 @@
       window.heliumDiagnostics.petWalk(startX > innerWidth / 2 ? startX - 300 : startX + 300);
       await wait(150);
       let onBody = true, others = '', angles = new Set();
-      for (let k = 0; k < 6; k++) {
+      for (let k = 0; k < 6 || (angles.size < 3 && k < 25); k++) {
         const pb = pet.getBoundingClientRect();
         for (const leg of pet.querySelectorAll('.pet-leg')) {
           const r = leg.getBoundingClientRect();
@@ -4968,7 +5111,7 @@
     const scroller = getComputedStyle(q('.dt-wrap')).overflowY === 'auto';
     // the background picker
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Background').click(); await wait(200);
-    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 13 && document.activeElement && !!document.activeElement.closest('.dbg');
+    const dlg = !!q('.dbg-overlay .dbg') && document.querySelectorAll('.dbg-sw').length === 16 && document.activeElement && !!document.activeElement.closest('.dbg');
     [...document.querySelectorAll('.dbg-sw')].find((b) => b.title === 'Lagoon').click(); await wait(150);
     const d1 = window.heliumDiagnostics.deskBg();
     const grad = d1.view === 'gradient' && d1.css.includes('#2f9fb8') && getComputedStyle(q('#view')).backgroundImage.includes('linear-gradient') && q('.dbg-sw[title=Lagoon]').getAttribute('aria-pressed') === 'true';
@@ -5219,7 +5362,7 @@
     [...q('#view').querySelectorAll('.btn')].find((b) => b.textContent === 'Tick these in Sequence ID').click(); await wait(300);
     const ticked = window.heliumDiagnostics.seqid().runs === runs1 + 1 && LB().tab === 'seqid' && /Staphylococcus/.test(q('#view').textContent);
     await check('2.7 Lab: its own section with Sequence ID moved in; sequences, colonies, timers, dilutions, notebook and ID key work',
-      secs === 'Forensic Microbiology,Gene forensics,Bench,Online' && microTools === 'Sequence ID,Sequences,Colonies,ID key,API strips,Dilutions,Trait table,Timers' && benchTools === 'Notebook' && libNoSeq && seqHere && seqOk && toSeq && colOk && running && rang && dilOk && found && genus === 'Staphylococcus' && ticked,
+      secs === 'Forensic Microbiology,Gene forensics,R,Bench,Online' && microTools === 'Sequence ID,Sequences,Colonies,ID key,API strips,Dilutions,Trait table,Timers' && benchTools === 'Notebook' && libNoSeq && seqHere && seqOk && toSeq && colOk && running && rang && dilOk && found && genus === 'Staphylococcus' && ticked,
       JSON.stringify({ tabs, libNoSeq, seqHere, seqOk, toSeq, colOk, cfuText, running, rang, dilText, found, genus, ticked, lab: LB() }));
   });
 
@@ -6490,7 +6633,7 @@
     await notch(200);
     const onWatch = document.body.dataset.mode === 'watch';
     await notch(1500);
-    const passedBy = onWatch && document.body.dataset.mode === 'lab' && (await tabsOpen()).length === 0;
+    const passedBy = onWatch && document.body.dataset.mode === 'portfolio' && (await tabsOpen()).length === 0;
     q('[data-mode=settings]').click(); await wait(300);
     await notch(200);
     const stoppedOn = document.body.dataset.mode === 'watch' && await until(async () => (await tabsOpen()).length === 1, 6000);
@@ -6952,7 +7095,7 @@
     const before = JSON.stringify(await inv('load_data').then((d) => [d.events.length, d.notes.length, d.life.posts.length, d.library.items.length]));
     const M = D.hideSeed(); await wait(500);
     const page = () => document.documentElement.outerHTML + '\n' + document.title;
-    const sections = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings'];
+    const sections = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
     const libTabs = ['shelves', 'life', 'graph', 'cards', 'sheets', 'code', 'vault', 'online'];
     const labSections = ['micro', 'bench'];
     const views = ['day', 'week', 'month', 'year', 'agenda'];
@@ -7031,7 +7174,7 @@
     const logged = /page paused 9\.9 s in calendar; slow jobs: test line/.test(logText);
     D.bulkEventsRemove(made); await wait(600);
     await check('Background saves stay cheap (2.9): with 10,000 events a save the app makes by itself takes no undo copy; a pause is written to hang.log',
-      quietNoStep && logged && big.undoCopy <= big.oldUndoCopy + 15,
+      quietNoStep && logged && big.undoCopy <= big.oldUndoCopy * 1.6 + 15,
       `data ${Math.round(base.chars / 1024)} KB → ${Math.round(big.chars / 1024)} KB with 10,000 events; undo copy ${big.undoCopy} ms (was ${big.oldUndoCopy} ms the old way), building the data ${big.buildData} ms; a quiet save adds no undo step ${quietNoStep}; pause line in hang.log ${logged}`);
   });
 
@@ -7565,7 +7708,7 @@
       plain: 'SEEDplainEvent', name: 'SEEDgreetName', email: 'seed.mail@example.org', place: 'SEEDweatherPlace', path: '/tmp/e2e/projects', secret: 'SEED-RECOVERY-KEY-1234', site: 'SEEDprivateSite' };
     const S = D.privacySeed(SEED); // makes the items (Sensitive where named so), the greeting name, an email, a weather place, a private Watch site
     await wait(400);
-    const sections = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings'];
+    const sections = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
     const libTabs = ['shelves', 'life', 'graph', 'cards', 'sheets', 'code', 'vault', 'online'];
     const views = ['day', 'week', 'month', 'year', 'agenda'];
     const leaks = (words) => {

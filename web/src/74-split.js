@@ -7,10 +7,10 @@
   // Ownership: splitUI.parts holds the frames; closing one stops it first (its listeners, tabs and
   // editors go), then copies the shared data into this page's own objects, so nothing keeps the
   // closed page alive in memory. The drag layer exists only while something is dragged.
-  const SPLIT_MODES = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'watch', 'settings'];
+  const SPLIT_MODES = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
   // the data every part shares with the host, by reference
   const SPLIT_SHARED = ['events', 'categories', 'workspaces', 'pages', 'notes', 'links', 'alarms', 'reminders', 'strokes', 'stopwatch', 'weather', 'online', 'library', 'life', 'flash', 'focus', 'focusLog',
-    'lit', 'downloads', 'seqRuns', 'lab', 'habits', 'templates', 'sheets', 'desktop', 'settings', 'hideUncat'];
+    'lit', 'downloads', 'seqRuns', 'lab', 'habits', 'templates', 'folios', 'sheets', 'desktop', 'settings', 'hideUncat'];
   // where a section was, kept with the host so a part opens where you left that section
   const SPLIT_PLACE = { calendar: ['view', 'tab'], boards: ['boardId', 'projectId', 'projTab'], notes: ['notesView'] };
   const SPLIT_DRAG_PX = 7; // how far a press moves before it is a drag
@@ -291,7 +291,7 @@
         }
         splitDragMove(ev.clientX, ev.clientY);
       };
-      const done = (ev) => { document.removeEventListener('pointermove', move, true); document.removeEventListener('pointerup', done, true); document.removeEventListener('pointercancel', stop, true); document.removeEventListener('keydown', esc, true); setTimeout(() => node.removeEventListener('click', swallow, true), 60); if (splitUI.drag) splitDragEnd(ev.type === 'pointerup'); };
+      const done = (ev) => { document.removeEventListener('pointermove', move, true); document.removeEventListener('pointerup', done, true); document.removeEventListener('pointercancel', stop, true); document.removeEventListener('keydown', esc, true); dragSwallowEnd(node, swallow, ev.type === 'cancel'); if (splitUI.drag) splitDragEnd(ev.type === 'pointerup'); };
       const stop = () => { if (splitUI.drag) splitUI.drag.drop = null; done({ type: 'cancel' }); };
       const esc = (ev) => { if (ev.key === 'Escape' && splitUI.drag) { ev.preventDefault(); ev.stopImmediatePropagation(); stop(); } };
       document.addEventListener('pointermove', move, true);

@@ -13,6 +13,7 @@
       b.onclick = () => { action.fn(); t.hidden = true; };
       t.append(b);
     }
+    t.classList.toggle('over-dock', !!document.querySelector('.dock')); // lies above the Dock
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (t.hidden = true), 6000);
@@ -23,12 +24,13 @@
   const mainDelta = (e) => (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY);
 
   // Turns wheel movement into whole steps: one per mouse-wheel notch, and a calm rate on touchpads
-  function wheelStepper(onStep) {
+  // free: the wheel's own scroll is left alone (a listener that may not stop it)
+  function wheelStepper(onStep, free) {
     let acc = 0, lastEvent = 0, lastStep = 0;
     return (e) => {
       const d = px(e, mainDelta(e));
       if (!d) return;
-      e.preventDefault();
+      if (!free) e.preventDefault();
       const now = performance.now();
       if (now - lastEvent > 250) acc = 0;
       lastEvent = now;
@@ -44,6 +46,7 @@
   // can this element scroll further in the direction the wheel is going?
   const canScroll = (n, d) => (d > 0 ? n.scrollTop + n.clientHeight < n.scrollHeight - 1 : n.scrollTop > 0);
 
+  let wheelMode = () => {}; // called at every redraw
   function wireWheel() {
     const opts = { passive: false };
     const calStep = wheelStepper((dir) => shift(dir));
@@ -67,7 +70,8 @@
       setTab(loopStep(TABS, Math.max(0, TABS.indexOf(state.tab)), dir));
     }), opts);
 
-    $('#view').addEventListener('wheel', (e) => {
+    const calFree = wheelStepper((dir) => shift(dir), true);
+    const taken = (e) => {
       if (e.ctrlKey) return; // leave pinch / ctrl+wheel zoom alone
       // Boards: the wheel scrolls sideways through the lists, unless a list's own cards can still scroll
       if (state.mode === 'boards') {
@@ -91,9 +95,23 @@
         if (year && !e.shiftKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && canScroll(year, e.deltaY)) return;
         return calStep(e);
       }
-      // Day / week: the wheel scrolls the hours; over the day headers, sideways, or with Shift it changes week/day
-      if (e.target.closest('.tg-head') || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) calStep(e);
-    }, opts);
+    };
+    // Day / week: the wheel scrolls the hours; over the day headers, sideways, or with Shift it changes week/day
+    const left = (e) => { if (!e.ctrlKey && state.mode === 'calendar' && (e.target.closest('.tg-head') || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))) calFree(e); };
+    $('#view').addEventListener('wheel', left, { passive: true });
+    // A listener that may stop the wheel makes the browser ask this page before every bit of
+    // scrolling, whatever the page is busy with. So it is only there where the wheel is taken over
+    // (Projects, Month and Year); everywhere else the browser scrolls by itself (3.6: until then it
+    // was asked in every section, which is what made scrolling stutter).
+    let on = false;
+    wheelMode = () => {
+      const want = state.mode === 'boards' || (state.mode === 'calendar' && (state.view === 'month' || state.view === 'year'));
+      if (want === on) return;
+      on = want;
+      if (on) $('#view').addEventListener('wheel', taken, opts); else $('#view').removeEventListener('wheel', taken, opts);
+      $('#view').removeEventListener('wheel', left); if (!on) $('#view').addEventListener('wheel', left, { passive: true });
+    };
+    wheelMode();
   }
 
 

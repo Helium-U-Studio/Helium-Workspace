@@ -9,7 +9,7 @@ set -eu
 VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
 fail() { echo "pack-source: $*" >&2; exit 1; }
 for need in LICENSE docs/licences/THIRD-PARTY.txt web/vendor/monaco/vs/loader.js web/vendor/pdfjs/pdf.min.mjs web/vendor/vrm/helium-vrm.js web/vendor/live2d/helium-live2d.js \
-  src-tauri/vendor/whisper-rs-sys/PATCHES.md src-tauri/vendor/whisper-rs-sys/whisper.cpp/CMakeLists.txt src-tauri/lsp/globalTypes.PluginSecurity.d.luau .github/workflows/build.yml; do
+  src-tauri/vendor/whisper-rs-sys/PATCHES.md src-tauri/vendor/whisper-rs-sys/whisper.cpp/CMakeLists.txt src-tauri/lsp/globalTypes.PluginSecurity.d.luau src-tauri/r/helium.R scripts/fetch-webr.mjs .github/workflows/build.yml; do
   [ -f "$need" ] || fail "missing $need"
 done
 node scripts/build-web.mjs --check || fail "run npm run build:web first"

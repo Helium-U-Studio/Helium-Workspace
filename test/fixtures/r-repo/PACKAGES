@@ -1,0 +1,7 @@
+Package: hwdep
+Version: 1.0.0
+
+Package: hwtest
+Version: 1.0.0
+Imports: hwdep
+

@@ -447,6 +447,18 @@ fn docs(data: &Value) -> Vec<Doc> {
             tags.to_string(),
         ));
     }
+    // 3.6: the entries of portfolios; the portfolio's name is a tag
+    for f in list(data, "/folios") {
+        for x in list(f, "/items") {
+            out.extend(doc(
+                "folio",
+                str_of(x, "id"),
+                str_of(x, "title"),
+                format!("{}\n{}", str_of(x, "sub"), strip_html(str_of(x, "html"))),
+                format!("{} {}", join_tags(x), str_of(f, "name")),
+            ));
+        }
+    }
     for r in list(data, "/reminders") {
         out.extend(doc(
             "reminder",

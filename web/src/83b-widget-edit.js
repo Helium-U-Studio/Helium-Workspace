@@ -137,7 +137,7 @@
     return slot;
   }
   // what a drag has in common: the window's listeners, one frame at a time, and an end
-  function wgHold(e, { start, step, end, slack = 5 }) {
+  function wgHold(e, { start, step, end, undo, slack = 5 }) {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
     if (e.currentTarget && e.currentTarget.focus) e.currentTarget.focus({ preventScroll: true });
@@ -154,13 +154,17 @@
       for (const n of ['pointermove', 'pointerup', 'pointercancel', 'blur']) window.removeEventListener(n, n === 'pointermove' ? move : up);
       cancelAnimationFrame(raf); raf = 0;
       document.body.classList.remove('wg-dragging'); wgEd.held = null;
-      if (on) { if (ev.type === 'pointerup') step(at); end(); }
+      window.removeEventListener('keydown', esc, true);
+      if (on) { if (ev.type === 'pointerup') step(at); else if (ev.type === 'keydown') undo(); end(); }
       on = false;
     };
+    // Esc puts it back as it was, and closes nothing
+    const esc = (ev) => { if (ev.key !== 'Escape' || !on) return; ev.preventDefault(); ev.stopImmediatePropagation(); up(ev); };
+    window.addEventListener('keydown', esc, true);
     window.addEventListener('pointermove', move); for (const n of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(n, up);
   }
   function wgDrag(slot, e) {
-    const body = $('#widgets-body'); let off = null;
+    const body = $('#widgets-body'), next = slot.nextElementSibling; let off = null;
     const place = (n) => { const t = n.style.transform; n.style.transform = ''; const r = n.getBoundingClientRect(); n.style.transform = t; return r; };
     wgHold(e, {
       start: (at) => { const r = slot.getBoundingClientRect(); off = { x: at.fromX - r.left, y: at.fromY - r.top }; slot.classList.add('lifted'); },
@@ -175,6 +179,7 @@
         slot.style.transform = `translate(${at.x - off.x - now.left}px, ${at.y - off.y - now.top}px) scale(1.03)`;
         return near && body.scrollTop !== was;
       },
+      undo: () => { const p = slot.parentElement; if (p) wgGlide(() => p.insertBefore(slot, next && next.parentElement === p ? next : null), slot); },
       end: () => {
         const t = slot.style.transform; slot.style.transform = ''; slot.classList.remove('lifted'); wgEd.last = null;
         if (!calmMotion() && t) slot.animate([{ transform: t }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, .9, .3, 1)' });
@@ -184,7 +189,7 @@
     });
   }
   function wgPull(slot, e) {
-    const id = slot.dataset.wg, sq = WG_SQUARE.has(id); let was = null;
+    const id = slot.dataset.wg, sq = WG_SQUARE.has(id), first = wgSize(id); let was = null;
     wgHold(e, {
       slack: 3,
       start: () => { const r = wgCard(slot).getBoundingClientRect(); was = { w: r.width, h: r.height }; slot.classList.add('sizing'); },
@@ -196,6 +201,7 @@
         if (now.w !== old.w || now.h !== old.h) { if (now.w !== old.w || sq) wgGlide(widgetsLayout, slot); else widgetsLayout(); }
         return false;
       },
+      undo: () => { wgResize(id, first.w, first.h); wgGlide(widgetsLayout, slot); },
       end: () => { slot.classList.remove('sizing'); save(); if (wall.gl) wallLater(); },
     });
   }

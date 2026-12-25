@@ -16,6 +16,7 @@
     notes: ['Notes', '#ffd75e', '#eda81f', 'M5 4h14v11l-5 5H5zM14 20v-5h5M8.5 9h7M8.5 12.5h4'],
     library: ['Library', '#c99563', '#8d5a31', 'M5 4h4v16H5zM10.5 4h4v16h-4zM16 5l3.6-.8 2 14.8-3.6.8z'],
     lab: ['Lab', '#4fd0a5', '#17896a', 'M10 4h4M11 4v6l-5.5 8.5A1.3 1.3 0 0 0 6.6 20h10.8a1.3 1.3 0 0 0 1.1-1.5L13 10V4M8.5 15h7'],
+    portfolio: ['Portfolio', '#b48cff', '#6b3fd4', 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16M11 13v2h2v-2'],
     watch: ['Internet', '#58c7f3', '#1f7fd1', 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM4 12h16M12 4c2.6 2.4 3.6 5 3.6 8s-1 5.6-3.6 8c-2.6-2.4-3.6-5-3.6-8s1-5.6 3.6-8z'],
     settings: ['Settings', '#a6adba', '#626b7c', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 4v2.5M12 17.5V20M4 12h2.5M17.5 12H20M6.4 6.4l1.7 1.7M15.9 15.9l1.7 1.7M17.6 6.4l-1.7 1.7M8.1 15.9l-1.7 1.7'],
     today: ['Today', '#ff7a70', '#e0403a', 'M12 5v7l4.5 2.5M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z'],
@@ -181,6 +182,7 @@
     if (m === 'boards') return state.workspaces.flatMap((w) => w.boards.filter((b) => !pvGoneBoard(b, w))).slice(0, 7).map((b) => ({ label: cut(boardName(b)), fn: () => prOpenBoard(b.id) }));
     if (m === 'notes') return [{ label: '+ New note', fn: () => newNote() }, ...vNotes().filter((n) => !n.kind && (n.title || textOf(n.html))).sort(by((n) => n.updated)).slice(0, 5).map((n) => ({ label: cut(pvItem(n, n.title || textOf(n.html))), fn: () => { setMode('notes'); noteSel.clear(); noteSel.add(n.id); paintSel(); const at = document.querySelector(`.note[data-id="${n.id}"]`); if (at) at.scrollIntoView({ block: 'center', inline: 'center' }); } }))];
     if (m === 'library') return [...vLibItems()].sort((a, b) => ((b.pos && b.pos.at) || 0) - ((a.pos && a.pos.at) || 0)).slice(0, 6).map((x) => ({ label: cut(pvItem(x, x.title)), fn: () => goLibrary('shelves', () => openLibrary(x.id)) }));
+    if (m === 'portfolio') return vFolios().slice(0, 8).map((p) => ({ label: cut(p.name), fn: () => { pfUI.id = p.id; if (state.mode !== 'portfolio') setMode('portfolio'); else render(); } }));
     if (m === 'lab') return LAB_SECTIONS.map(([id, name]) => ({ label: name, fn: () => { if (state.mode !== 'lab') setMode('lab'); goLabSection(id); } }));
     if (m === 'watch') return watchUI.open.map((id) => watchSite(id)).filter((x) => x && !watchGoneSite(x)).slice(0, 7).map((x) => ({ label: cut(watchName(x)), fn: () => { setMode('watch'); watchPick(x.id); } }));
     if (m === 'settings') return LOOKS.map(([id, label]) => ({ label: `${lookSet() === id ? '✓' : '  '} Look: ${label}`, fn: () => setPref('look', id) }));
@@ -299,7 +301,7 @@
       const done = (ev) => {
         for (const [n, f] of [['pointermove', move], ['pointerup', done], ['pointercancel', done]]) document.removeEventListener(n, f, true);
         document.removeEventListener('keydown', esc, true);
-        setTimeout(() => b.removeEventListener('click', swallow, true), 60);
+        dragSwallowEnd(b, swallow, ev.type === 'cancel');
         if (!kind) return;
         if (kind === 'split') { if (splitUI.drag) splitDragEnd(ev.type === 'pointerup'); return; }
         const off = ev.type === 'pointerup' && it && away(ev);

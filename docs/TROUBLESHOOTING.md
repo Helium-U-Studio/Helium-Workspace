@@ -217,6 +217,20 @@ The message says why: the core file is not Live2D Cubism Core for Web, the model
 - **“This page wants to save a program”.** Press **Save it** only when you meant to download it. Windows may still warn about it when you open it.
 - **“This page tried to save many files at once”.** Helium stops a page after 12 in a minute. Wait a minute and try again.
 
+## R (Lab › R, 3.6)
+- **“The built-in R could not be loaded”**: its files are missing from this copy of Helium. They are in the folder `r/webr` beside the program. Unpack the whole zip, or install Helium again.
+- **“R on this PC: not found”**: install R from cran.r-project.org, or press the button above the console › **Pick another R on this PC** and choose R.exe (in `bin`).
+- **“R on this PC was not allowed to run”**: you said No, or took the permission back. Press **Start** to be asked again.
+- **A package is not found**: the built-in R only has packages made for it. Thousands of CRAN's packages are there, but not all, and none that needs another program. Use the R on your PC for those.
+- **Installing does nothing offline**: the first install needs internet. A package you installed before works without it.
+- **It is slow or runs out of memory**: the built-in R is slower than an installed one and cannot use more than 4 GB. Use the R on your PC for large data.
+- **After Stop, some variables are missing**: code that does not listen to Stop makes R start again. It then gets back the variables from before that run, if they are under 10 MB together (80 MB in the R on your PC).
+
+## Helium does not feel smooth (3.6)
+- Settings › Appearance › **Moving background: Save power** draws half as many pictures. A background that stands still costs nothing.
+- The Glass and Water looks ask more of the graphics card than Helium.
+- A moving background slows itself down when the graphics card has too much to do, and tries again after a minute.
+
 ## Bytecode says a program is missing (3.5)
 - **Python**: install it from python.org and tick “Add python.exe to PATH”, then open the file again. Python from the Microsoft Store is not found, because Windows only shows Helium a stand-in for it.
 - **Rust**: install Rust from rustup.rs. A file that uses other crates cannot be compiled by itself; that is said in the message.

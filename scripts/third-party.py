@@ -66,7 +66,7 @@ def main():
         out += ['', 'These carry no licence file of their own; the licence named above applies, held by their authors:']
         for key in bare: out.append(f"  {' '.join(key)}: {', '.join(re.sub(r' *<[^>]*>', '', a) for a in found[key]['authors']) or 'the contributors at the address above'}")
         out += ['', 'Where that is MIT, these are its terms:', '', (ROOT / 'LICENSE').read_text(encoding='utf-8').split('\n\n', 2)[2].strip()]
-    for title, f in [('luau-lsp', 'docs/licences/luau-lsp-LICENSE.txt'), ('libgit2', 'docs/licences/libgit2-COPYING.txt'),
+    for title, f in [('luau-lsp', 'docs/licences/luau-lsp-LICENSE.txt'), ('webR 0.6.1, with R 4.6.0 (GPL-3). A separate program that Lab › R starts; Helium itself is MIT. Its source: https://github.com/r-wasm/webr and https://cran.r-project.org/src/base/R-4/', 'docs/licences/webR-LICENSE.txt'), ('libgit2', 'docs/licences/libgit2-COPYING.txt'),
                      ('whisper.cpp', 'src-tauri/vendor/whisper-rs-sys/whisper.cpp/LICENSE'),
                      ('Monaco editor', 'web/vendor/monaco/LICENSE'), ('Monaco editor, its own parts', 'web/vendor/monaco/ThirdPartyNotices.txt'),
                      ('PDF.js', 'web/vendor/pdfjs/LICENSE'), ('three.js and three-vrm', 'web/vendor/vrm/LICENSE.txt'),

@@ -61,6 +61,13 @@ export CAL_TEST_UPDATE_PUBKEY=$(cat "$ROOT/test/fixtures/update/test-key.pub")
 export CAL_TEST_UPDATE_EXE=$FIX/Helium-old.AppImage
 export CAL_TEST_UPDATE_STAY=1
 printf 'the old version' > "$CAL_TEST_UPDATE_EXE"
+# 3.6: R. The package site is a stand-in; the R of this machine is used when there is one, and the
+# question whether it may run is answered no the first time and yes after that
+export CAL_TEST_R_REPO=http://127.0.0.1:$PORT/r-repo
+export CAL_TEST_R_ASK=no,yes
+export CAL_TEST_R=$(command -v Rscript >/dev/null 2>&1 && command -v R || echo none)
+export CAL_TEST_PICK_R=$FIX/r-work
+rm -rf "$FIX/r-work" && mkdir -p "$FIX/r-work"
 export CAL_TEST_STARTER=$ROOT/starter-library
 export CAL_TEST_WATCH_LOCAL=http://127.0.0.1:$PORT/watch/
 export CAL_TEST_NO_OPEN=1

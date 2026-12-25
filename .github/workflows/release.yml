@@ -118,6 +118,8 @@ jobs:
       - run: npm ci
       - name: The Luau language server (pinned, checksum checked)
         run: sh scripts/fetch-luau-lsp.sh ${{ matrix.plat }}
+      - name: webR, the built-in R (pinned, checksum checked)
+        run: node scripts/fetch-webr.mjs
       - name: helium-mcp
         if: matrix.plat != 'windows'
         run: sh scripts/build-mcp-helper.sh ${{ matrix.plat }}

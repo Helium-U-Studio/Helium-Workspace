@@ -2,6 +2,30 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.6.0 — 2026-12-25
+### Added
+- **Portfolio, a new section.** Make as many portfolios as you like: one for each job, course or client. Fill them with entries that hold pictures, videos, links, files, dates, hours and skills, and drag them into order.
+- **Show or share a portfolio.** Show it in the full window, or save it as one web page, a PDF or a document. Entries marked “Only for you” stay out.
+- **R in Helium (Lab › R).** Write scripts, run them line by line with Ctrl + Enter, and see answers, plots and tables beside them. The built-in R is there from the start, works offline and cannot touch your files or the internet.
+- **Or the R on your PC.** Helium finds it and asks you before it runs anything.
+- **A console** with history and Tab completion, a list of your variables, tables you can sort, help pages, and plots you can save as PNG, SVG or PDF, or put on a card or your notes.
+- **Sheets go to R and back**: read_sheet("name") reads one, write_sheet(table, "name") makes one.
+- **Reports**: text and R code in one file (R Markdown). They become a document in your Library, a web page or a PDF.
+- **R packages**, such as ggplot2. Installing needs internet and is off until you allow it. Once installed they work offline.
+- **Three new living backgrounds.** Firefly meadow: grass in the wind, butterflies by day and fireflies under the moon. Snowfall: a cabin with lit windows among the firs and northern lights at night. Lantern lake: hot-air balloons by day and paper lanterns by night, over a village that is mirrored in the water.
+- **Moving background: Smooth or Save power**, in Settings › Appearance.
+### Changed
+- **Everything is smoother.** Moving backgrounds are drawn in step with your screen, up to 60 times a second (it was 30, and uneven). Scrolling no longer waits for the page, and changing sections takes about half the work.
+### Fixed
+- **Pressing Esc while dragging broke drag and drop** until Helium was opened again. A drag now always ends, whatever ends it.
+- **Files in Library › Code could be lost when the workspace lock was turned off.** Code saved while the lock was on stayed locked, and its key was thrown away. It is now opened first.
+- **Glows in Under the sea and in the starry skies were cut off** in a small square. They now fade out.
+- **The Private button could not be read** in the light theme with Glass or Water. It is red again.
+- **Agenda, Tasks and Categories** beside the calendar jumped sideways and their names were off centre.
+### Good to know
+- The built-in R is webR 0.6.1 (R 4.6.0), a separate program under the GPL. It makes Helium’s download about 35 MB larger.
+- Stop ends what R is doing. Your variables stay.
+
 ## 3.5.0 — 2026-12-24
 ### Added
 - **29 kinds of graph in Sheets.** Lines with the mean of your replicates and a shaded spread, growth curves, dose–response, bars of means, dots, box and violin plots, pie, donut, radar, histograms, heatmaps, survival, volcano and more.

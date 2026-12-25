@@ -8,11 +8,18 @@
   const pad = (n) => String(n).padStart(2, '0');
 
   // Local wall-clock strings: "YYYY-MM-DDTHH:mm"
+  // The same few thousand are asked for again and again (every view, every count), so they are kept
+  const known = new Map(), KNOWN_MAX = 20000;
   function parse(s) {
+    const was = known.get(s);
+    if (was !== undefined) return new Date(was); // each asker gets a date of its own
     const [d, t = '00:00'] = s.split('T');
     const [y, m, dd] = d.split('-').map(Number);
     const [hh, mi] = t.split(':').map(Number);
-    return new Date(y, m - 1, dd, hh || 0, mi || 0);
+    const at = new Date(y, m - 1, dd, hh || 0, mi || 0);
+    if (known.size >= KNOWN_MAX) known.clear();
+    known.set(s, at.getTime());
+    return at;
   }
   const fmtDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const fmtTime = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -156,8 +163,12 @@
     const s = parse(ev.start);
     const dur = Math.max(0, parse(ev.end) - s);
     const r = ev.repeat || {};
-    const until = r.freq && r.freq !== 'none' && r.until ? addDays(parse(r.until), 1) : null;
     const skip = new Set(ev.exceptions || []);
+    if (!r.freq || r.freq === 'none') { // most of them: one date, there or not
+      const en = new Date(s.getTime() + dur);
+      return s < rangeEnd && (en > rangeStart || s >= rangeStart) && !skip.has(fmtDate(s)) ? [{ ev, start: s, end: en, key: ev.id + '|' + fmtDate(s) }] : [];
+    }
+    const until = r.until ? addDays(parse(r.until), 1) : null;
     const out = [];
     let i = 0;
     for (const st of starts(ev, new Date(rangeStart - dur - DAY))) {

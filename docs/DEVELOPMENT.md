@@ -101,7 +101,7 @@ searchable once you have opened it in the reader, Windows and macOS builds are n
 
 ```
 web/            the interface (HTML/CSS/JS)
-  src/          app.js in 107 feature files (joined by scripts/build-web.mjs)
+  src/          app.js in 111 feature files (joined by scripts/build-web.mjs)
   bridge.js     connects the page to Rust (window.calendarAPI + CozyMusic)
   looks.css     the Glass and Water looks, after styles.css (3.4)
   wall.js       the living wallpapers' colours (pure, unit-tested)
@@ -110,6 +110,7 @@ web/            the interface (HTML/CSS/JS)
   plot.js       29 kinds of graph as SVG (pure, unit-tested) (3.5)
   analyse.js    which test, and its answer in words (pure, unit-tested) (3.5)
   plate.js      plate reader files (pure, unit-tested) (3.5)
+  rtalk.js      what R prints taken apart, statements, R Markdown (pure, unit-tested) (3.6)
   bytecode.js   reads bytecode listings and explains instructions (pure, unit-tested) (3.5)
   quotes.js     the line under the greeting (pure, unit-tested)
   remind.js     reminder dates and reading typed reminders (pure, unit-tested)
@@ -146,6 +147,10 @@ src-tauri/
   src/vaultold.rs the vault's storage before 3.4, read once to move it (3.4)
   src/system.rs   Wi-Fi, Bluetooth, sound, brightness and the like (3.4)
   src/savefile.rs safe names for downloads, programs ask first (3.5)
+  src/rbox.rs   the built-in R's address, packages and files (3.6)
+  src/rproc.rs  the R on the computer: finding, asking, running (3.6)
+  r/            helium.R (the helper in both), frame.html/.js (built-in), serve.R (on the computer);
+                r/webr is fetched, not in the repository: node scripts/fetch-webr.mjs (3.6)
   src/bytecode.rs Python and Rust listings, compiled and never run (3.5)
   src/watch.rs    Internet's tabs: child webviews inside the main window (2.8)
   src/projects.rs project folders and the checks on every path the page sends (2.8b)
@@ -172,6 +177,7 @@ You need Node 20+ and Rust (https://rustup.rs).
 
 ```
 npm install
+node scripts/fetch-webr.mjs            # webR, the built-in R (needs internet once; 47 MB)
 sh scripts/fetch-luau-lsp.sh windows   # or macos / linux: the Luau language server (needs internet once)
 sh scripts/build-mcp-helper.sh windows # or macos / linux: helium-mcp, the program Claude starts (3.0)
 npm run build:web   # join web/src/*.js into web/app.js

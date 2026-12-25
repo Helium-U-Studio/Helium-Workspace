@@ -8,7 +8,7 @@ const { join } = require('node:path');
 
 const read = (f) => readFileSync(join(__dirname, '..', 'web', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const LEFT = new Set(['wx-bar', 'tg-ev', 'wo-tile', 'wo-key', 'pc', 'xo-cell', 'die', 'pip', 'marquee', 'hd-ic', 'lab-mark', 'pj-todo-kind', 'ch-pr', 'lit-net', 'lit-badge', 'watch-dot', 'road-dot', 'sel-count', 'note-colors',
-  'switch', 'lp-current', 'lp-glass', 'look-opt', 'ym-grid', 'box', 'hd-hero', 'flash-thumb', 'split-zone', 'split-mini', 'dpin-row', 'ws-docs', 'gene-aln', 'mcp-switch', 'pv-btn', 'sh-well', 'sh-figview', 'rt-size-grid',  'cc-dot', 'mcp-dot', 'hb-dot', 'seq-conf']);
+  'switch', 'lp-current', 'lp-glass', 'look-opt', 'ym-grid', 'box', 'hd-hero', 'flash-thumb', 'split-zone', 'split-mini', 'dpin-row', 'ws-docs', 'gene-aln', 'mcp-switch', 'pv-btn', 'sh-well', 'sh-figview', 'rt-size-grid',  'cc-dot', 'mcp-dot', 'hb-dot', 'seq-conf', 'pf-print']);
 
 test('no surface, menu or control is left in the Helium look', () => {
   const styles = read('styles.css'), looks = read('looks.css') + (styles.match(/[^{}]*look-(g|glass|water)[^{}]*\{/g) || []).join('\n');
@@ -42,4 +42,13 @@ const go = new RegExp(`body\\.look-${look} \\.switch \\{[^}]*--sw-go: (\\d+)px`)
     assert.equal(h + 2 * top, bh); assert.equal(left + to + w + left, bw);
   }
   for (const [, w, h] of looks.matchAll(/--s-w: (\d+)px; --s-h: (\d+)px/g)) assert.equal(w, h);
+});
+
+// 3.6: `body:has(…)` makes the browser work out the style of the whole page again after every small
+// change anywhere, the clock's second included (7 to 10 ms each time). A class does the same for nothing.
+test('no style rule watches the whole page with :has()', () => {
+  for (const f of ['styles.css', 'looks.css']) {
+    const css = readFileSync(join(__dirname, '..', 'web', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.deepEqual((css.match(/(^|[\s,{}(])(html|body|#view|#app|main)[^\s,{}]*:has\([^{]*/g) || []).map((x) => x.trim()), [], f);
+  }
 });

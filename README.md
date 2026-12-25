@@ -35,6 +35,8 @@ If it says the app is damaged, open Terminal and run `xattr -cr "/Applications/H
 - Helium can update itself: **Settings › Updates**. Your data stays. (Versions before 3.2.0 cannot, and the Linux .deb does not: install the new download over the old one.)
 - `latest.json` and the file ending in `-Mac-update` are for Helium's own updates. You do not need them.
 - Sheets has graphs and statistics for lab work. They work offline.
+- Portfolio: as many portfolios of your work as you like, shown full screen or saved as one web page or a PDF.
+- Lab › R runs R code: a built-in R that works offline and cannot reach your files, or the R on your computer.
 - Claude can read and edit what you choose, if you turn it on (the **MCP** button, bottom left). It is off until you do, and Helium shows you each change first.
 - The Vault keeps encrypted files in a folder you choose. If you forget its password and lose the recovery key, nobody can open them.
 - Some features are Windows only: Gmail alerts, Windows Hello, the sound mixer, and playing YouTube through Helium's own sound.
@@ -49,4 +51,4 @@ Open an [issue](../../issues). Say which system you use and which version (it is
 
 It is all here. How to build it, what each part does and how it is tested: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How to use the app: [the user guide](docs/USER-GUIDE.md). What changed: [CHANGELOG.md](CHANGELOG.md).
 
-© 2026 Helium U Studios. Free under the [MIT licence](LICENSE). The open-source parts it is built from keep their own licences: [docs/licences/THIRD-PARTY.txt](docs/licences/THIRD-PARTY.txt).
+© 2026 Helium U Studios. Free under the [MIT licence](LICENSE). The open-source parts it is built from keep their own licences (webR, the built-in R, is a separate program under the GPL-3): [docs/licences/THIRD-PARTY.txt](docs/licences/THIRD-PARTY.txt).

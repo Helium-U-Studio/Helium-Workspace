@@ -29,8 +29,10 @@ mod pdfpass;
 mod player;
 mod privacy;
 mod projects;
+mod rbox;
 mod reader;
 mod reroute;
+mod rproc;
 mod savefile;
 mod search;
 mod seqid;
@@ -824,6 +826,7 @@ async fn lock_check(state: State<'_, AppState>, password: String) -> Result<bool
 #[tauri::command]
 fn lock_now(app: AppHandle, state: State<'_, AppState>) {
     lock::lock_now();
+    rproc::stop(None); // what it holds came from the workspace
     state.lsp.stop_all(); // they hold open files' text
     if let Some(w) = main_webview(&app) {
         let _ = w.eval("location.reload()");
@@ -2541,7 +2544,18 @@ fn is_fullscreen(app: AppHandle) -> Result<bool, String> {
 /// Opens a web page or the Spotify app (only these kinds of links)
 #[tauri::command(async)]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
-    let ok = url.starts_with("https://") || url.starts_with("spotify:");
+    // http: links of a portfolio or a page (3.6); mailto: opens the mail program, without the
+    // extra fields (?subject=, ?attach=) an address in a link could carry
+    let mail = url.strip_prefix("mailto:").is_some_and(|m| {
+        m.contains('@')
+            && m.len() < 255
+            && m.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "@._+-".contains(c))
+    });
+    let ok = url.starts_with("https://")
+        || url.starts_with("http://")
+        || url.starts_with("spotify:")
+        || mail;
     if !ok {
         return Err("not allowed".into());
     }
@@ -3439,6 +3453,9 @@ fn local_only(url: &tauri::Url) -> bool {
     match url.scheme() {
         "tauri" | "asset" | "about" | "data" | "blob" => true,
         "http" | "https" => url.host_str() == Some("tauri.localhost"),
+        // the built-in R's frame, on a Mac and Linux, where frames are asked about here as well. It
+        // cannot take the window's place: the frame is made with `sandbox` (53-r.js)
+        rbox::SCHEME => url.path() == "/app/frame.html",
         _ => false,
     }
 }
@@ -3768,6 +3785,34 @@ fn main() {
                 responder.respond(r.body(s.body).unwrap_or_default());
             });
         })
+        // 3.6: the sealed frame of the built-in R and its packages (rbox.rs), for the main window only
+        .register_asynchronous_uri_scheme_protocol(rbox::SCHEME, |ctx, req, responder| {
+            let app = ctx.app_handle().clone();
+            let ours = ctx.webview_label() == "main";
+            let path = req.uri().path().to_string();
+            // a package may be fetched: never on the window's thread
+            std::thread::spawn(move || {
+                let s = match app.try_state::<AppState>() {
+                    Some(st) if ours => rbox::serve(&st.data_dir, &lsp_resource_dirs(&app), &path),
+                    _ => rbox::Served {
+                        status: 403,
+                        mime: "text/plain",
+                        body: Vec::new(),
+                    },
+                };
+                responder.respond(
+                    tauri::http::Response::builder()
+                        .status(s.status)
+                        .header("Content-Type", s.mime)
+                        .header("Content-Security-Policy", rbox::POLICY)
+                        .header("X-Content-Type-Options", "nosniff")
+                        .header("Referrer-Policy", "no-referrer")
+                        .header("Cache-Control", "no-store")
+                        .body(s.body)
+                        .unwrap_or_default(),
+                );
+            });
+        })
         .register_uri_scheme_protocol(live2d::SCHEME, |ctx, req| {
             let found = ctx
                 .app_handle()
@@ -3939,6 +3984,20 @@ fn main() {
                     lsp_send,
                     lsp_stop,
                     lsp_reset,
+                    r_online,
+                    r_box_stop,
+                    r_packages,
+                    r_files,
+                    r_file_read,
+                    r_file_write,
+                    r_file_delete,
+                    r_status,
+                    r_pick,
+                    r_start,
+                    r_forbid,
+                    r_send,
+                    r_sheet,
+                    r_stop,
                     code_read,
                     code_write,
                     code_create,
@@ -4349,6 +4408,7 @@ fn leaving(app: &AppHandle) {
         state.lsp.stop_all();
         state.mcp.stop();
     }
+    rproc::stop(None);
     // the YouTube re-route ends and WebView2's sessions are unmuted again
     reroute::stop();
 }
@@ -4499,6 +4559,201 @@ async fn lsp_reset(state: State<'_, AppState>) -> Result<(), String> {
     })
     .await
 }
+// ---------------------------------------------------------------- 3.6 R (rbox.rs, rproc.rs)
+
+/// Whether packages for the built-in R may be fetched from the internet.
+/// Stops the built-in R's worker `n`: what it is doing, or (`end`) the worker as a whole.
+#[tauri::command]
+fn r_box_stop(n: u64, end: bool) {
+    rbox::stop(n, end);
+}
+#[tauri::command]
+fn r_online(on: bool) {
+    rbox::set_online(on);
+}
+/// The packages kept on disk: `{ count, size }`. `forget`: ask for the newest lists next time;
+/// `clear`: remove them all.
+#[tauri::command]
+async fn r_packages(
+    state: State<'_, AppState>,
+    forget: bool,
+    clear: bool,
+) -> Result<Value, String> {
+    let dir = state.data_dir.clone();
+    off_the_pool(move || {
+        if clear {
+            rbox::remove_all(&dir)?;
+        } else if forget {
+            rbox::forget_lists(&dir);
+        }
+        let (count, size) = rbox::kept(&dir);
+        Ok(json!({ "count": count, "size": size }))
+    })
+    .await
+}
+#[tauri::command]
+async fn r_files(state: State<'_, AppState>) -> Result<Value, String> {
+    let dir = state.data_dir.clone();
+    off_the_pool(move || {
+        Ok(rbox::files(&dir)
+            .into_iter()
+            .map(|(n, b)| json!({ "n": n, "b": b }))
+            .collect())
+    })
+    .await
+}
+#[tauri::command]
+async fn r_file_read(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<tauri::ipc::Response, String> {
+    let dir = state.data_dir.clone();
+    off_the_pool(move || rbox::file_read(&dir, &name))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+/// Saves one of R's files. The bytes are the body, the name is in `x-name`, percent-encoded.
+#[tauri::command]
+async fn r_file_write(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let name = percent_decode(
+        request
+            .headers()
+            .get("x-name")
+            .and_then(|v| v.to_str().ok())
+            .ok_or("no name")?,
+    );
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("no file".into());
+    };
+    let (dir, bytes) = (state.data_dir.clone(), bytes.clone());
+    off_the_pool(move || rbox::file_write(&dir, &name, &bytes)).await
+}
+#[tauri::command]
+async fn r_file_delete(state: State<'_, AppState>, name: String) -> Result<(), String> {
+    let dir = state.data_dir.clone();
+    off_the_pool(move || rbox::file_delete(&dir, &name)).await
+}
+/// The R on this computer: found, allowed, and where it works.
+#[tauri::command]
+async fn r_status(state: State<'_, AppState>) -> Result<Value, String> {
+    let dir = state.data_dir.clone();
+    off_the_pool(move || Ok(rproc::status(&dir))).await
+}
+/// The person picks another R, or the folder R works in. `what`: "program", "folder", or "usual"
+/// to go back to what Helium finds by itself.
+#[tauri::command]
+async fn r_pick(app: AppHandle, state: State<'_, AppState>, what: String) -> Result<Value, String> {
+    let dir = state.data_dir.clone();
+    off_the_pool(move || {
+        match what.as_str() {
+            "program" => {
+                let picked = app
+                    .dialog()
+                    .file()
+                    .set_title("Pick R (the file called R or R.exe)")
+                    .blocking_pick_file()
+                    .and_then(|f| f.into_path().ok());
+                if let Some(f) = picked {
+                    rproc::set_picked(&dir, Some(rproc::from_pick(&f)?))?;
+                }
+            }
+            "folder" => {
+                if let Some(f) = pick_folder_for(&app, "The folder R works in", "CAL_TEST_PICK_R") {
+                    rproc::set_folder(&dir, Some(f))?;
+                }
+            }
+            "usual" => {
+                rproc::set_picked(&dir, None)?;
+                rproc::set_folder(&dir, None)?;
+            }
+            _ => return Err("not a choice".into()),
+        }
+        Ok(rproc::status(&dir))
+    })
+    .await
+}
+/// Starts the R on this computer: `{ id, kept }`, or `{ refused: true }` when the person said no.
+/// The first time, a system window asks; the page cannot answer it. What R prints comes as `r-out`
+/// events `{ id, text }`, with `text: null` when it has ended.
+#[tauri::command]
+async fn r_start(app: AppHandle, state: State<'_, AppState>, keep: bool) -> Result<Value, String> {
+    let dir = state.data_dir.clone();
+    off_the_pool(move || {
+        let program = rproc::find(&dir).ok_or("R was not found on this computer. Install it from r-project.org, or pick it yourself.")?;
+        if !rproc::is_allowed(&dir, &program) {
+            if !ask_about_r(&app, &program) {
+                return Ok(json!({ "refused": true }));
+            }
+            rproc::allow(&dir, Some(&program))?;
+        }
+        let (work, chosen) = rproc::folder(&dir);
+        if lock::enabled() && !chosen {
+            // Helium's own folder is encrypted then, and R would see scrambled files
+            return Err("The workspace lock is on, so the R on this PC needs a folder of its own. Pick one under Files, or use the built-in R.".into());
+        }
+        let out = app.clone();
+        let s = rproc::start(&program, &work, keep, move |id, text| {
+            let _ = out.emit_to("main", "r-out", json!({ "id": id, "text": text }));
+        })?;
+        Ok(json!({ "id": s.id, "kept": s.kept.map(|p| p.display().to_string().replace('\\', "/")) }))
+    })
+    .await
+}
+fn ask_about_r(app: &AppHandle, program: &Path) -> bool {
+    #[cfg(feature = "e2e")]
+    if let Ok(answers) = std::env::var("CAL_TEST_R_ASK") {
+        // "no,yes": one answer for each time it is asked, and the last one from then on
+        static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let list: Vec<&str> = answers.split(',').collect();
+        return list.get(n).or(list.last()) == Some(&"yes");
+    }
+    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
+    app.dialog()
+        .message(format!(
+            "Let Helium run R from this place?\n\n{}\n\nCode you run in it can do whatever a program can: read, change and delete your files, and use the internet. Only run code you trust. The built-in R cannot do any of this.",
+            program.display()
+        ))
+        .title("Helium Workspace")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Let it run".into(),
+            "No".into(),
+        ))
+        .blocking_show()
+}
+/// Takes back the yes, and ends R.
+#[tauri::command]
+async fn r_forbid(state: State<'_, AppState>) -> Result<Value, String> {
+    let dir = state.data_dir.clone();
+    off_the_pool(move || {
+        rproc::stop(None);
+        rproc::allow(&dir, None)?;
+        Ok(rproc::status(&dir))
+    })
+    .await
+}
+#[tauri::command]
+async fn r_send(id: u32, line: String) -> Result<(), String> {
+    off_the_pool(move || rproc::send(id, &line)).await
+}
+#[tauri::command]
+async fn r_sheet(id: u32, name: String, csv: String) -> Result<(), String> {
+    off_the_pool(move || rproc::put_sheet(id, &name, &csv)).await
+}
+/// Ends the R on this computer. No id: whichever is running (the page has loaded again).
+#[tauri::command]
+async fn r_stop(id: Option<u32>) -> Result<(), String> {
+    off_the_pool(move || {
+        rproc::stop(id);
+        Ok(())
+    })
+    .await
+}
+
 /// Scripted tests only: how many servers are running.
 #[cfg(feature = "e2e")]
 #[tauri::command]

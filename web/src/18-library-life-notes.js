@@ -244,7 +244,9 @@
   let libSearchTimer = 0;
   // a redraw keeps the page where it was and the control you pressed in focus (00-core.js)
   function renderLibrary() {
-    return keepPlace(() => renderLibraryNow(), $('#view'));
+    // a class and not `:has(.code-page)` in the styles: with that, every change inside #view would
+    // have the browser look at the style of everything in it again
+    return keepPlace(() => { const r = renderLibraryNow(); $('#view').classList.toggle('has-code', !!$('#view .code-page')); return r; }, $('#view'));
   }
   function renderLibraryNow() {
     // something picked before Private went on that is now on the hide-list: back to the start

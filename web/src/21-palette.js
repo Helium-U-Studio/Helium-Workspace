@@ -4,8 +4,8 @@
   const PALETTE_DEBOUNCE = 80; // ms between the last key press and the search
   const PALETTE_MIN_CHARS = 2;
   const PALETTE_LIMIT = 30;
-  const KIND_ORDER = ['event', 'task', 'card', 'page', 'reminder', 'note', 'life', 'library', 'flash'];
-  const KIND_NAME = { event: 'Events', task: 'Tasks', card: 'Board cards', page: 'Project pages', reminder: 'Reminders', note: 'Sticky notes', life: 'Life Notes', library: 'Library', flash: 'Flashcards', action: 'Actions' };
+  const KIND_ORDER = ['event', 'task', 'card', 'page', 'reminder', 'note', 'life', 'library', 'folio', 'flash'];
+  const KIND_NAME = { event: 'Events', task: 'Tasks', card: 'Board cards', page: 'Project pages', reminder: 'Reminders', note: 'Sticky notes', life: 'Life Notes', library: 'Library', folio: 'Portfolio', flash: 'Flashcards', action: 'Actions' };
   const MARK_OPEN = '\u0001', MARK_CLOSE = '\u0002'; // set by Rust around the matched words
   let palTimer = 0, palSeq = 0, palRows = [], palIndex = 0;
 
@@ -30,6 +30,9 @@
     { title: 'Open Library', hint: 'L', fn: () => setMode('library') },
     { title: 'Day agenda (full screen)', hint: 'G', fn: () => agendaOpen() },
     { title: 'Open the Lab', fn: () => setMode('lab') },
+    { title: 'Open Portfolio', fn: () => setMode('portfolio') },
+    { title: 'New portfolio', fn: () => { if (state.mode !== 'portfolio') setMode('portfolio'); pfNew('blank'); } },
+    { title: 'R: scripts and console', fn: () => { if (state.mode !== 'lab') setMode('lab'); goLabSection('r'); } },
     { title: 'Lock Helium now', hint: 'Ctrl+Shift+L', fn: () => lockNowAction() },
     { title: 'Private (streaming safe): on or off', hint: 'Ctrl+Shift+H', fn: () => pvToggle() },
     { title: 'Open Settings', hint: 'Ctrl ,', fn: () => setMode('settings') },
@@ -74,6 +77,7 @@
     for (const n of state.notes) add('note', n.id, pvItem(n, n.title));
     for (const p of LIFE().posts) add('life', p.id, pvItem(p, p.title));
     for (const it of LIB().items) add('library', it.id, pvItem(it, it.title));
+    for (const f of vFolios()) for (const x of f.items) add('folio', x.id, x.title);
     for (const c of FLASH().cards) add('flash', c.id, c.front);
     return out;
   }
@@ -119,6 +123,14 @@
       noteSel.clear();
       noteSel.add(n.id);
       paintSel();
+      return true;
+    }
+    if (kind === 'folio') {
+      const f = vFolios().find((q) => q.items.some((x) => x.id === id));
+      if (!f) return false;
+      pfUI.id = f.id; pfUI.words = pfUI.skill = '';
+      if (state.mode !== 'portfolio') setMode('portfolio'); else render();
+      pfOpen(f, id);
       return true;
     }
     if (kind === 'life') {
@@ -204,6 +216,7 @@
     if (!PV.on || !r || !r.id) return false;
     if (r.kind === 'event' || r.kind === 'task' || r.kind === 'card') { const ev = state.events.find((e) => e.id === r.id); return !ev || pvEvHidden(ev) || pvGoneEv(ev); }
     if (r.kind === 'page') { const p = state.pages.find((x) => x.id === r.id); return !p || pvItemHidden(p, 'title') || pvItemHidden(p, 'body') || pvGonePage(p); }
+    if (r.kind === 'folio') return !vFolios().some((f) => f.items.some((x) => x.id === r.id));
     const it = r.kind === 'note' ? state.notes.find((n) => n.id === r.id) : r.kind === 'life' ? LIFE().posts.find((p) => p.id === r.id) : r.kind === 'library' ? LIB().items.find((x) => x.id === r.id) : null;
     if (r.kind === 'note' || r.kind === 'life' || r.kind === 'library') return !it || pvItemHidden(it, 'title') || pvItemHidden(it, 'body') || (r.kind === 'note' ? pvGoneNote(it) : r.kind === 'life' ? pvGonePost(it) : pvGoneLib(it));
     // the rest by their words (the snippet may hold them) and their id

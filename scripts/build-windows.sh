@@ -11,6 +11,8 @@
 set -e
 # 2.9 item 25: the Luau language server the installer ships (pinned, checksum checked)
 sh scripts/fetch-luau-lsp.sh windows
+# 3.6: webR, the R that Lab › R runs without anything installed (pinned, checksum checked)
+node scripts/fetch-webr.mjs
 # 3.0: helium-mcp, the program Claude starts to reach Helium (decision 036)
 sh scripts/build-mcp-helper.sh windows
 # -Zbuild-std builds Windows' standard library from the rust-src component, so the prebuilt

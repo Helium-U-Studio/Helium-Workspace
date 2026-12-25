@@ -101,7 +101,9 @@
     t.busy = true;
     const version = t.model.getAlternativeVersionId();
     try {
-      await api.codeWrite(path, t.model.getValue());
+      const text = t.model.getValue();
+      await api.codeWrite(path, text);
+      if (!codeFolderId()) rSavedElsewhere(path, text); // the same script may be open in Lab › R
       t.saved = version;
       lspSaved(t);
       if (!quiet) toast(`Saved “${codeBase(path)}”.`);

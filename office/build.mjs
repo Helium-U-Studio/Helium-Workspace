@@ -12,7 +12,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const out = join(here, '..', 'web', 'vendor', 'office');
+const out = process.env.HELIUM_OFFICE_OUT || join(here, '..', 'web', 'vendor', 'office');
+/** A build for test/office-pages: readable, and every page that is patched is compared with one drawn in full. Never shipped. */
+const CHECK = process.env.HELIUM_OFFICE_CHECK === '1', READABLE = CHECK || process.env.HELIUM_OFFICE_CHECK === 'readable';
+if (READABLE && !process.env.HELIUM_OFFICE_OUT) throw new Error('office: a check build needs HELIUM_OFFICE_OUT');
 
 /** What Helium does not ship. Each becomes an empty part that says so if anything asks for it. */
 const LEFT_OUT = [
@@ -46,6 +49,47 @@ const MENDS = [
   [/ooxml-ui\/dist\/chunk-LLWXNOB5\.js$/, 'function printHtml(doc, html, waitForFonts) {', 'function printHtml(doc, html, waitForFonts) {\n  if (globalThis.heliumPrint) return void globalThis.heliumPrint(html);'],
   // “Add slide” made a slide without a layout: no title to click, none of the deck's own look. slides.mjs says which comes next.
   [/pptx-vanilla-viewer\/dist\/index\.js$/, 'return {addSlide(){let n=t.get();if(!n.editable)return;', 'return {addSlide(){let n=t.get();if(!n.editable)return;const heliumNext=globalThis.heliumNextLayout?.(n);if(heliumNext)return this.insertSlideFromLayout(heliumNext.path,heliumNext.name);'],
+  // --- 3.7.4: less work for each key and each step of a drag (src/calm.mjs) ---
+  // A page is brought up to date in place; before, every page near the one in sight was drawn anew for each key.
+  [/ooxml-ui\/dist\/chunk-UYILDS5N\.js$/, "import { pictureElement } from './chunk-AMJYQBNV.js';", "import { pictureElement } from './chunk-AMJYQBNV.js';\nimport { patchPage, decorateNow } from '../../../src/calm.mjs';"],
+  [/ooxml-ui\/dist\/chunk-UYILDS5N\.js$/, 'existing ? window.update(pageIndex, draw) : window.add(sheet, draw);', `const heliumView = { page, of: result2.pages.length, media, labels, borders: options2.pageBorders?.[page.sectionIndex], decorate: (into, i) => options2.onPageRender?.(into, i) };
+      if (!existing) { window.add(sheet, draw); window.pages[pageIndex].view = heliumView; }
+      else if (patchPage(window, pageIndex, heliumView, { hits, block: renderBlock, footnotes: footnoteArea, revised: revisedFloatAnchors, float: (float, m) => {
+        const picture = printPicture(float, m, float.xPx, float.yPx);
+        picture.classList.add('dve-print-float'), picture.dataset.blockId = float.blockId, picture.dataset.floatIndex = String(float.index), picture.dataset.originX = String(float.originXPx), picture.dataset.originY = String(float.originYPx), float.behindText && picture.classList.add('dve-print-float-behind'), float.revision && markRevisedDrawing(picture, float.revision.style), picture.style.left = \`\${float.xPx}px\`, picture.style.top = \`\${float.yPx}px\`;
+        return picture;
+      } }, draw)) window.pages[pageIndex].draw = draw;
+      else window.update(pageIndex, draw);`],
+  [/ooxml-ui\/dist\/chunk-UYILDS5N\.js$/, 'renderAll: () => window.all(),\n    pageSnapshot: (index) => window.snapshot(index),', 'renderAll: () => { decorateNow(window); window.all(); },\n    pageSnapshot: (index) => { decorateNow(window); return window.snapshot(index); },'],
+  [/ooxml-ui\/dist\/chunk-KSA3W7OP\.js$/, 'holdLayout(value, page) {\n', 'holdLayout(value, page) {\n      value || heliumAnew();\n'],
+  // A letter was shown 32 ms after its key at the earliest, however quick the layout.
+  [/ooxml-ui\/dist\/chunk-KSA3W7OP\.js$/, 'pendingModel = null, latest && relayout(latest);\n      }, RELAYOUT_DELAY_MS));', 'pendingModel = null; if (latest) { const heliumAt = performance.now(); relayout(latest); heliumTook = performance.now() - heliumAt; }\n      }, heliumWait(heliumTook)));'],
+  [/ooxml-ui\/dist\/chunk-KSA3W7OP\.js$/, 'var RELAYOUT_DELAY_MS = 32;', 'var heliumTook = 20;'],
+  // What a header holds is worked out only when one is drawn.
+  [/ooxml-ui\/dist\/chunk-KSA3W7OP\.js$/, 'onPageRender: createPageDecorator(', 'onPageRender: heliumLazy(() => createPageDecorator('],
+  [/ooxml-ui\/dist\/chunk-KSA3W7OP\.js$/, 'storyOptions\n      ),\n      lineNumbers', 'storyOptions\n      )),\n      lineNumbers'],
+  // A page is a world of its own: what changes in one is not worked out for the others. (Not content-visibility: it made scrolling late.)
+  [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, '.dve-print-page {\n\tposition: relative;', '.dve-print-page {\n\tcontain: layout paint style;\n\tposition: relative;'],
+  // The caret follows each key at once; the ribbon a moment after the last key, not between two of them.
+  [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, 'this.refreshControls(), remote && leftOut.count > this.leftOutSeen', 'this.heliumFollow(docChanged), remote && leftOut.count > this.leftOutSeen'],
+  [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, '    () => core.refreshControls(),\n    () => core.reviewDisplayMode,', '    () => core.heliumFollow(false),\n    () => core.reviewDisplayMode,'],
+  [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, '  refreshControls() {\n    this.mailings?.state.preview', `  /** \`waits\`: the page is about to be laid out, and this is called again after it. */
+  heliumFollow(waits) {
+    const { printLayout, printEditing, printFloats } = this.shell;
+    if (!(waits && this.pages.viewMode === 'print')) this.pages.viewMode === 'print' && (printLayout?.refreshCurrentPage(false), printEditing?.refresh(), printFloats?.refresh());
+    (this.heliumControls ??= heliumCalm(() => { this.view && !this.view.isDestroyed && this.refreshControls(); }))();
+  }
+  refreshControls() {
+    this.mailings?.state.preview`],
+  // The ribbon of the slides was made anew, galleries and all, for each step of a drag.
+  [/pptx-vanilla-viewer\/dist\/index\.js$/, 'let h=oc({store:o,getChrome:e.getChrome,', 'let h=((a)=>heliumCalm(oc(a),()=>a.store.get().interactionActive,300))({store:o,getChrome:e.getChrome,'],
+  // …and so did the ribbon of a workbook for each cell the cursor went over.
+  [/ooxml-ui\/dist\/xlsx\.js$/, 'ribbon.refresh(), titleBar.refresh(), ribbonActions.refresh()', '(core.heliumRibbon ??= heliumCalm(() => element.isConnected && ribbon.refresh()))(), titleBar.refresh(), ribbonActions.refresh()'],
+  // A workbook is packed in small steps by the web view (src/pack.mjs), not in one go that stops everything.
+  [/ooxml-core\/dist\/xlsx\/chunks\/chunk-OWPCTFNA\.mjs$/, 'return writeZipIncrementalSync(base, updates, deletes, {\n        level: 3,\n        ...this.compressedParts ? { compressedParts: this.compressedParts } : {}\n      });', 'return heliumPack(updates, { level: 3, ...this.compressedParts ? { compressedParts: this.compressedParts } : {} }).then((o) => writeZipIncrementalSync(base, updates, deletes, o));'],
+  [/ooxml-core\/dist\/xlsx\/chunks\/chunk-OWPCTFNA\.mjs$/, 'return writeZipIncrementalSync(null, updates, void 0, {\n      level: 3,\n      ...this.compressedParts ? { compressedParts: this.compressedParts } : {}\n    });', 'return heliumPack(updates, { level: 3, ...this.compressedParts ? { compressedParts: this.compressedParts } : {} }).then((o) => writeZipIncrementalSync(null, updates, void 0, o));'],
+  [/ooxml-core\/dist\/xlsx\/chunks\/chunk-6RGAT2YR\.mjs$/, 'const raw = typeof payload === "string" ? utf8Encode.encode(payload) : payload;\n    const crc = crc32(raw);', 'const ready = options.ready?.get(name), raw = ready ? ready.raw : typeof payload === "string" ? utf8Encode.encode(payload) : payload;\n    const crc = ready ? ready.crc : crc32(raw);'],
+  [/ooxml-core\/dist\/xlsx\/chunks\/chunk-6RGAT2YR\.mjs$/, 'const reused = memo?.lookup(name, raw, crc, level);', 'const reused = ready ? ready.data : memo?.lookup(name, raw, crc, level);'],
 ];
 const mended = new Set();
 const mends = {
@@ -54,6 +98,9 @@ const mends = {
     for (const re of new Map(MENDS.map((m) => [String(m[0]), m[0]])).values()) b.onLoad({ filter: re }, (a) => {
       let text = readFileSync(a.path, 'utf8');
       for (const [file, from, to] of MENDS) { if (!file.test(a.path)) continue; if (text.split(from).length !== 2) throw new Error(`office: a mend does not fit ${a.path} any more`); text = text.replace(from, () => to); mended.add(from); }
+      if (/helium(Calm|Lazy|Wait|Anew)\(/.test(text)) text = `import { calm as heliumCalm, lazy as heliumLazy, layoutWait as heliumWait, drawAnew as heliumAnew } from ${JSON.stringify(join(here, 'src', 'calm.mjs'))};\n${text}`;
+      if (text.includes('heliumPack(')) text = `import { pack as heliumPack } from ${JSON.stringify(join(here, 'src', 'pack.mjs'))};\n${text}`;
+      if (CHECK) text = text.replace("{ patchPage, decorateNow } from '../../../src/calm.mjs'", "{ checkedPatch as patchPage, decorateNow } from '../../../src/check.mjs'");
       return { contents: text, loader: 'js' };
     });
   },
@@ -67,7 +114,7 @@ mkdirSync(out, { recursive: true });
 const r = await build({
   absWorkingDir: here,
   entryPoints: { word: 'src/word.mjs', slides: 'src/slides.mjs', cells: 'src/cells.mjs', ...Object.fromEntries(WORKERS.map((n) => [`c/${n}`, `node_modules/ooxml-ui/dist/${n}.js`])) },
-  bundle: true, format: 'esm', splitting: true, minify: true, legalComments: 'none',
+  bundle: true, format: 'esm', splitting: true, minify: !READABLE, keepNames: READABLE, legalComments: 'none',
   target: ['es2022', 'safari16.4'], chunkNames: 'c/[hash]', outdir: out,
   define: { 'process.env.NODE_ENV': '"production"' },
   plugins: [leftOut, mends], metafile: true, logLevel: 'warning',

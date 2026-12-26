@@ -3,13 +3,14 @@
   // one has a page of its own (web/office.html in a frame, with the editor inside), so its keys, styles
   // and memory stay apart from Helium's, and closing it lets all of it go. A frame cannot be moved
   // without starting again, so the frames live in #office-frames (in #office-host), laid over the page while Office is shown.
-  // Saving is by itself: shortly after you stop, and at least every five seconds while you go on
+  // Saving is by itself: shortly after you stop, and while you go on in the first short pause after five seconds,
+  // but never later than ten: a save in the middle of a word would be felt (3.7.4)
   // (src-tauri/src/office.rs writes the file in one step, and says no when another program changed it).
   // Ownership: ofUI.open holds the sessions; ofClose ends one: timers, then the editor, then the frame.
   const OF_WORD = ['docx', 'dotx', 'docm'], OF_DECK = ['pptx', 'potx', 'pptm'], OF_BOOK = ['xlsx', 'xltx', 'xlsm', 'xls']; // .xls is made into an .xlsx first (ofOldBook)
   const OF_KINDS = { word: ['Document', 'Documents'], slides: ['Presentation', 'Presentations'], cells: ['Spreadsheet', 'Spreadsheets'] };
-  const OF_MAX_OPEN = 4, OF_QUIET_MS = 1500, OF_LATEST_MS = 5000, OF_RETRY_MS = 15000, OF_READY_MS = 30000;
-  const ofUI = { id: null, open: new Map(), q: '', kind: 'all', use: 0, missing: new Set() };
+  const OF_MAX_OPEN = 4, OF_QUIET_MS = 1500, OF_LATEST_MS = 5000, OF_PAUSE_MS = 350, OF_MOST_MS = 10000, OF_NOTE_MS = 20000, OF_RETRY_MS = 15000, OF_READY_MS = 30000;
+  const ofUI = { id: null, open: new Map(), q: '', kind: 'all', use: 0, missing: new Set(), note: 0 };
   const ofKind = (it) => { const x = String((it && it.ext) || '').toLowerCase(); return it && !it.written && it.file ? (OF_WORD.includes(x) ? 'word' : OF_DECK.includes(x) ? 'slides' : OF_BOOK.includes(x) ? 'cells' : '') : ''; };
   const ofItems = () => LIB().items.filter((it) => ofKind(it) && !(PV.on && it.hide));
   const ofNow = () => ofUI.open.get(ofUI.id) || null;
@@ -38,9 +39,10 @@
     const host = $('#office-host'); if (!host) return;
     const s = state.mode === 'office' ? ofNow() : null;
     host.hidden = !s; if (state.mode !== 'office') document.body.classList.remove('of-open');
+    wallRun(); // the moving background rests under an open file (76-looks.js), and goes on after it
     for (const x of ofUI.open.values()) x.box.hidden = x !== s;
   }
-  function ofLeave() { for (const s of ofUI.open.values()) if (s.dirty) ofSave(s); }
+  async function ofLeave() { for (const s of [...ofUI.open.values()]) if (s.dirty) await ofSave(s); ofNoted(); }
 
   function ofTabs() {
     const bar = $('#office-tabs'); if (!bar) return;
@@ -127,7 +129,7 @@
     if (!s) {
       if (ofUI.open.size >= OF_MAX_OPEN) await ofClose([...ofUI.open.values()].sort((a, b) => a.use - b.use)[0], { stay: true }); // the one not looked at for longest
       const box = el('div', 'of-doc'), wait = el('p', 'of-wait', 'Opening…'); wait.setAttribute('role', 'status'); box.append(wait); $('#office-frames').append(box);
-      s = { id, kind: ofKind(it), box, frame: null, ed: null, base: '', dirty: false, rev: 0, since: 0, timer: 0, poll: 0, saving: null, state: 'opening', use: 0, closed: false };
+      s = { id, kind: ofKind(it), box, frame: null, ed: null, base: '', dirty: false, rev: 0, since: 0, last: 0, timer: 0, poll: 0, saving: null, state: 'opening', use: 0, closed: false };
       ofUI.open.set(id, s); s.ready = ofStart(s, it);
     }
     s.use = ++ofUI.use; ofUI.id = id;
@@ -184,7 +186,8 @@
   const OF_DROP = /\.(docx|dotx|docm|pptx|potx|pptm|xlsx|xltx|xlsm|xls)$/i;
   function ofWire(s, w) {
     const here = () => { lockUI.last = Date.now(); closeMenu(); };
-    for (const t of ['pointerdown', 'keydown', 'wheel']) w.addEventListener(t, here, { capture: true, passive: true });
+    for (const t of ['pointerdown', 'keydown', 'wheel']) w.addEventListener(t, () => { s.last = Date.now(); here(); }, { capture: true, passive: true });
+    w.addEventListener('pointermove', (e) => { if (e.buttons) s.last = Date.now(); }, { capture: true, passive: true });
     w.addEventListener('keydown', (e) => {
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
       const own = mod && !e.altKey && !e.shiftKey && k === 's' ? () => ofSave(s).then((ok) => ok && toast('Saved.')) : mod && !e.shiftKey && !e.altKey && k === 'w' ? () => ofClose(s) : mod && !e.shiftKey && !e.altKey && k === 'p' ? () => ofPrint(s)
@@ -225,8 +228,16 @@
     if (s.closed || !s.ed) return;
     s.dirty = true; if (!s.since) s.since = Date.now();
     if (s.state !== 'saving' && s.state !== 'conflict') ofMark(s, 'changed');
-    clearTimeout(s.timer); s.timer = setTimeout(() => ofSave(s), Math.max(50, Math.min(OF_QUIET_MS, s.since + OF_LATEST_MS - Date.now())));
+    clearTimeout(s.timer); s.timer = setTimeout(() => ofDue(s), Math.max(50, Math.min(OF_QUIET_MS, s.since + OF_LATEST_MS - Date.now())));
   }
+  /** Time to save, but not between two keys or in the middle of a drag, as long as that can wait. */
+  function ofDue(s) {
+    const now = Date.now(), quiet = now - s.last;
+    if (quiet < OF_PAUSE_MS && s.since && now - s.since < OF_MOST_MS) s.timer = setTimeout(() => ofDue(s), OF_PAUSE_MS - quiet); else ofSave(s);
+  }
+  /** Helium's own list keeps each file's size and date. Writing it means writing all of Helium's data, so not after every save of a file: a little later, and at once when the file is put away. */
+  function ofNote() { if (!ofUI.note) ofUI.note = setTimeout(ofNoted, OF_NOTE_MS); }
+  function ofNoted() { if (!ofUI.note) return; clearTimeout(ofUI.note); ofUI.note = 0; save({ quiet: true }); }
   /** Writes the file if something changed. One at a time; resolves true when what is on the disk is up to date. */
   function ofSave(s, { mine = false } = {}) {
     if (!s || !s.ed) return Promise.resolve(true);
@@ -239,7 +250,7 @@
       try {
         let bytes, done = () => {}; if (s.kind !== 'slides') bytes = await s.ed.save(); else { const r = await s.ed.save(); bytes = r.bytes; done = r.done; }
         const r = await api.officeWrite(it.file, mine ? '' : s.base, !it.made, bytes);
-        s.base = r.print; it.size = r.size; it.updated = new Date().toISOString(); if (!it.made) it.kept = true; done(); if (s.kind === 'slides') s.rev = s.ed.revision(); save({ quiet: true });
+        const first = !it.made && !it.kept; s.base = r.print; it.size = r.size; it.updated = new Date().toISOString(); if (!it.made) it.kept = true; done(); if (s.kind === 'slides') s.rev = s.ed.revision(); if (first) save({ quiet: true }); else ofNote();
         ofMark(s, s.dirty ? 'changed' : 'clean'); return true;
       } catch (e) {
         s.dirty = true; const why = ofSay(e);
@@ -276,7 +287,7 @@
     }
     s.closed = true; clearTimeout(s.timer); clearInterval(s.poll); ofUI.open.delete(s.id);
     try { if (s.ed) s.ed.destroy(); } catch (e) { console.warn('office close', e); }
-    s.box.remove(); s.ed = s.frame = null;
+    s.box.remove(); s.ed = s.frame = null; ofNoted();
     if (ofUI.id === s.id) ofUI.id = null;
     if (!stay && state.mode === 'office') render();
     return true;
@@ -407,7 +418,7 @@
     const come = async () => { try { const r = await api.officeArrivals(), got = []; if (!r.items.length) return; addLibraryFiles(r.items, { added: got, shelfFor: () => (allShelves().includes('Documents') ? 'Documents' : allShelves()[0]) }); await ofOpen(got[0].id); if (got.length > 1) toast(`${got.length} files are in Office now.`); } catch (e) { toast(`Could not open it: ${ofSay(e)}`); } };
     if (api && api.officeArrivals && !PANE) { api.onOfficeArrived(come); setTimeout(come, 0); }
     if (api && api.onOfficeShowClosed) api.onOfficeShowClosed(() => { if (ofUI.second) ofUI.second.closed = true; });
-    window.addEventListener('blur', () => ofLeave());
+    window.addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) ofLeave(); }, 0)); // not when the file itself is pressed: its page is a part of this one
     window.addEventListener('focus', () => { if (ofUI.open.size && document.hasFocus()) ofLookAgain(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) ofLeave(); });
     window.addEventListener('pagehide', () => ofLeave());

@@ -602,7 +602,7 @@ Word documents (.docx), PowerPoint presentations (.pptx) and Excel spreadsheets 
 
 **Start**: press **Office** at the top. Pick a template, press **Open a file…**, or drop a Word, PowerPoint or Excel file on Helium: in Office it opens at once, in other sections it goes to your Library with an **Open** button. Files in the Library open here too. You can also right-click a file in Explorer or Finder and choose **Open with** › **Helium Workspace**. Helium never makes itself the default program; to have a double-click open Helium, choose **Open with** › **Choose another app**, pick Helium Workspace and press **Always**. A file from outside is copied into your Library: you work on that copy, and the file you opened stays as it was.
 
-**Saving** goes by itself, about two seconds after you stop typing. The dot on the tab is amber while something is not saved yet, and red when it could not be saved. If Word or another program changed the file in the meantime, Helium asks: **Keep both**, **Only mine** or **Only the other one**. The first time you change a file that was made elsewhere, the original is kept: right-click it › **Back to the file as it came…**
+**Saving** goes by itself, about two seconds after you stop typing. While you go on without a stop it waits for the next short pause, ten seconds at most. The dot on the tab is amber while something is not saved yet, and red when it could not be saved. If Word or another program changed the file in the meantime, Helium asks: **Keep both**, **Only mine** or **Only the other one**. The first time you change a file that was made elsewhere, the original is kept: right-click it › **Back to the file as it came…**
 
 **The ribbon** has the tabs you know. The search box at the top (“Tell me what you want to do”) finds any command. The **Helium** tab has what only Helium can do:
 - **Cite** (Ctrl+Alt+C): choose from your Library, or write a source by hand. Add a page if you like. What the Library does not know about a source is marked in amber; press its name to fill it in once.
@@ -622,7 +622,7 @@ Word documents (.docx), PowerPoint presentations (.pptx) and Excel spreadsheets 
 
 **From what you have written in Helium**: open a document or a project page, press ⋯ (or right-click it) › **Make a Word document of it**. The original stays as it is.
 
-**Good to know**: macros in a file are kept but never run. Pictures that a file only links to are not fetched. A font that is not on your PC is shown as a similar one; the file keeps its name. Lines can break a little differently than in Word. There are no passwords on files here: use the workspace lock or the Vault. What Excel fetches from the internet or another file is shown with its last values.
+**Good to know**: a living background stands still while a file is open, so that the PC is free for your work, and goes on when you leave the file. Macros in a file are kept but never run. Pictures that a file only links to are not fetched. A font that is not on your PC is shown as a similar one; the file keeps its name. Lines can break a little differently than in Word. There are no passwords on files here: use the workspace lock or the Vault. What Excel fetches from the internet or another file is shown with its last values.
 
 | Keys in Office | |
 |---|---|

@@ -1,0 +1,1 @@
+import{ga as s}from"./NQ2UNMWJ.js";var n={spellCheck:!1,commonTypos:!1,symbols:!1},o=new WeakMap;function a(e){return o.get(e)??n}function u(e,l){o.set(e,l),e.requestRender()}function i(e,l,c){let r=c&&a(l).spellCheck&&(e.value===""||s(e.value)),t=String(r);e.getAttribute("spellcheck")!==t&&e.setAttribute("spellcheck",t)}export{n as a,a as b,u as c,i as d};

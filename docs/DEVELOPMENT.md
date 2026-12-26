@@ -88,7 +88,9 @@ npm ci --ignore-scripts
 npm audit
 npm run build
 ```
-Then run `node --test test/ooxml.test.js` and the in-app tests: `python3 test/e2e-harness/select.py "Office (3.7.3)" && sh test/e2e-harness/run.sh /tmp/e2e-sel.js`.
+Then run `node --test test/ooxml.test.js` and the in-app tests: `python3 test/e2e-harness/select.py "Office (3.7" && sh test/e2e-harness/run.sh /tmp/e2e-sel.js`. After a change to `office/src/calm.mjs` or a new version of the editors, also `test/office-pages/run.py` (docs/TESTING.md, "Office pages").
+
+`HELIUM_OFFICE_CHECK=readable HELIUM_OFFICE_OUT=<folder>` builds the editors with their own names, for a profile in the developer tools; `HELIUM_OFFICE_CHECK=1` builds the ones that check every page. Neither can be written over the ones Helium ships.
 
 Added in 2.7.0-alpha.2:
 

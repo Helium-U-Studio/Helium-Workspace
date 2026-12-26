@@ -2,6 +2,16 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.7.4 — 2026-12-26
+### Changed
+- **Office is much smoother.** In a long document a letter appears up to eight times sooner after its key, and going to the next slide shows it several times sooner. Pressing Enter, dragging a box on a slide and moving between cells are lighter too. Only what changed on a page is drawn again now, not the whole page and its neighbours.
+- **The ribbon follows a moment later**, when you pause, so it no longer gets between your keys. The cursor follows at once, and a press on a button of the ribbon still answers right away.
+- **Office saves when you pause**, not in the middle of a word or a drag. If you go on without any pause, it saves after ten seconds at the latest (it was five).
+- **Large spreadsheets save without holding the page up**, and the files are a little smaller.
+- **The living background stands still while an Office file is open**, so that all of the PC is there for your work. Only its edge could be seen there. It goes on as soon as you leave the file.
+### Fixed
+- **A short stop after each save in Office**: Helium wrote all of its own data every time, only to note the size of the file.
+
 ## 3.7.3 — 2026-12-26
 ### Added
 - **Office, a new section: Word documents, PowerPoint presentations and Excel spreadsheets inside Helium.** Write and change .docx and .pptx files with a ribbon like the one you know: styles, headers and footers, page numbers, footnotes, contents, columns, comments and tracked changes; layouts, transitions, animations, charts and speaker notes. They are ordinary files in your Library, so anyone can open what you send. It works without internet, and up to four files can be open side by side as tabs.

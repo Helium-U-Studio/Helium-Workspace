@@ -1414,7 +1414,7 @@ sequenceDiagram
 A dragged entry is one of the drags `19b-drag-end.js` watches. The browser does not always send `dragend` (the dragged card was
 redrawn, or Esc in WebView2): the next movement or press without a drag going on ends it, and every section's drag state with it.
 
-## Office (3.7.3, decision 075)
+## Office (3.7.3, decision 075; smoother in 3.7.4, decision 076)
 
 ```mermaid
 flowchart LR
@@ -1443,7 +1443,7 @@ sequenceDiagram
   participant R as office.rs
   U->>E: type
   E-->>O: changed
-  Note over O: 1.5 s after the last change, at most 5 s after the first
+  Note over O: 1.5 s after the last change. Going on: in the first pause of 0.35 s after 5 s, at the latest after 10 s
   O->>E: save()
   E-->>O: bytes
   O->>R: write(file, hash it came from, bytes)
@@ -1477,6 +1477,11 @@ stateDiagram-v2
 - **“Open with”.** The Windows setup writes only `OpenWithProgids` (`installer/hooks.nsh`), and the Mac bundle lists the kinds with rank `Alternate`, so Helium is offered and never becomes the default. Files reach `office::arrive` as arguments, from a second start (single instance) or as an event on a Mac; the page fetches them once it is ready.
 - **Spreadsheets.** `cells.mjs` works the same way as `word.mjs`. The pages to print are laid out by the editor as HTML; `ofPrintPages` puts them in a shadow root (their styles cannot reach Helium) and prints them like everything else. `.xls` is only ever read: `ofOldBook` makes an .xlsx in a hidden frame. What an editor works out beside the page runs in workers from `web/vendor/office/c/`.
 - **Options.** An option left out of the editors' `update()` goes back to its default, so `word.mjs` and `cells.mjs` send all of them each time. Without that, a change of the look took away the Helium tab and brought back Share.
+- **Drawing a page (3.7.4, decision 076).** Each key lays the document out again; `patchPage` in `office/src/calm.mjs` then compares the new layout of a page with the one on the screen. Equal blocks stay, moved ones get a new `top`, only changed ones are drawn. It says no, and the page is drawn in full as before, for line numbers, revisions, a new theme or page size, and after a header or note was written on the page. Headers and footers follow at once when they or the number of pages changed, else in the next pause; printing never waits for that. `slot.view` holds the layout a page was drawn from and goes with the page.
+- **What waits (3.7.4).** `calm()` brings the ribbon up to date 0.14 s after the last key (slides 0.3 s, never in a drag, at the latest every 1.2 s, 0.03 s after a press of the mouse). The caret, the page and the frame around a cell or box never wait. One timer for each editor, gone after it ran; it does nothing once the editor is gone.
+- **Packing a workbook (3.7.4).** `office/src/pack.mjs` packs the parts with the web view's `CompressionStream` in pieces of 256 KB and lets keys through between them; the editor's own writer then only puts the file together. Without `CompressionStream` everything is as before.
+- **Helium's own list (3.7.4).** The size and date of a file go into Helium's data 20 s after a save, and at once when the file is closed, another section is shown or the window is left (`ofNote`, `ofNoted`): writing them means writing all of Helium's data. The file itself is on the disk by then; only the size shown in a list could be old after a crash.
+- **The background (3.7.4).** `wallFront()` is false while `body.of-open` is set: under an open file a living background or film stands still.
 - **Second screen.** The editor calls `window.open`, which `ofWire` answers with a stand-in for a Tauri window. The window has no capability, only opens Helium's own page, and closes with the show.
 
 ## R (3.6.0, decisions 061 and 062)

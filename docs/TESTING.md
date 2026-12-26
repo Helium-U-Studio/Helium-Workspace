@@ -530,3 +530,30 @@ with the panel closed, and Task Manager must show no growth. Do the same with a 
   11. After installing: right-click a .docx, a .pptx and an .xlsx in Explorer or Finder › Open with lists Helium Workspace for each, and a double-click still opens the program it opened before. Choose Helium, once with Helium closed and once with it running.
 - **Leaks**: open and close a file 30 times. `heliumDiagnostics.office().frames` is 0 after each, and memory settles after the first five.
 - **Compared with real files** (Linux, 26 December 2026; the test files of Apache POI, not in this repository): 104 Word files that hold Word's own count of pages: 101 have the same count here. 365 Excel files: 337 open, and after a save every value and formula is the same in all but three odd ones; most of the other 28 are broken on purpose.
+
+## 3.7.4: Office, smoother
+- **Unit**: `test/calm.test.js` (what counts as equal, when the ribbon follows, how long a layout waits, the check numbers and the packing of a workbook compared with zlib).
+- **In the app**: "Office (3.7.4)" (no save between two keys, a pause saves, the page and the caret follow, the same page stays, the background rests and goes on, Helium's list is right after closing), and everything named "Office (3.7.3)".
+- **Office pages**: `test/office-pages/run.py` edits documents at random in Chrome with a check build of the editors. After every change each page that was brought up to date in place is compared with the same page drawn in full: every element, and where a click in each line puts the cursor. How to run it is at its top. It needs Chrome, Python's `playwright` and some .docx files; it is not part of `npm test`. On 26 December 2026: 109 documents (the test files of Apache POI, long papers, one of 102 pages), 11,126 pages compared, none different; 29 of the documents were edited with the final build.
+- **By hand**, on Windows and on a Mac:
+  1. Open a paper of ten pages or more, press in the middle of a page and type fast for ten seconds: letters keep up, and the dot on the tab stays yellow until you pause.
+  2. Hold Enter for two seconds near the top, then Ctrl+Z until the text is back as it was.
+  3. Press Bold: the button lights up at once. Move with the arrow keys through bold and plain words: the cursor never lags, Bold follows when you stop.
+  4. Double-press the header, write, press Esc: it is on every page. Print the document: the header and page numbers are right.
+  5. In a presentation hold Page Down: slides go by without a stop. Drag a box in circles: it stays at the pointer.
+  6. In a large workbook type numbers in twenty cells, one after another, without a stop when it saves.
+  7. With Glass and a living background: open a file, the edge stands still. Press ‹ All files: it moves again.
+- **Measured** (Chrome on Linux, two slow cores without a graphics card, so a normal PC is faster; milliseconds, 3.7.3 → 3.7.4):
+
+| | 3.7.3 | 3.7.4 |
+|---|---|---|
+| from a key to its letter, paper of 10 pages with columns and tables | 443 | 84 |
+| the same, document of 8 pages | 366 | 37 |
+| the same, 102 pages | 84 | 31 |
+| work for each Enter, 8 pages / 102 pages | 495 / 217 | 120 / 129 |
+| from Page Down to the next slide | 110 | 14 |
+| work for each step of dragging a box | 134 | 21 |
+| work for each arrow key in a workbook of 100,000 cells | 29 | 23 |
+| longest stop while that workbook saves, second save and later | 214 | 75 |
+
+- **Leaks**: open and close a file 30 times. `heliumDiagnostics.office().frames` is 0 after each, and memory settles after the first five. Type for ten minutes in one document: the number of elements (developer tools › Performance monitor) goes back to the same value after undoing.

@@ -821,8 +821,9 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
     return w ? `Drawn at ${w} × ${h}${wall.rate ? `, ${wall.rate} times a second` : ''}${layer.card ? `, by ${layer.card}` : ''}.` : '';
   }
   // The living wallpaper's clock: wherever it can be seen, and motion is allowed. Nothing
-  // you do stops it, another window neither (it may be beside Helium, or be a dialog of Helium's own). Stage and the lock screen cover it whole.
-  const wallFront = () => !!wall.box && wall.box.isConnected && !document.hidden && !calmMotion() && !document.querySelector('body.stage, .lock-screen');
+  // you do stops it, another window neither (it may be beside Helium, or be a dialog of Helium's own). Stage and the lock screen cover it whole,
+  // and an open Office file leaves only its edge: there it stands still, so that all of the machine is there for the file (3.7.4).
+  const wallFront = () => !!wall.box && wall.box.isConnected && !document.hidden && !calmMotion() && !document.querySelector('body.stage, body.of-open, .lock-screen');
   const wallMoves = () => !!wall.gl && ['live', 'video'].includes(wallBg().kind) && wallFront();
   function wallRun() {
     clearInterval(wall.day);

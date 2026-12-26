@@ -46,7 +46,7 @@
 On macOS use Cmd in place of Ctrl.
 
 ## Split view: sections side by side (3.3.1)
-- **Drag a section** (Desktop, Calendar, Projects, Notes, Library, Lab, Portfolio, Internet, Settings) from the bar at the top. Drop it at a side for half the window, in a corner for a quarter, at the bottom for the lower half, or on one of the little boxes that appear for another layout. A coloured area shows where it will go. Escape cancels.
+- **Drag a section** (Desktop, Calendar, Projects, Notes, Library, Office, Lab, Portfolio, Internet, Settings) from the bar at the top. Drop it at a side for half the window, in a corner for a quarter, at the bottom for the lower half, or on one of the little boxes that appear for another layout. A coloured area shows where it will go. Escape cancels.
 - **Or press the split button** at the top right and pick a layout. An empty part asks what goes in it. The same section can be in two parts (a PDF and a Life Note, say); Internet can be in one.
 - **Up to four parts.** Drag the line between them to resize, or focus it and use the arrow keys; double-click evens them out.
 - **Each part's bar:** press its name to change the section or swap parts, or drag it onto another part to swap. ☰ shows or hides its side panel, ⤢ gives it the whole window, ✕ closes it.
@@ -596,6 +596,42 @@ large. Settings and which view is open are not undoable. History is forgotten wh
 - **Notebook**: dated entries with Aim / Method / Results / Conclusion, tags, search, Insert time, Copy as Markdown, Share, and Lock. "Add to notebook" in Colonies and the ID key puts their result into today's entry.
 - **R**: see the next part.
 - **ID key**: answer the Gram stain and bench-test questions to reach a genus (a teaching key: confirm with your lab's methods). **Tick these in Sequence ID** makes a run with your answers ticked.
+
+## Office (3.7.3)
+Word documents (.docx), PowerPoint presentations (.pptx) and Excel spreadsheets (.xlsx), inside Helium. They are ordinary files in your Library's folder, so you can send them to anyone. Everything works without internet.
+
+**Start**: press **Office** at the top. Pick a template, press **Open a file…**, or drop a Word, PowerPoint or Excel file on Helium: in Office it opens at once, in other sections it goes to your Library with an **Open** button. Files in the Library open here too. You can also right-click a file in Explorer or Finder and choose **Open with** › **Helium Workspace**. Helium never makes itself the default program; to have a double-click open Helium, choose **Open with** › **Choose another app**, pick Helium Workspace and press **Always**. A file from outside is copied into your Library: you work on that copy, and the file you opened stays as it was.
+
+**Saving** goes by itself, about two seconds after you stop typing. The dot on the tab is amber while something is not saved yet, and red when it could not be saved. If Word or another program changed the file in the meantime, Helium asks: **Keep both**, **Only mine** or **Only the other one**. The first time you change a file that was made elsewhere, the original is kept: right-click it › **Back to the file as it came…**
+
+**The ribbon** has the tabs you know. The search box at the top (“Tell me what you want to do”) finds any command. The **Helium** tab has what only Helium can do:
+- **Cite** (Ctrl+Alt+C): choose from your Library, or write a source by hand. Add a page if you like. What the Library does not know about a source is marked in amber; press its name to fill it in once.
+- **Reference list** puts the list at the end. It follows your citations by itself.
+- **Style**: Harvard, APA 7, Vancouver, or Vancouver with raised numbers. The whole document changes at once. Guides differ in small things, so check against your own university's.
+- **Graph**: one from Sheets, or a plot of an R script. **Update graphs** draws them again when the numbers have changed.
+- **LaTeX** for equations.
+- **Slides** (in a document) makes a presentation: a slide for each heading, long paragraphs as their first sentence with the full text in the notes. **Handout** (in a presentation) goes the other way.
+- **Painting** (in a presentation): one of Helium's backgrounds behind the slide.
+- **Your name** on comments and tracked changes.
+
+**Presenting**: **Present** (F5) shows the slides full screen. **Presenter view** (Alt+F5) puts them on your second screen, with the notes, the next slide and a clock on this one. Esc ends the show.
+
+**PDF** and **Print** (Ctrl+P) are above the ribbon. The fonts of your PC are put inside the PDF.
+
+**Spreadsheets** have Excel's ribbon, formula bar and sheets: formulas, charts, tables, filters, conditional formatting, PivotTables, sparklines, freezing and printing. **Helium › To Sheets** puts the sheet in front into Library › Sheets, for graphs with error bars, statistics and R; a formula Sheets does not know arrives as its value. **Excel file** in Sheets goes the other way. An old .xls file is kept as it is, and an .xlsx is made of it that opens from then on. For a PDF, press **Print** and choose “Save as PDF”.
+
+**From what you have written in Helium**: open a document or a project page, press ⋯ (or right-click it) › **Make a Word document of it**. The original stays as it is.
+
+**Good to know**: macros in a file are kept but never run. Pictures that a file only links to are not fetched. A font that is not on your PC is shown as a similar one; the file keeps its name. Lines can break a little differently than in Word. There are no passwords on files here: use the workspace lock or the Vault. What Excel fetches from the internet or another file is shown with its last values.
+
+| Keys in Office | |
+|---|---|
+| Ctrl+S | save now |
+| Ctrl+W | close the file |
+| Ctrl+P | print |
+| Ctrl+Alt+C | cite |
+| F5, Alt+F5 | present, presenter view |
+| Ctrl+Shift+P | Helium's own search |
 
 ## Portfolio (3.6)
 Show what you have made and done. **+ New portfolio** in the sidebar makes one; have as many as you like. **Work** is for projects, **Evidence** for a course, a job or an application (hours, certificates, reflections), **Blank** has one part you name yourself. The three only differ in the parts they start with.

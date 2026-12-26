@@ -1,0 +1,23 @@
+/* The document, slide and workbook editors in Helium's colours (3.7.3). The page around sets data-theme on <html>
+   and --accent; the editors read the --office-* names. Solid colours on purpose: their menus lie over text. */
+html, body { height: 100%; margin: 0; overflow: hidden; }
+html { --accent: #3f74e0; --accent-ink: #fff; color-scheme: light; background: #eceef3; font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+html[data-theme="dark"] { color-scheme: dark; background: #111318; }
+#page { height: 100%; }
+#page docx-editor, #page xlsx-editor { display: block; height: 100%; }
+#page, #page > *, #page docx-editor, #page xlsx-editor {
+  --o-bg: #f6f7fa; --o-surface: #ffffff; --o-text: #1c2230; --o-soft: #5b6475; --o-line: #dadee7; --o-hover: #e9ecf3;
+  --office-background: var(--o-surface) !important; --office-surface: var(--o-bg) !important; --office-foreground: var(--o-text) !important;
+  --office-muted-foreground: var(--o-soft) !important; --office-border: var(--o-line) !important; --office-control-border: var(--o-line) !important;
+  --office-popover: var(--o-surface) !important; --office-popover-foreground: var(--o-text) !important; --office-selected: color-mix(in srgb, var(--accent) 16%, var(--o-surface)) !important;
+  --office-accent: var(--accent) !important; --office-accent-foreground: var(--accent-ink) !important; --office-ring: var(--accent) !important; --office-font: inherit;
+}
+html[data-theme="dark"] #page, html[data-theme="dark"] #page > *, html[data-theme="dark"] #page docx-editor, html[data-theme="dark"] #page xlsx-editor {
+  --o-bg: #14171e; --o-surface: #1a1e27; --o-text: #e6e9f0; --o-soft: #a0a9ba; --o-line: #2c3240; --o-hover: #252b38;
+}
+/* what a show does not cover is black, in the light look too */
+.pptxv.pptxv-presenting, .pptxv.pptxv-presenting .pptxv-viewport { background: #000 !important; }
+/* the frame around what is chosen lies on the slide, not on the app: one blue that shows on a light and on a dark slide */
+.pptxv .pptxv-editor-overlay { --pptx-ring: #2f7bff; }
+.pptxv .pptxv-sel-box, .pptxv .pptxv-group-frame { border-color: #2f7bff !important; }
+.pptxv .pptxv-rotate-stem { background: #2f7bff !important; }

@@ -10,7 +10,7 @@
   const escH = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const EXT_KIND = {
     pdf: 'pdf', epub: 'epub',
-    txt: 'text', text: 'text', md: 'md', markdown: 'md', docx: 'text', rtf: 'text', html: 'text', htm: 'text', xhtml: 'text', log: 'text', tex: 'text', bib: 'text', ris: 'text', srt: 'text', vtt: 'text', nfo: 'text',
+    txt: 'text', text: 'text', md: 'md', markdown: 'md', docx: 'office', dotx: 'office', docm: 'office', pptx: 'office', potx: 'office', pptm: 'office', xlsx: 'office', xltx: 'office', xlsm: 'office', xls: 'office', rtf: 'text', html: 'text', htm: 'text', xhtml: 'text', log: 'text', tex: 'text', bib: 'text', ris: 'text', srt: 'text', vtt: 'text', nfo: 'text',
     fasta: 'seq', fa: 'seq', fna: 'seq', faa: 'seq', ffn: 'seq', frn: 'seq', fas: 'seq', fastq: 'seq', fq: 'seq',
     // 3.0.1 test 4: every sequence format seqformats.js reads
     fsa: 'seq', mpfa: 'seq', seq: 'seq', gb: 'seq', gbk: 'seq', genbank: 'seq', gbff: 'seq', embl: 'seq', aln: 'seq', clustal: 'seq', sto: 'seq', stk: 'seq', nex: 'seq', nexus: 'seq', phy: 'seq', phylip: 'seq', sam: 'seq', ab1: 'seq', abi: 'seq', scf: 'seq', dna: 'seq', pir: 'seq',
@@ -21,8 +21,8 @@
   };
   const CODE_EXT = new Set(['json', 'xml', 'yaml', 'yml', 'toml', 'ini', 'gff', 'gff3', 'gtf', 'vcf', 'bed', 'pdb', 'nwk', 'lua', 'luau', 'py', 'js', 'ts', 'rs', 'c', 'h', 'cpp', 'java', 'cs', 'sh', 'bat', 'ps1', 'sql', 'r', 'css']);
   const kindOf = (it) => (it.written ? 'written' : EXT_KIND[it.ext]) || (CODE_EXT.has(it.ext) ? 'code' : 'other');
-  const KIND_LABEL = { written: 'Written here', pdf: 'PDF', epub: 'Book', text: 'Document', md: 'Document', seq: 'Sequences', table: 'Table', code: 'Data', image: 'Picture', audio: 'Sound', video: 'Video', other: 'File' };
-  const KIND_COLOR = { written: '#c9a227', pdf: '#e5534b', epub: '#7c9cff', text: '#5b8def', md: '#5b8def', seq: '#3fb67d', table: '#2fa7a0', code: '#9aa3b2', image: '#d96fb0', audio: '#e8a23b', video: '#a77bf3', other: '#6b7280' };
+  const KIND_LABEL = { written: 'Written here', pdf: 'PDF', epub: 'Book', text: 'Document', md: 'Document', office: 'Office', seq: 'Sequences', table: 'Table', code: 'Data', image: 'Picture', audio: 'Sound', video: 'Video', other: 'File' };
+  const KIND_COLOR = { written: '#c9a227', pdf: '#e5534b', epub: '#7c9cff', text: '#5b8def', md: '#5b8def', office: '#e8683c', seq: '#3fb67d', table: '#2fa7a0', code: '#9aa3b2', image: '#d96fb0', audio: '#e8a23b', video: '#a77bf3', other: '#6b7280' };
   const fmtSize = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : b < 1073741824 ? `${(b / 1048576).toFixed(1)} MB` : `${(b / 1073741824).toFixed(2)} GB`);
   const libItem = (id) => LIB().items.find((x) => x.id === id);
   const allShelves = () => LIB().shelves;
@@ -40,7 +40,7 @@
       if (opts.added) opts.added.push(it); // 3.0.1 test 4: who asked gets the new items back
     }
     save();
-    if (state.mode === 'library') renderLibrary();
+    if (state.mode === 'library') renderLibrary(); else if (state.mode === 'office' && !ofNow()) render();
     return files.length;
   }
   async function importLibrary() {
@@ -137,7 +137,8 @@
       const ids = libSel.size > 1 ? [...libSel] : [node.dataset.lib];
       const it = libItem(node.dataset.lib);
       const one = ids.length === 1;
-      return [one && { label: 'Open', fn: () => openLibrary(it.id) }, one && { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'lib', id: it.id }) },
+      return [one && { label: 'Open', fn: () => openLibrary(it.id) }, one && ofKind(it) && it.ext !== 'xls' && !pvItemHidden(it, 'body') && { label: 'Read as plain text', fn: () => { libUI.open = it.id; renderLibrary(); } },
+        one && isWritten(it) && !pvItemHidden(it, 'body') && { label: 'Make a Word document of it', fn: () => ofFromHtml(it.title, it.html) }, one && { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'lib', id: it.id }) },
         one && { label: 'Open in its usual program', fn: () => api && api.libraryOpen(it.file).catch((e) => toast('Could not open it: ' + e)) },
         pvSensitiveRow(ids.map(libItem), renderLibrary), one && pvHideRow(it.id, () => { if (PV.on && libUI.open === it.id) libUI.open = null; renderLibrary(); }, 'this item'),
         one && !pvItemHidden(it) && { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: it.title, maxLength: 160, onSave: (n) => { it.title = n; save(); renderLibrary(); } }) },
@@ -163,6 +164,7 @@
   function openLibrary(id) {
     const it = LIB().items.find((x) => x.id === id);
     if (it && pvItemHidden(it, 'body')) return toast('That is hidden while Private is on.', undefined, { safe: true });
+    if (it && ofKind(it)) return void ofOpen(id); // Word, PowerPoint and Excel files open in Office (56-office.js)
     libUI.open = id;
     libUI.tab = 'shelves'; // from the Online tab too, where "Open" after a download is pressed
     if (state.mode !== 'library') setMode('library'); else renderLibrary();
@@ -337,7 +339,7 @@
         card.dataset.lib = x.id;
         const badge = el('div', 'lib-badge', x.written ? 'DOC' : (x.ext || '?').slice(0, 5).toUpperCase());
         badge.style.backgroundColor = KIND_COLOR[k];
-        if (['written', 'md', 'text', 'epub'].includes(k) && !pvItemHidden(x) && Paper.coverOf(x)) { badge.style.backgroundImage = coverCss(x, true); badge.classList.add('art'); }
+        if (['written', 'md', 'text', 'epub', 'office'].includes(k) && !pvItemHidden(x) && Paper.coverOf(x)) { badge.style.backgroundImage = coverCss(x, true); badge.classList.add('art'); }
         if (!pvItemHidden(x) && Paper.cleanIcon(x.icon)) badge.append(el('span', 'lib-face', Paper.cleanIcon(x.icon)));
         const info = el('div', 'lib-info');
         info.append(el('div', 'lib-title', pvItem(x, x.title)));
@@ -558,7 +560,7 @@
         paint();
         body.append(el('p', 'set-hint', `${(rows.length - 1).toLocaleString()} rows${rows.length > 2001 ? ' (showing the first 2,000)' : ''} · ${head2.length} columns · click a heading to sort`), table);
       });
-    } else if (k === 'md' || k === 'text') {
+    } else if (k === 'md' || k === 'text' || k === 'office') { // a Word file's or a deck's words, when asked for as plain text
       loadText((text) => {
         const t = document.createElement('template');
         let title = pvItem(it, it.title);

@@ -2,6 +2,27 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.7.3 — 2026-12-26
+### Added
+- **Office, a new section: Word documents, PowerPoint presentations and Excel spreadsheets inside Helium.** Write and change .docx and .pptx files with a ribbon like the one you know: styles, headers and footers, page numbers, footnotes, contents, columns, comments and tracked changes; layouts, transitions, animations, charts and speaker notes. They are ordinary files in your Library, so anyone can open what you send. It works without internet, and up to four files can be open side by side as tabs.
+- **Excel files open in Helium**, with their formulas, charts, conditional formatting, PivotTables and every sheet, and can be changed and saved. Old .xls files too: an .xlsx is made beside them. Five spreadsheets to start from.
+- **Between Excel and Sheets, both ways**: “To Sheets” brings a sheet to Helium’s graphs with error bars, statistics and R; “Excel file” in Sheets makes an .xlsx.
+- **Seven templates for documents and six looks for presentations**, from a lab report and a CV to a dark deck for a dark room.
+- **Everything saves by itself**, a moment after you stop typing. If another program changed the same file, Helium asks what to keep. A file that came from elsewhere keeps its original, and you can go back to it.
+- **Cite from your Library.** Pick a paper or a book, and the citation and the list of references write themselves, in Harvard, APA 7 or Vancouver. Numbers and the list follow when you move or remove one, and one click changes the style of the whole document.
+- **Graphs from Sheets and R** in documents and slides. When the numbers change, “Update graphs” draws them again.
+- **A document becomes slides, and slides become a handout.** Each heading becomes a slide, and the full text goes into the speaker notes.
+- **Presenter view**: the slides on the other screen; your notes, the next slide and a clock on yours.
+- **Equations typed as LaTeX**, and **Helium’s paintings as the background of a slide**.
+- **Save as PDF and print** from Office, with the fonts of your PC inside the PDF.
+- **“Open with” › Helium Workspace** for Word, PowerPoint and Excel files in Explorer and Finder, and files dropped on Office open at once. Helium does not become the default program unless you choose it.
+- **“Make a Word document of it”** for documents written in Helium and for pages of a project. What you wrote stays as it is.
+### Changed
+- **Word files in the Library open in Office** as they look in Word: pages, borders, columns, tables, pictures, headers and page numbers, instead of as plain text. “Read as plain text” is in the right-click menu. The words of PowerPoint files are found by the Library’s search now.
+### Fixed
+- **The swans in River lights swam backwards** at one end of their way. They look where they swim now.
+- **The lanterns in Blossom garden were carried off too fast.** They hardly move now.
+
 ## 3.7.2 — 2026-12-26
 ### Added
 - **Six more book collections in Library › Online.** To download: OpenStax textbooks, the Wellcome Collection (medicine and its history) and the Library of Congress. To read online: NCBI Bookshelf (medicine and life sciences), Wikibooks and the National Library of Norway. Needs internet to search.

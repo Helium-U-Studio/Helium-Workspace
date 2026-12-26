@@ -151,6 +151,7 @@
     btn('Plate reader…', 'A new sheet from a plate reader’s file: mark the wells, take off the blank', openPlate);
     btn('From FASTA', 'A new sheet with each sequence’s name, length and GC content', () => faIn.click());
     btn('Export CSV', 'Save this sheet as CSV (what each cell shows)', () => exportText(`${s.name.replace(/[\\/:*?"<>|]+/g, ' ')}.csv`, () => Exporter.BOM + Exporter.csv(Sheet.toRows(s.cells, Sheet.evaluate(s.cells)))));
+    btn('Excel file', 'Make an .xlsx file of this sheet, formulas too, and open it in Office', () => ofFromSheet(s));
     btn('Delete sheet', 'Delete this sheet (Undo is offered)', () => { const before = snapshot(); state.sheets = sheets().filter((x) => x !== s); sheetUI.id = null; save(); renderLibrary(); undoable(`Deleted “${s.name}”`, before); });
     bar.append(csvIn, faIn);
     const fxRow = el('div', 'sh-fxrow');

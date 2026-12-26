@@ -1,0 +1,1 @@
+import{l as a}from"./ESBY3A6I.js";import{Fb as o}from"./MINJNXL6.js";function l(s,e){let r=a(o(s),{...e?{theme:e}:{},advanced:!0}),{axisOptions:n,seriesOptions:i,...c}=r;return{...c,element(p){let t=r.element(p);return{...t,support:{...t.support,secondaryAxis:!1}}}}}export{l as a};

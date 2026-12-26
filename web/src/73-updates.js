@@ -68,6 +68,7 @@
       if (typeof codeLeave === 'function' && state.mode === 'library') codeLeave();
       if (state.mode === 'boards') pgLeave();
       await flushSave();
+      await ofEnd(); // what is open in Office is saved first
       await api.updateInstall(); // Helium closes and opens again by itself
     } catch (e) {
       updPhase('found', updWords(e));

@@ -1,0 +1,24 @@
+{
+  "name": "helium-office-engines",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "The document and slide editors of Helium Workspace › Office, bundled by build.mjs into ../web/vendor/office",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "docx-vanilla-viewer": "2.13.0",
+    "ooxml-core": "3.5.0",
+    "ooxml-ui": "3.5.0",
+    "pptx-vanilla-viewer": "4.25.0",
+    "prosemirror-history": "1.5.3",
+    "prosemirror-model": "1.26.0",
+    "prosemirror-state": "1.4.4",
+    "xlsx-vanilla-viewer": "2.6.0",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

@@ -10,7 +10,7 @@
   const DESK_PIN_MAX = 12;
   const DESK_PIN_KINDS = ['page', 'board', 'deck', 'life', 'lib'];
   const DESK_NAME_MAX = 40;
-  const DOCK_SECTIONS = ['calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
+  const DOCK_SECTIONS = ['calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'watch', 'settings'];
   const DESK_LOOK_VERSION = 2; // 2: the frosted look and the Dock (3.3.1)
   const pick = (v, list, d) => (list.some(([k]) => k === v) ? v : d);
   function deskLookDefault() {
@@ -41,7 +41,7 @@
   // 3.7.0) is added once, before Settings; what was taken off on purpose stays off.
   function dockSecsOf(o) {
     if (!Array.isArray(o.dockSecs)) return [...DOCK_SECTIONS];
-    const has = Array.isArray(o.dockHas) ? o.dockHas : DOCK_SECTIONS.filter((x) => x !== 'portfolio');
+    const has = Array.isArray(o.dockHas) ? o.dockHas : DOCK_SECTIONS.filter((x) => x !== 'portfolio' && x !== 'office');
     const secs = [...new Set(o.dockSecs.filter((x) => DOCK_SECTIONS.includes(x)))];
     const add = DOCK_SECTIONS.filter((x) => !has.includes(x) && !secs.includes(x)), at = secs.indexOf('settings');
     if (secs.length) secs.splice(at < 0 ? secs.length : at, 0, ...add);

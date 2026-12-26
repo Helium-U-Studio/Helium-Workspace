@@ -1,0 +1,1 @@
+import{j as i}from"./VYRWVPUY.js";import{p as t}from"./6FFC6LR2.js";function n(o){return{scheme(r){if(!o)return;let e=i(r,o.colorMapping),l=e?o.colors[e]:void 0;return l?`#${l.replace(/^#/,"").toUpperCase()}`:void 0}}}function m(o,r){return t(o,n(r))}export{n as a,m as b};

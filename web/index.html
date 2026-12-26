@@ -18,6 +18,7 @@
         <button data-mode="boards" title="Projects: boards, documentation, backlog and roadmap (B to switch)">Projects</button>
         <button data-mode="notes" title="Sticky notes">Notes</button>
         <button data-mode="library" title="Library and Life Notes (L)">Library</button>
+        <button data-mode="office" title="Office: Word documents and PowerPoint presentations, written and changed in Helium">Office</button>
         <button data-mode="lab" title="Lab: Sequence ID, sequences, colonies, timers, dilutions, notebook, ID key">Lab</button>
         <button data-mode="portfolio" title="Portfolio: show what you have made and done, in as many portfolios as you like">Portfolio</button>
         <button data-mode="watch" title="Internet: web pages and sites you keep, inside Helium (needs internet)">Internet</button>
@@ -64,6 +65,7 @@
       <div class="views" id="lab-sections" role="tablist" aria-label="Lab sections"></div>
       <span class="hint">On this computer · Sequence ID searches need internet</span>
     </div>
+    <div class="nav" id="office-nav" hidden><h1>Office</h1></div>
     <div class="nav" id="portfolio-nav" hidden><h1>Portfolio</h1></div>
     <div class="nav" id="watch-nav" hidden>
       <div class="views watch-row" id="watch-groups" role="tablist" aria-label="Collections of sites"></div>
@@ -119,6 +121,7 @@
     <div id="side-desk" hidden></div>
     <div id="side-library" hidden></div>
     <div id="side-lab" hidden></div>
+    <div id="side-office" hidden></div>
     <div id="side-portfolio" hidden></div>
     <div id="side-watch" hidden></div>
     <div id="side-boards" hidden>
@@ -139,6 +142,11 @@
   </aside>
 
   <main id="view"></main>
+  <!-- the open documents and decks (56-office.js): frames that stay where they are, over the page -->
+  <section id="office-host" aria-label="Open file" hidden>
+    <div class="of-barrow"><div class="of-tabs" id="office-tabs" role="navigation" aria-label="Open files"></div><div class="of-tools" id="office-tools"></div></div>
+    <div id="office-frames"></div>
+  </section>
 
   <!-- Event / task / card editor -->
   <div class="overlay" id="overlay" hidden>
@@ -433,6 +441,8 @@
   <script src="calc.js"></script>
   <script src="srs.js"></script>
   <script src="refs.js"></script>
+  <script src="cite.js"></script>
+  <script src="ooxml.js"></script>
   <script src="whatsnew.js"></script>
   <script src="fidget.js"></script>
   <script src="pet.js"></script>

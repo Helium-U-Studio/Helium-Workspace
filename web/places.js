@@ -405,10 +405,11 @@ sky: (x, y, day = false) => night[day ? 'noon' : 'dark'](x, y)
   }
   const R_ = (i) => { const v = Math.sin(i * 91.7 + 3.1) * 43758.5453; return v - Math.floor(v); }; // the same every time
   const line2 = (K, x, y, X, Y, w, c) => K.both((z) => { z.strokeStyle = c; z.lineWidth = w; z.lineCap = 'round'; z.beginPath(); z.moveTo(x, y); z.lineTo(X, Y); z.stroke(); });
+  const SWAN = 24; // how many steps a swan has from swimming towards us to swimming away
   Cities.more('priver', {
     night: true, paint: riverLights,
     city: { sun: { day: [.42, .52], evening: [.42, .52], night: [.42, .52] }, low: .6, sky: {}, plain: true, cols: { day: ['#5a7fb4', '#ffe2a0', '#fff6e0', '#fff0b8'], evening: ['#0b1338', '#4a7ea6', '#dfe8ff', '#ffd264'], night: ['#0b1338', '#4a7ea6', '#c9d8ff', '#ffd264'] } },
-    cells: { pr_barge: [0, 0, .30, .17], pr_mirror: [0, .18, .30, .17], pr_swan: [.32, 0, .06, .05] },
+    cells: { pr_barge: [0, 0, .30, .17], pr_mirror: [0, .18, .30, .17], ...Object.fromEntries(Array.from({ length: SWAN + 1 }, (_, i) => [`pr_swan${i}`, [.31 + (i % 13) * .053, Math.floor(i / 13) * .042, .052, .040]])) },
     sheet(at_, { q, D, shape, ln, halo }) {
       const c = (d, n) => (D ? d : n);
       // a canal boat that comes nearer: its bow in front, the cabin with its windows running back to where the river comes from
@@ -427,10 +428,21 @@ sky: (x, y, day = false) => night[day ? 'noon' : 'dark'](x, y)
         { const [x, y] = along(.020, y1 - .012, .55); ln(x, y, x, y - .022, .0052, c('#4a4048', '#14163a')); ln(x - .0035, y - .022, x + .0035, y - .022, .0020, c('#c99a66', '#5a5080')); } ln(0, -.050, 0, -.066, .0016, c('#4a4048', '#14163a')); halo(0, -.070, .036, 1); q.fillStyle = c('#fff0c0', '#ffe48a'); q.beginPath(); q.arc(0, -.070, .0046, 0, 7); q.fill(); for (const k of [-1, 1]) { q.strokeStyle = c('#4a4048', '#14163a'); q.lineWidth = .0018; q.beginPath(); q.arc(k * .058, -.030, .0072, 0, 7); q.stroke(); }
         if (k_ < 0) hull(); };
       at_('pr_barge', () => barge(1)); at_('pr_mirror', (w, h) => { q.translate(0, -h + .065); barge(-1); });
-      at_('pr_swan', () => { q.fillStyle = c('#fff8ea', '#c9d4f4'); q.beginPath(); q.moveTo(-.0215, -.0095); q.bezierCurveTo(-.0150, -.0175, -.0020, -.0180, .0070, -.0085); q.bezierCurveTo(.0095, -.0040, .0070, 0, .0010, 0); q.lineTo(-.0110, 0); q.quadraticCurveTo(-.0185, -.0015, -.0215, -.0095); q.fill(); q.strokeStyle = c('#fff8ea', '#c9d4f4'); q.lineCap = 'round'; q.lineWidth = .0040; q.beginPath(); q.moveTo(.0055, -.0065); q.bezierCurveTo(.0125, -.0130, .0040, -.0200, .0085, -.0268); q.quadraticCurveTo(.0105, -.0295, .0135, -.0278); q.stroke(); for (let i = 0; i < 4; i++) ln(-.017 + i * .001, -.0110 + i * .0022, -.001, -.0085 + i * .0020, .0010, css(c('#c9a08a', '#7a88c8'), .7)); shape([[.0140, -.0292], [.0200, -.0262], [.0136, -.0258]], '#e8762c'); });
+      // a swan from every side: i = 0 swims towards us, SWAN / 2 to the right, SWAN away from us (to the left they are mirrored)
+      const white = c('#fff8ea', '#c9d4f4'), dim = c('#d9b9a0', '#8492cc'), low = c('#b98f80', '#5f6cab');
+      for (let i = 0; i <= SWAN; i++) at_(`pr_swan${i}`, () => {
+        const f = (i / SWAN - .5) * Math.PI, C = Math.cos(f), S = Math.sin(f), on = (a, h, b = 0) => [a * C - b * S, -h - (a * S + b * C) * .22 - .0030], dot = (a, h, b, r, col) => { const [x, y] = on(a, h, b); q.fillStyle = col; q.beginPath(); q.arc(x, y, r, 0, 7); q.fill(); };
+        const neck = () => { q.lineCap = 'round'; q.lineJoin = 'round'; const way = [[.0100, .0070], [.0135, .0115], [.0112, .0165], [.0098, .0210], [.0120, .0246], [.0142, .0240]]; for (const [w, col, dy] of [[.0046, dim, .0004], [.0036, white, 0]]) { q.strokeStyle = col; q.lineWidth = w; q.beginPath(); way.forEach(([a, h], k) => { const [x, y] = on(a, h); if (!k) q.moveTo(x, y + dy); else { const [X, Y] = on((a + way[k - 1][0]) / 2, (h + way[k - 1][1]) / 2), [u, v] = on(...way[k - 1]); q.quadraticCurveTo(u, v + dy, X, Y + dy); if (k === way.length - 1) q.lineTo(x, y + dy); } }); q.stroke(); }
+          if (S < .8) { const [x, y] = on(.0150, .0238), [X, Y] = on(.0200, .0218); q.strokeStyle = '#e8762c'; q.lineWidth = .0022; q.beginPath(); q.moveTo(x, y); q.lineTo(X, Y); q.stroke(); dot(.0146, .0246, 0, .0008, '#2a1c1c'); } };
+        const body = () => { const at = [-1, -.8, -.6, -.4, -.2, 0, .2, .4, .6, .8, 1]; if (S > 0) at.reverse(); for (const [col, up, k] of [[low, -.0008, 1], [dim, 0, .97], [white, .0013, .82]]) for (const s of at) { const r = .0066 * Math.sqrt(Math.max(.10, 1 - s * s * .92)), lift = s < -.5 ? (-.5 - s) * .0090 : 0; for (const b of [.0026, 0, -.0026]) dot(s * .0125, .0044 + lift + up - (b ? .0006 : 0), b, r * k, col); }
+          q.strokeStyle = css(dim, .85); q.lineWidth = .0008; for (const b of [-1, 1]) if (b * C < .5) for (let k = 0; k < 3; k++) { const [x, y] = on(-.0120 + k * .001, .0085 - k * .0018, b * .0048), [X, Y] = on(.0050, .0068 - k * .0014, b * .0056); q.beginPath(); q.moveTo(x, y); q.quadraticCurveTo((x + X) / 2, (y + Y) / 2 + .0012, X, Y); q.stroke(); } };
+        if (S > 0) { neck(); body(); } else { body(); neck(); }
+      });
     },
     // the boat comes from under the last arch, along the quay, and leaves at the lower edge; the swans stay near the middle
-    pass({ add, trip, wave }) { const u = trip(4), q = .090 * Math.pow(2.05 / .090, u); const X = V[0] + q * .400, Y = V[1] + q * .372 + .0010 * q * wave(14), S = q * 1.02 * ease(0, .02, u); add('pr_mirror', X, Y + S * .105, S, 16); add('pr_barge', X, Y, S, 0); for (const k of [0, 1]) add('pr_swan', .480 + .055 * k + .060 * wave(1, .1 + .01 * k), .742 + .010 * k, .62, 1); }
+    pass({ add, trip, wave }) { const u = trip(4), q = .090 * Math.pow(2.05 / .090, u); const X = V[0] + q * .400, Y = V[1] + q * .372 + .0010 * q * wave(14), S = q * 1.02 * ease(0, .02, u); add('pr_mirror', X, Y + S * .105, S, 16); add('pr_barge', X, Y, S, 0); 
+      // the swans glide in a wide, slow ring, one behind the other, and always look where they swim
+      for (const k of [1, 0]) { const a = (trip(2) - .11 * k) * Math.PI * 2, R = .078 - .010 * k, way = a + Math.PI / 2, up = Math.asin(Math.sin(way)); add(`pr_swan${Math.round((up / Math.PI + .5) * SWAN)}`, .520 + R * Math.cos(a), .752 - R * .22 * Math.sin(a), (Math.cos(way) < 0 ? -1 : 1) * .70 * (1 - .9 * R * .22 * Math.sin(a) / .3), 12); } }
   });
 
   // Long thin clouds the wind has drawn out, as in the skies of the cities: each is a few flat ellipses, softened. ys: from and to; cols, a, w, t:
@@ -943,8 +955,8 @@ sky: (x, y, day = false) => night[day ? 'noon' : 'dark'](x, y)
       // a mandarin duck
       at_('bl_duck', () => { const p = (f, col) => { q.fillStyle = col; q.beginPath(); f(); q.fill(); }; p(() => { q.moveTo(-.0230, -.0100); q.quadraticCurveTo(-.0160, -.0015, .0020, -.0008); q.quadraticCurveTo(.0160, -.0010, .0150, -.0100); q.quadraticCurveTo(.0060, -.0170, -.0080, -.0150); q.quadraticCurveTo(-.0170, -.0130, -.0230, -.0100); }, c('#c88a58', '#a8645a', '#4a4070')); p(() => { q.moveTo(-.0100, -.0125); q.quadraticCurveTo(-.0130, -.0230, -.0060, -.0245); q.quadraticCurveTo(-.0020, -.0190, .0010, -.0130); }, c('#f08a34', '#e8704a', '#8a5a80')); p(() => { q.moveTo(.0040, -.0040); q.quadraticCurveTo(.0170, -.0040, .0150, -.0130); q.lineTo(.0060, -.0135); }, c('#6a3f7a', '#5a3060', '#2c2654')); p(() => { q.moveTo(.0080, -.0120); q.quadraticCurveTo(.0070, -.0250, .0140, -.0270); q.quadraticCurveTo(.0220, -.0270, .0215, -.0215); q.quadraticCurveTo(.0200, -.0160, .0160, -.0110); }, c('#fff2e0', '#ffd0b4', '#a49cc8')); p(() => { q.moveTo(.0075, -.0235); q.quadraticCurveTo(.0120, -.0310, .0190, -.0275); q.quadraticCurveTo(.0150, -.0255, .0080, -.0190); }, c('#2f7a68', '#3f4a78', '#24386a')); p(() => { q.moveTo(.0090, -.0185); q.quadraticCurveTo(.0120, -.0130, .0165, -.0120); q.lineTo(.0170, -.0180); }, c('#e87a34', '#d8644a', '#84547a')); p(() => { q.moveTo(.0212, -.0235); q.lineTo(.0265, -.0205); q.lineTo(.0212, -.0195); }, c('#e84a34', '#d04038', '#8a4060')); p(() => q.arc(.0170, -.0225, .0011, 0, 7), '#1a1420'); });
     },
-    // at night six lanterns drift over the pond, by day a pair of ducks
-    pass({ add, trip, wave, night }) { const over = (at) => -.12 + (Cities.WIDE + .24) * trip(3, at), lane = (i) => .735 + [0, .052, .018, .084, .034, .108][i]; if (night) { for (let i = 0; i < 6; i++) add('bl_light', over(.05 + i * .161), lane(i) + .0016 * wave(9 + i, i * .17), .95 + 6.5 * (lane(i) - .735), 12); } else for (const k of [0, 1]) add('bl_duck', over(.30 - .030 * k), .765 + .014 * k + .0012 * wave(14, .2 * k), .92 + .06 * k, 1); }
+    // at night six lanterns drift over the pond, hardly faster than the eye can see (eight rounds to cross it), by day a pair of ducks
+    pass({ add, trip, wave, night }) { const over = (at, rounds) => -.12 + (Cities.WIDE + .24) * trip(rounds, at), lane = (i) => .735 + [0, .052, .018, .084, .034, .108][i]; if (night) { for (let i = 0; i < 6; i++) add('bl_light', over(.05 + i * .161, 8), lane(i) + .0016 * wave(9 + i, i * .17), .95 + 6.5 * (lane(i) - .735), 12); } else for (const k of [0, 1]) add('bl_duck', over(.30 - .030 * k, 3), .765 + .014 * k + .0012 * wave(14, .2 * k), .92 + .06 * k, 1); }
   });
 
   // ---------- Rainy town ----------

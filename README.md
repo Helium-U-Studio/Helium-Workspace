@@ -36,6 +36,7 @@ If it says the app is damaged, open Terminal and run `xattr -cr "/Applications/H
 - `latest.json` and the file ending in `-Mac-update` are for Helium's own updates. You do not need them.
 - Library › Online finds free books and papers to download and read offline. It is off until you turn it on.
 - Sheets has graphs and statistics for lab work. They work offline.
+- Office: Word documents, PowerPoint presentations and Excel spreadsheets, written, changed, presented and printed inside Helium, with citations from your Library and graphs from your sheets.
 - Portfolio: as many portfolios of your work as you like, shown full screen or saved as one web page or a PDF.
 - Lab › R runs R code: a built-in R that works offline and cannot reach your files, or the R on your computer.
 - Claude can read and edit what you choose, if you turn it on (the **MCP** button, bottom left). It is off until you do, and Helium shows you each change first.

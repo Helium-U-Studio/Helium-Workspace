@@ -166,7 +166,7 @@
         const rows = parseCsv(text, it.ext === 'tsv' ? '\t' : ',').slice(0, QL_ROWS_MAX), t = el('table', 'lib-table');
         rows.forEach((row, y) => { const tr = el('tr'); for (const c of row.slice(0, QL_COLS_MAX)) tr.append(el(y ? 'td' : 'th', null, c)); t.append(tr); });
         body.replaceChildren(t);
-      } else if (k === 'md') { const p = el('div', 'lib-page ql-page'); p.innerHTML = sanitize(mdToHtml(text)); body.replaceChildren(p); } else if (k === 'text') { const p = el('div', 'lib-page ql-page plain'); p.textContent = text; body.replaceChildren(p); } else body.replaceChildren(el('pre', 'lib-code', text));
+      } else if (k === 'md') { const p = el('div', 'lib-page ql-page'); p.innerHTML = sanitize(mdToHtml(text)); body.replaceChildren(p); } else if (k === 'text' || k === 'office') { const p = el('div', 'lib-page ql-page plain'); p.textContent = text; body.replaceChildren(p); } else body.replaceChildren(el('pre', 'lib-code', text));
       if (cut) body.append(el('p', 'set-hint', 'Only the beginning is shown here.'));
     } catch (e) { if (still()) say(`Could not look inside: ${String(e && e.message || e)}`); }
     return undefined;

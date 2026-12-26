@@ -67,6 +67,7 @@
     if (state.mode === 'split') splitLeave(); // the parts close; the split button brings them back
     if (state.mode === 'boards') pgLeave(); // Projects › Documentation lets its editor's timer go
     if (state.mode === 'library' && typeof codeLeave === 'function') codeLeave(); // Library › Code lets its editor go
+    if (state.mode === 'office') ofLeave(); // what is not saved yet is saved now
     viewSide(state.mode, m);
     state.mode = m;
     if (m === 'boards' && !state.workspaces.length) {

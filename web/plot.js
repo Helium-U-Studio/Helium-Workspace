@@ -43,6 +43,7 @@
      cannot break the drawing */
   function clean(c) {
     const ch = c && typeof c === 'object' ? c : {}, out = { type: KIND.has(ch.type) ? ch.type : 'line', from: Sheet.parseRef(ch.from || '') ? ch.from : '', to: Sheet.parseRef(ch.to || '') ? ch.to : '', title: String(ch.title || '').slice(0, 120) };
+    if (typeof ch.id === 'string' && /^[\w-]{1,64}$/.test(ch.id)) out.id = ch.id; // given when a document shows this graph (56b-office-tools.js)
     for (const [k, f] of Object.entries(FIELDS)) {
       const v = ch[k];
       if (f.list ? f.list.includes(v) : f.flag ? v === true : f.num ? Stats.isNum(v) : typeof v === 'string' && v !== '') out[k] = f.text ? v.slice(0, f.text) : v;

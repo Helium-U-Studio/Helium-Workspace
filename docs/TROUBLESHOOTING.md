@@ -264,3 +264,12 @@ Settings › Online › Sky behind the weather: **A still picture**, or **None**
 ## Dragging scrolls instead of selecting (3.4)
 
 Hold Shift while you drag, or turn off Settings › Drag the background to scroll.
+
+## Office (3.7.3)
+- **“This file has a password, or is in the format used before 2007.”** Helium opens .docx, .pptx and .xlsx without a password, and .xls. Open the file in the program it came from, remove the password or save it as .docx, .pptx or .xlsx.
+- **“This file is damaged.”** Right-click it › Open in its usual program. If that opens it, save it there again.
+- **A page breaks at another place than in Word.** The two work out lines on their own. Where it matters, put in a page break (Ctrl+Enter) or send a PDF.
+- **Another font than I chose.** It is not on this PC. The file keeps the name, so it is right on a PC that has it.
+- **Update graphs leaves one as it was.** Its sheet, graph or R script was deleted or renamed. Put the graph in again.
+- **The slides open in a window instead of on the other screen.** Only one screen was found. Connect it, choose “Extend” in the display settings, and start the presenter view again.
+- **A changed file is not saved (red dot).** The disk is full, or another program holds the file. Helium tries again every 15 seconds; ⋯ › Save a copy outside Helium… puts it somewhere else.

@@ -1,0 +1,1 @@
+import{j as t}from"./FITJPNL3.js";import{a as o}from"./U2D3BELP.js";async function l(i){let r=o(await i.file("_rels/.rels")?.async("string"));for(let e of r.values())if(e.mode==="Internal"&&(e.type===t.officeDocument||e.type==="http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument"))return e.target}export{l as a};

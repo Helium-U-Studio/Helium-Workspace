@@ -37,7 +37,7 @@
     const saveMd = () => exportText(`${fileName()}.md`, () => `# ${mdLine(it.title) || 'Untitled document'}\n\n${htmlToMd(it.html)}\n`);
     const saveHtml = () => exportText(`${fileName()}.html`, () => paperFile({ title: it.title || 'Untitled document', icon: Paper.cleanIcon(it.icon), cover: paperCoverFile(it), html: sanitize(it.html) }));
     let marks = null;
-    const more = paperBtn('btn ghost', '⋯', 'More: save as Markdown, a web page or a template, print', (b) => { const r = b.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, [{ label: 'Export .md', fn: saveMd }, { label: 'Export .html', fn: saveHtml }, { label: 'Save as template', fn: () => saveAsTemplate(it) }]); });
+    const more = paperBtn('btn ghost', '⋯', 'More: save as Markdown, a web page or a template, print', (b) => { const r = b.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, [{ label: 'Make a Word document of it', fn: () => ofFromHtml(it.title, it.html) }, null, { label: 'Export .md', fn: saveMd }, { label: 'Export .html', fn: saveHtml }, { label: 'Save as template', fn: () => saveAsTemplate(it) }]); });
     more.setAttribute('aria-haspopup', 'menu');
     head.append(back, el('span', 'pg-where', it.shelf), el('div', 'spacer'), el('span', 'set-hint paper-left'), el('span', 'set-hint pg-count'), ...paperTools(() => marks && marks.put()), more);
 

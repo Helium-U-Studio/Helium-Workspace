@@ -188,6 +188,12 @@ Added in 3.4.1 (all optional; schema stays 9):
 | `settings.prefs.onlineView` | `"books"` | missing: papers |
 | `settings.prefs.bookSources` | `{ gutenberg, archive, openlibrary, oapen, wikisource }`, and from 3.7.2 `openstax, wellcome, loc, bookshelf, wikibooks, norway` | `false`: that collection is off. `norway` is off unless it is `true` |
 | `library.items[].origin.source` | may be `"archive"`, `"oapen"`, `"wikisource"` or one of the six of 3.7.2 | a book from there |
+| `library.items[]` with `ext` `docx`, `dotx`, `docm`, `pptx`, `potx`, `pptm`, `xlsx`, `xltx`, `xlsm`, `xls` | (3.7.3) `made: true` when Helium made the file; `kept: true` when the original of a foreign file is beside it; `opened`: when it was last open in Office | all optional; an older Helium opens the files as plain text or in their usual program |
+| `library.items[].modern` | (3.7.3) on an `.xls`: the id of the .xlsx made of it, which opens instead | missing: none was made yet; when that item is gone another is made |
+| `library.items[].ref` | (3.7.3) details of a source filled in by hand: `{ type, title, authors: [{ family, given }], year, venue, volume, issue, pages, publisher, edition, doi, url, accessed }` | missing: only what the online library knew |
+| `sheets[].charts[].id` | (3.7.3) given when a document shows the graph | missing: the graph is in no document |
+| `settings.prefs.officeName`, `officeStyle` | (3.7.3) the name on comments and changes; the last style of references: `harvard`, `apa`, `vancouver` or `raised` | missing: “You”, Harvard |
+| `library/original-<file>` | (3.7.3) a foreign file as it was before Helium changed it. An ordinary file of the folder: sealed by the lock, in the backups, deleted with its item | |
 | `settings.games` | `xoLevel` and `fourLevel` may be `"two"`; `xo2` and `four2` hold the score of two people | |
 | music station | may be `"lofi-hiphop"` or `"night-forest"` | an older Helium cannot play it |
 
@@ -463,3 +469,13 @@ Not part of `calendar-data.json`, and not in the daily backups; Export everythin
 
 Migration from version 1 runs at the first unlock, can be stopped at any point and carries on at the next. Byte layouts and how
 to go back are in docs/VAULT.md. Nothing here is readable without the password or the recovery key; the search never sees it.
+
+## Inside a document or a deck (3.7.3)
+What Helium puts in a .docx or .pptx, so that it stays whole anywhere else:
+
+| Where | What |
+|---|---|
+| Word field `ADDIN HELIUM_CITE {"v":1,"style":"harvard","items":[source…],"pages":"12","bare":true}` | a citation. The text beside it is what is read. `items` hold everything about the sources |
+| Word field `ADDIN HELIUM_REFERENCES {"v":1,"style":"harvard"}` | the list of references, over as many paragraphs as it has entries |
+| title of a picture (Word), name of a picture (PowerPoint): `helium-graph:sheet:<sheet id>:<graph id>` or `helium-graph:r:<script>#<which plot>` | a graph “Update graphs” can draw again |
+| name of a picture: `helium-painting:<background>` | a painting behind a slide |

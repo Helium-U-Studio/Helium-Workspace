@@ -46,6 +46,9 @@
     $('#side-desk').hidden = m !== 'desktop';
     $('#side-lab').hidden = m !== 'lab';
     $('#lab-nav').hidden = m !== 'lab';
+    $('#side-office').hidden = m !== 'office';
+    $('#office-nav').hidden = m !== 'office';
+    if (m !== 'office') ofHost(); // the open files are put away, and stay as they are
     $('#side-portfolio').hidden = m !== 'portfolio';
     $('#portfolio-nav').hidden = m !== 'portfolio';
     $('#watch-nav').hidden = m !== 'watch';
@@ -66,6 +69,7 @@
     if (m === 'desktop') { document.title = 'Desktop — Helium Workspace'; return renderDesktop(); }
     if (m === 'lab') return renderLab();
     if (m === 'portfolio') return renderPortfolio();
+    if (m === 'office') return renderOffice();
     if (m === 'watch') return renderWatch('watch'); // Watch's own surface, whichever was drawn last
     if (m === 'notes' || m === 'settings') {
       document.title = `${m === 'notes' ? 'Sticky notes' : 'Settings'} — Helium Workspace`;

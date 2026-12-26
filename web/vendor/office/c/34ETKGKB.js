@@ -1,0 +1,1 @@
+import{j as n}from"./EL4HEJGE.js";import{p as i}from"./NS2I355X.js";function l(o){return{scheme(r){if(!o)return;let e=n(r,o.colorMapping),t=e?o.colors[e]:void 0;return t?`#${t.replace(/^#/,"").toUpperCase()}`:void 0}}}function p(o,r){return i(o,l(r))}export{l as a,p as b};

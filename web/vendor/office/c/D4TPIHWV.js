@@ -1,0 +1,1 @@
+import{G as n}from"./A6MT4FUC.js";function e(r){if(!r)return null;try{return n(/^[\da-f]{6}$/i.test(r)?`#${r}`:r)}catch{return null}}function u(r){return Number(r.toPrecision(3))}export{e as a,u as b};

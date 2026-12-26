@@ -1,0 +1,1 @@
+import{b as a}from"./WW6E4YYI.js";function i(t){return{names:[...t.keys()],text(r){let e=t.get(r);return e===void 0||typeof e=="string"?e:a(e,!0)}}}function u(t){return{names:Object.keys(t.files).filter(r=>!t.files[r]?.dir),async text(r){let e=await t.file(r)?.async("uint8array");return e&&a(e,!0)}}}export{i as a,u as b};

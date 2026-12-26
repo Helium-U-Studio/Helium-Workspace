@@ -73,6 +73,23 @@ How the Windows, Mac and Linux versions are built on GitHub and released: docs/R
 |---|---|---|
 | Monaco editor 0.58.0 (bundled in `web/vendor/monaco`, not an npm dependency of the build) | code blocks edited in the VS Code editor, offline | Microsoft, actively maintained; MIT (LICENSE and ThirdPartyNotices.txt alongside); 18 MB on disk, loaded only when a code block is first shown; workers loaded from the app's files under the existing CSP |
 
+Added in 3.7.3 (decision 075):
+
+| Package | Why | Maintenance, licence, size, security |
+|---|---|---|
+| docx-vanilla-viewer 2.13.0, pptx-vanilla-viewer 4.25.0, xlsx-vanilla-viewer 2.6.0 (with xlsx-core 2.2.1), ooxml-core and ooxml-ui 3.5.0, with ProseMirror, Yjs, JSZip and 47 small ones (bundled in `web/vendor/office` by `office/build.mjs`; not dependencies of the build) | the document, slide and spreadsheet editors | one maintainer, new in 2026, active; Apache-2.0 and MIT-like (all texts in `web/vendor/office/LICENSES.txt`); 33 MB on disk (12 MB packed), 6 to 10 MB loaded when a file is first opened; `npm audit`: 0 |
+| `fontdb` 0.24.0 (Rust) | finds the installed fonts a document uses, for its PDF | MIT, maintained; small; reads font files only |
+
+To make `web/vendor/office` again (only after a change in `office/`):
+
+```sh
+cd office
+npm ci --ignore-scripts
+npm audit
+npm run build
+```
+Then run `node --test test/ooxml.test.js` and the in-app tests: `python3 test/e2e-harness/select.py "Office (3.7.3)" && sh test/e2e-harness/run.sh /tmp/e2e-sel.js`.
+
 Added in 2.7.0-alpha.2:
 
 | Package | Why | Maintenance, licence, size, security |
@@ -148,6 +165,7 @@ src-tauri/
   src/search.rs   full-text index (SQLite FTS5) and its thread
   src/backup.rs   scheduled backups, restore, zip export
   src/books.rs    online library: free books from public collections
+  src/office.rs the files of Office: checks, saving, originals, fonts (3.7.3)
   src/bookmore.rs six more of them, three only to read online (3.7.2)
   src/online.rs   online library: literature search and checked downloads (opt-in)
   src/library.rs  library files and text extraction

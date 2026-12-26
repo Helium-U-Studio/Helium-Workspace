@@ -1,0 +1,1 @@
+async function a(r,t=6e4){let e=new AbortController,o=setTimeout(()=>e.abort(),t);try{return await Promise.race([r(e.signal),new Promise((i,n)=>e.signal.addEventListener("abort",()=>n(new Error("Timed out")),{once:!0}))])}finally{clearTimeout(o)}}export{a};

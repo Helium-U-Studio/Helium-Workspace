@@ -7,7 +7,7 @@
   // Ownership: splitUI.parts holds the frames; closing one stops it first (its listeners, tabs and
   // editors go), then copies the shared data into this page's own objects, so nothing keeps the
   // closed page alive in memory. The drag layer exists only while something is dragged.
-  const SPLIT_MODES = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
+  const SPLIT_MODES = ['desktop', 'calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'watch', 'settings'];
   // the data every part shares with the host, by reference
   const SPLIT_SHARED = ['events', 'categories', 'workspaces', 'pages', 'notes', 'links', 'alarms', 'reminders', 'strokes', 'stopwatch', 'weather', 'online', 'library', 'life', 'flash', 'focus', 'focusLog',
     'lit', 'downloads', 'seqRuns', 'lab', 'habits', 'templates', 'folios', 'sheets', 'desktop', 'settings', 'hideUncat'];

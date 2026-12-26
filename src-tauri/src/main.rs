@@ -27,6 +27,7 @@ mod lockfiles;
 mod lsp;
 mod mail;
 mod mcp;
+mod office;
 mod online;
 mod pdfpass;
 mod player;
@@ -2676,6 +2677,119 @@ async fn library_save(
     );
     library::save_bytes(&state.data_dir, &name, bytes)
 }
+/// Office: the hash (64 characters) and the bytes of a document or a deck of the Library
+#[tauri::command]
+async fn office_read(
+    state: State<'_, AppState>,
+    file: String,
+    original: bool,
+) -> Result<tauri::ipc::Response, String> {
+    office::read(&state.data_dir, &file, original).map(tauri::ipc::Response::new)
+}
+/// Office: saves one. Bytes in the body; "x-file", "x-base" (the hash it came from) and "x-keep" in the headers
+#[tauri::command]
+async fn office_write(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Value, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("no file".into());
+    };
+    let head = |k: &str| {
+        request
+            .headers()
+            .get(k)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string()
+    };
+    office::write(
+        &state.data_dir,
+        &percent_decode(&head("x-file")),
+        &head("x-base"),
+        head("x-keep") == "1",
+        bytes,
+    )
+}
+#[tauri::command]
+async fn office_look(state: State<'_, AppState>, file: String) -> Result<Value, String> {
+    office::look(&state.data_dir, &file)
+}
+#[tauri::command]
+async fn office_fonts_missing(names: Vec<String>) -> Vec<String> {
+    office::fonts_missing(&names)
+}
+#[tauri::command]
+async fn office_font(family: String, bold: bool, italic: bool) -> tauri::ipc::Response {
+    tauri::ipc::Response::new(office::font(&family, bold, italic))
+}
+/// Office: the files given with "Open with", now copied into the Library
+#[tauri::command]
+async fn office_arrivals(state: State<'_, AppState>) -> Result<Value, String> {
+    office::arrivals(&state.data_dir)
+}
+/// Office: how many screens there are
+#[tauri::command]
+fn office_screens(app: AppHandle) -> usize {
+    app.available_monitors().map(|m| m.len()).unwrap_or(1)
+}
+/// Office: the slides on another screen than Helium's, full screen; with one screen, in a window.
+/// The window has no capability at all (capabilities/), so its page can call nothing in Rust. `at` is
+/// the part after "#" that names the talk.
+#[tauri::command]
+async fn office_show(app: AppHandle, at: String) -> Result<(), String> {
+    let known = at.strip_prefix("pptx-audience&nonce=").is_some_and(|n| {
+        (8..=64).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    });
+    if !known {
+        return Err("not a talk".into());
+    }
+    if let Some(old) = app.get_webview_window(OFFICE_SHOW) {
+        let _ = old.destroy();
+    }
+    let here = app
+        .get_webview_window("main")
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .map(|m| *m.position());
+    let other = app
+        .available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|m| Some(*m.position()) != here);
+    let page = WebviewUrl::App(format!("office-show.html#{at}").into());
+    #[allow(unused_mut)]
+    let mut b = WebviewWindowBuilder::new(&app, OFFICE_SHOW, page)
+        .title("Slides - Helium Workspace")
+        .inner_size(1280.0, 720.0)
+        .background_color(tauri::window::Color(0, 0, 0, 255))
+        .focused(false)
+        .on_navigation(local_only);
+    #[cfg(target_os = "windows")]
+    {
+        b = b.additional_browser_args(WV2_ARGS);
+    }
+    if let Some(m) = &other {
+        let at: tauri::LogicalPosition<f64> = m.position().to_logical(m.scale_factor());
+        b = b.position(at.x, at.y).decorations(false);
+    }
+    let win = b.build().map_err(|e| e.to_string())?;
+    if other.is_some() {
+        let _ = win.set_fullscreen(true);
+    }
+    win.on_window_event(move |e| {
+        if matches!(e, tauri::WindowEvent::Destroyed) {
+            let _ = app.emit_to("main", "office-show-closed", ());
+        }
+    });
+    Ok(())
+}
+const OFFICE_SHOW: &str = "office-show";
+#[tauri::command]
+fn office_show_end(app: AppHandle) {
+    if let Some(w) = app.get_webview_window(OFFICE_SHOW) {
+        let _ = w.destroy();
+    }
+}
 /// Adds the files that ship with the app (once each)
 #[tauri::command]
 async fn library_starter(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
@@ -2816,9 +2930,14 @@ fn vault_default_place(app: &AppHandle) -> PathBuf {
         .unwrap_or_default()
         .join(vaultdir::FOLDER_NAME)
 }
-/// Files Explorer or Finder asked Helium to open. Only `.hwvault` and `.hwlock` files are kept; the
+/// Files Explorer or Finder asked Helium to open. Only `.hwvault`, `.hwlock` and Office files are kept; the
 /// page is told that some came and asks what they are, by name.
 fn files_opened(app: &AppHandle, files: impl Iterator<Item = PathBuf>) {
+    let files: Vec<PathBuf> = files.collect();
+    // Word and PowerPoint files (3.7.3) wait for the page too, which copies them into the Library
+    if office::arrive(files.iter().cloned()) {
+        let _ = app.emit_to("main", "office-arrived", ());
+    }
     if let Some(state) = app.try_state::<AppState>() {
         if state.vault.arrive(files) {
             let _ = app.emit_to("main", "vault-arrived", ());
@@ -4125,6 +4244,15 @@ fn main() {
                     backup_import,
                     export_everything,
                     library_open,
+                    office_read,
+                    office_write,
+                    office_look,
+                    office_fonts_missing,
+                    office_font,
+                    office_arrivals,
+                    office_screens,
+                    office_show,
+                    office_show_end,
                     alarm_ring,
                     alarm_stop,
                     weather_search,
@@ -4221,6 +4349,7 @@ fn main() {
             vault.set_place(vault_default_place(&handle));
             // a vault file or locked file that was double-clicked; the page asks for it when ready
             vault.arrive(std::env::args_os().skip(1).map(PathBuf::from));
+            office::arrive(std::env::args_os().skip(1).map(PathBuf::from));
             let on_lock = handle.clone();
             vault.start_watcher(move |unsaved| {
                 let _ = on_lock.emit("vault-locked", unsaved);

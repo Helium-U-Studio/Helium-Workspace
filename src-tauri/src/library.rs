@@ -229,12 +229,36 @@ pub fn epub_chapters(path: &Path) -> Result<Vec<(String, String)>, String> {
     }
 }
 
+/// A Word document without the instructions of its fields: they are not words anyone reads (a
+/// citation carries all that is known about its source there).
+fn without_codes(xml: &str) -> String {
+    let (mut out, mut rest) = (String::with_capacity(xml.len()), xml);
+    while let Some(a) = rest.find("<w:instrText") {
+        out.push_str(&rest[..a]);
+        match rest[a..].find("</w:instrText>") {
+            Some(b) => rest = &rest[a + b + "</w:instrText>".len()..],
+            None => return out,
+        }
+    }
+    out + rest
+}
+
 /// The readable text of a file, if it's a kind that has any
 pub fn extract_text(path: &Path) -> Option<String> {
     let ext = ext_of(path);
     let size = crate::lockfiles::plain_len(path).ok()?;
-    if ext == "docx" {
-        return zip_entry(path, "word/document.xml", 64 << 20).map(|x| strip_tags(&x));
+    if matches!(ext.as_str(), "docx" | "dotx" | "docm") {
+        return zip_entry(path, "word/document.xml", 64 << 20)
+            .map(|x| strip_tags(&without_codes(&x)));
+    }
+    if matches!(ext.as_str(), "pptx" | "potx" | "pptm") {
+        let r = crate::lockfiles::Reader::open(path).ok()?;
+        return crate::office::deck_text(r, 64 << 20).map(|x| strip_tags(&x));
+    }
+    if matches!(ext.as_str(), "xlsx" | "xltx" | "xlsm") {
+        // the texts of all sheets are kept in one place; numbers are not searched
+        return zip_entry(path, "xl/sharedStrings.xml", 64 << 20)
+            .map(|x| strip_tags(&x.replace("</si>", "</si>\n")));
     }
     if ext == "epub" {
         let ch = epub_chapters(path).ok()?;
@@ -262,7 +286,7 @@ pub fn extract_text(path: &Path) -> Option<String> {
     })
 }
 
-fn index(data: &Path, file: &str) {
+pub fn index(data: &Path, file: &str) {
     let Ok(p) = file_path(data, file) else { return };
     if let Some(t) = extract_text(&p) {
         let _ = fs::create_dir_all(text_dir(data));
@@ -466,6 +490,7 @@ pub fn starter(data: &Path, folders: &[PathBuf]) -> Value {
 pub fn remove(data: &Path, file: &str) -> Result<(), String> {
     let p = file_path(data, file)?;
     let _ = fs::remove_file(text_dir(data).join(format!("{file}.txt")));
+    crate::office::forget(data, file);
     fs::remove_file(p).map_err(|e| e.to_string())
 }
 
@@ -473,8 +498,21 @@ pub fn remove(data: &Path, file: &str) -> Result<(), String> {
 pub fn text(data: &Path, file: &str) -> Result<Value, String> {
     let p = file_path(data, file)?;
     let cached = text_dir(data).join(format!("{file}.txt"));
-    let from_cache =
-        matches!(ext_of(&p).as_str(), "docx" | "html" | "htm" | "xhtml") && cached.exists();
+    let from_cache = matches!(
+        ext_of(&p).as_str(),
+        "docx"
+            | "dotx"
+            | "docm"
+            | "pptx"
+            | "potx"
+            | "pptm"
+            | "xlsx"
+            | "xltx"
+            | "xlsm"
+            | "html"
+            | "htm"
+            | "xhtml"
+    ) && cached.exists();
     let src = if from_cache { cached } else { p };
     let cap = 4 * 1024 * 1024;
     if from_cache {

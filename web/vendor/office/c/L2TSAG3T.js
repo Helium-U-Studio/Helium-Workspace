@@ -1,0 +1,1 @@
+import{d as s,i as n}from"./7TWN2AU2.js";import{j as i}from"./UFLMLB7X.js";var f={libreOfficeGamma:!0};function l(r,e,o=!1){if(!r)return;let a=s(e);return i(r,{scheme:t=>a[t]},o?f:void 0)}function c(r,e,o=!1){return n(l(r,e,o))}export{l as a,c as b};

@@ -75,7 +75,7 @@
     projectId: null, // the project on show in Projects
     projTab: 'boards', // its section: 'overview' | 'boards' | 'docs' | 'backlog' | 'roadmap'
     hideUncat: false,
-    mode: 'desktop', // 'desktop' | 'calendar' | 'boards' | 'notes' | 'library' | 'lab' | 'portfolio' | 'watch' | 'settings'
+    mode: 'desktop', // 'desktop' | 'calendar' | 'boards' | 'notes' | 'library' | 'office' | 'lab' | 'portfolio' | 'watch' | 'settings'
     view: 'week',
     tab: 'upcoming',
     boardId: null,
@@ -207,7 +207,7 @@
     if (VIEWS.includes(s.view)) state.view = s.view;
     if (TABS.includes(s.tab)) state.tab = s.tab;
     // the app opens on the Desktop (its main page), or on the last section when that is chosen in Settings
-    if (s.prefs && s.prefs.startOn === 'last' && ['calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'desktop'].includes(s.mode)) state.mode = s.mode;
+    if (s.prefs && s.prefs.startOn === 'last' && ['calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'desktop'].includes(s.mode)) state.mode = s.mode;
     state.notes = Array.isArray(data.notes) ? data.notes : [];
     state.links = Array.isArray(data.links) ? data.links : [];
     if (data.weather && Array.isArray(data.weather.places)) state.weather = { places: data.weather.places, current: data.weather.current || null, cache: data.weather.cache || {} };
@@ -828,6 +828,7 @@
     if (state.mode === 'split') splitLeave(); // the parts close; the split button brings them back
     if (state.mode === 'boards') pgLeave(); // Projects › Documentation lets its editor's timer go
     if (state.mode === 'library' && typeof codeLeave === 'function') codeLeave(); // Library › Code lets its editor go
+    if (state.mode === 'office') ofLeave(); // what is not saved yet is saved now
     viewSide(state.mode, m);
     state.mode = m;
     if (m === 'boards' && !state.workspaces.length) {
@@ -913,6 +914,9 @@
     $('#side-desk').hidden = m !== 'desktop';
     $('#side-lab').hidden = m !== 'lab';
     $('#lab-nav').hidden = m !== 'lab';
+    $('#side-office').hidden = m !== 'office';
+    $('#office-nav').hidden = m !== 'office';
+    if (m !== 'office') ofHost(); // the open files are put away, and stay as they are
     $('#side-portfolio').hidden = m !== 'portfolio';
     $('#portfolio-nav').hidden = m !== 'portfolio';
     $('#watch-nav').hidden = m !== 'watch';
@@ -933,6 +937,7 @@
     if (m === 'desktop') { document.title = 'Desktop — Helium Workspace'; return renderDesktop(); }
     if (m === 'lab') return renderLab();
     if (m === 'portfolio') return renderPortfolio();
+    if (m === 'office') return renderOffice();
     if (m === 'watch') return renderWatch('watch'); // Watch's own surface, whichever was drawn last
     if (m === 'notes' || m === 'settings') {
       document.title = `${m === 'notes' ? 'Sticky notes' : 'Settings'} — Helium Workspace`;
@@ -3043,6 +3048,7 @@
       { label: 'Move up in the tree', fn: () => pgStepTree(p, -1) }, { label: 'Move down in the tree', fn: () => pgStepTree(p, 1) }, null,
       !hidden && { label: 'Share…', fn: () => pgShare(p) },
       !hidden && { label: 'Export as Markdown (.md)', fn: () => pgExportMd(p) },
+      !hidden && { label: 'Make a Word document of it', fn: () => ofFromHtml(pgTitle(p), p.html, { pages: true }) },
       !hidden && { label: 'Export as a web page (.html)', fn: () => pgExportHtml(p) },
       !hidden && { label: 'Save as a template…', fn: () => saveAsTemplate(p) },
       pvSensitiveRow([p], render), pvHideRow(p.id, render, 'this page'), null,
@@ -8176,7 +8182,7 @@
   const escH = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const EXT_KIND = {
     pdf: 'pdf', epub: 'epub',
-    txt: 'text', text: 'text', md: 'md', markdown: 'md', docx: 'text', rtf: 'text', html: 'text', htm: 'text', xhtml: 'text', log: 'text', tex: 'text', bib: 'text', ris: 'text', srt: 'text', vtt: 'text', nfo: 'text',
+    txt: 'text', text: 'text', md: 'md', markdown: 'md', docx: 'office', dotx: 'office', docm: 'office', pptx: 'office', potx: 'office', pptm: 'office', xlsx: 'office', xltx: 'office', xlsm: 'office', xls: 'office', rtf: 'text', html: 'text', htm: 'text', xhtml: 'text', log: 'text', tex: 'text', bib: 'text', ris: 'text', srt: 'text', vtt: 'text', nfo: 'text',
     fasta: 'seq', fa: 'seq', fna: 'seq', faa: 'seq', ffn: 'seq', frn: 'seq', fas: 'seq', fastq: 'seq', fq: 'seq',
     // 3.0.1 test 4: every sequence format seqformats.js reads
     fsa: 'seq', mpfa: 'seq', seq: 'seq', gb: 'seq', gbk: 'seq', genbank: 'seq', gbff: 'seq', embl: 'seq', aln: 'seq', clustal: 'seq', sto: 'seq', stk: 'seq', nex: 'seq', nexus: 'seq', phy: 'seq', phylip: 'seq', sam: 'seq', ab1: 'seq', abi: 'seq', scf: 'seq', dna: 'seq', pir: 'seq',
@@ -8187,8 +8193,8 @@
   };
   const CODE_EXT = new Set(['json', 'xml', 'yaml', 'yml', 'toml', 'ini', 'gff', 'gff3', 'gtf', 'vcf', 'bed', 'pdb', 'nwk', 'lua', 'luau', 'py', 'js', 'ts', 'rs', 'c', 'h', 'cpp', 'java', 'cs', 'sh', 'bat', 'ps1', 'sql', 'r', 'css']);
   const kindOf = (it) => (it.written ? 'written' : EXT_KIND[it.ext]) || (CODE_EXT.has(it.ext) ? 'code' : 'other');
-  const KIND_LABEL = { written: 'Written here', pdf: 'PDF', epub: 'Book', text: 'Document', md: 'Document', seq: 'Sequences', table: 'Table', code: 'Data', image: 'Picture', audio: 'Sound', video: 'Video', other: 'File' };
-  const KIND_COLOR = { written: '#c9a227', pdf: '#e5534b', epub: '#7c9cff', text: '#5b8def', md: '#5b8def', seq: '#3fb67d', table: '#2fa7a0', code: '#9aa3b2', image: '#d96fb0', audio: '#e8a23b', video: '#a77bf3', other: '#6b7280' };
+  const KIND_LABEL = { written: 'Written here', pdf: 'PDF', epub: 'Book', text: 'Document', md: 'Document', office: 'Office', seq: 'Sequences', table: 'Table', code: 'Data', image: 'Picture', audio: 'Sound', video: 'Video', other: 'File' };
+  const KIND_COLOR = { written: '#c9a227', pdf: '#e5534b', epub: '#7c9cff', text: '#5b8def', md: '#5b8def', office: '#e8683c', seq: '#3fb67d', table: '#2fa7a0', code: '#9aa3b2', image: '#d96fb0', audio: '#e8a23b', video: '#a77bf3', other: '#6b7280' };
   const fmtSize = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : b < 1073741824 ? `${(b / 1048576).toFixed(1)} MB` : `${(b / 1073741824).toFixed(2)} GB`);
   const libItem = (id) => LIB().items.find((x) => x.id === id);
   const allShelves = () => LIB().shelves;
@@ -8206,7 +8212,7 @@
       if (opts.added) opts.added.push(it); // 3.0.1 test 4: who asked gets the new items back
     }
     save();
-    if (state.mode === 'library') renderLibrary();
+    if (state.mode === 'library') renderLibrary(); else if (state.mode === 'office' && !ofNow()) render();
     return files.length;
   }
   async function importLibrary() {
@@ -8303,7 +8309,8 @@
       const ids = libSel.size > 1 ? [...libSel] : [node.dataset.lib];
       const it = libItem(node.dataset.lib);
       const one = ids.length === 1;
-      return [one && { label: 'Open', fn: () => openLibrary(it.id) }, one && { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'lib', id: it.id }) },
+      return [one && { label: 'Open', fn: () => openLibrary(it.id) }, one && ofKind(it) && it.ext !== 'xls' && !pvItemHidden(it, 'body') && { label: 'Read as plain text', fn: () => { libUI.open = it.id; renderLibrary(); } },
+        one && isWritten(it) && !pvItemHidden(it, 'body') && { label: 'Make a Word document of it', fn: () => ofFromHtml(it.title, it.html) }, one && { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'lib', id: it.id }) },
         one && { label: 'Open in its usual program', fn: () => api && api.libraryOpen(it.file).catch((e) => toast('Could not open it: ' + e)) },
         pvSensitiveRow(ids.map(libItem), renderLibrary), one && pvHideRow(it.id, () => { if (PV.on && libUI.open === it.id) libUI.open = null; renderLibrary(); }, 'this item'),
         one && !pvItemHidden(it) && { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: it.title, maxLength: 160, onSave: (n) => { it.title = n; save(); renderLibrary(); } }) },
@@ -8329,6 +8336,7 @@
   function openLibrary(id) {
     const it = LIB().items.find((x) => x.id === id);
     if (it && pvItemHidden(it, 'body')) return toast('That is hidden while Private is on.', undefined, { safe: true });
+    if (it && ofKind(it)) return void ofOpen(id); // Word, PowerPoint and Excel files open in Office (56-office.js)
     libUI.open = id;
     libUI.tab = 'shelves'; // from the Online tab too, where "Open" after a download is pressed
     if (state.mode !== 'library') setMode('library'); else renderLibrary();
@@ -8503,7 +8511,7 @@
         card.dataset.lib = x.id;
         const badge = el('div', 'lib-badge', x.written ? 'DOC' : (x.ext || '?').slice(0, 5).toUpperCase());
         badge.style.backgroundColor = KIND_COLOR[k];
-        if (['written', 'md', 'text', 'epub'].includes(k) && !pvItemHidden(x) && Paper.coverOf(x)) { badge.style.backgroundImage = coverCss(x, true); badge.classList.add('art'); }
+        if (['written', 'md', 'text', 'epub', 'office'].includes(k) && !pvItemHidden(x) && Paper.coverOf(x)) { badge.style.backgroundImage = coverCss(x, true); badge.classList.add('art'); }
         if (!pvItemHidden(x) && Paper.cleanIcon(x.icon)) badge.append(el('span', 'lib-face', Paper.cleanIcon(x.icon)));
         const info = el('div', 'lib-info');
         info.append(el('div', 'lib-title', pvItem(x, x.title)));
@@ -8724,7 +8732,7 @@
         paint();
         body.append(el('p', 'set-hint', `${(rows.length - 1).toLocaleString()} rows${rows.length > 2001 ? ' (showing the first 2,000)' : ''} · ${head2.length} columns · click a heading to sort`), table);
       });
-    } else if (k === 'md' || k === 'text') {
+    } else if (k === 'md' || k === 'text' || k === 'office') { // a Word file's or a deck's words, when asked for as plain text
       loadText((text) => {
         const t = document.createElement('template');
         let title = pvItem(it, it.title);
@@ -9007,14 +9015,16 @@
     const added = [];
     addLibraryFiles(saved, { shelfFor: dropShelf, added });
     if (opts.desktop !== undefined) dropOnDesktop(added, opts.desktop);
-    if (!opts.quiet) dropSaid(added, failed, opts.folders || 0, opts.desktop !== undefined);
+    // 3.7.3: with Office in front, a dropped document or presentation is there to be worked on
+    const work = state.mode === 'office' && !opts.quiet ? added.filter((x) => ofKind(x)) : [];
+    if (work.length) { await ofOpen(work[0].id); if (added.length > 1 || failed.length || opts.folders) dropSaid(added, failed, opts.folders || 0, false); } else if (!opts.quiet) dropSaid(added, failed, opts.folders || 0, opts.desktop !== undefined);
     return added;
   }
   function dropSaid(added, failed, folders, onDesktop) {
     if (added.length) {
       const shelves = [...new Set(added.map((x) => x.shelf))];
       const where = `${shelves.length === 1 ? `“${shelves[0]}”` : 'its shelves'} in your Library${onDesktop ? ' and on the Desktop' : ''}`;
-      toast(`Saved ${added.length === 1 ? `“${added[0].title}”` : plural(added.length, 'file')} to ${where}.`, { label: 'Show', fn: () => dropShow(added) });
+      toast(`Saved ${added.length === 1 ? `“${added[0].title}”` : plural(added.length, 'file')} to ${where}.`, added.length === 1 && ofKind(added[0]) ? { label: 'Open', fn: () => ofOpen(added[0].id) } : { label: 'Show', fn: () => dropShow(added) });
     }
     if (failed.length) toast(`${plural(failed.length, 'file')} could not be kept. ${failed[0]}`);
     if (folders) toast(`${plural(folders, 'folder')} cannot be dropped whole. Open ${folders === 1 ? 'it' : 'them'} and drop the files inside, or use Library › + Add files.`);
@@ -9290,6 +9300,10 @@
     { title: 'Open Library', hint: 'L', fn: () => setMode('library') },
     { title: 'Day agenda (full screen)', hint: 'G', fn: () => agendaOpen() },
     { title: 'Open the Lab', fn: () => setMode('lab') },
+    { title: 'Open Office', fn: () => setMode('office') },
+    { title: 'New document', fn: () => ofNew('word', 'blank') },
+    { title: 'New presentation', fn: () => ofNew('slides', 'paper') },
+    { title: 'New spreadsheet', fn: () => ofNew('cells', 'blank') },
     { title: 'Open Portfolio', fn: () => setMode('portfolio') },
     { title: 'New portfolio', fn: () => { if (state.mode !== 'portfolio') setMode('portfolio'); pfNew('blank'); } },
     { title: 'R: scripts and console', fn: () => { if (state.mode !== 'lab') setMode('lab'); goLabSection('r'); } },
@@ -9995,6 +10009,7 @@
   }
   async function restoreWith(run) {
     try {
+      await ofEnd(); // open documents are written and put away first
       await flushSave(); // so the safety copy holds the very latest changes
       readOnly = true; // nothing may be saved between the restore and the reload
       const ok = await run();
@@ -10160,6 +10175,7 @@
   async function exportEverything() {
     if (!api || !api.exportEverything) return toast('Saving files needs the desktop app.');
     try {
+      for (const s of ofUI.open.values()) await ofSave(s);
       await flushSave();
       toast('Packing everything into a zip…');
       const count = await api.exportEverything(`Helium Workspace everything ${stampName()}.zip`);
@@ -10739,7 +10755,7 @@
     const saveMd = () => exportText(`${fileName()}.md`, () => `# ${mdLine(it.title) || 'Untitled document'}\n\n${htmlToMd(it.html)}\n`);
     const saveHtml = () => exportText(`${fileName()}.html`, () => paperFile({ title: it.title || 'Untitled document', icon: Paper.cleanIcon(it.icon), cover: paperCoverFile(it), html: sanitize(it.html) }));
     let marks = null;
-    const more = paperBtn('btn ghost', '⋯', 'More: save as Markdown, a web page or a template, print', (b) => { const r = b.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, [{ label: 'Export .md', fn: saveMd }, { label: 'Export .html', fn: saveHtml }, { label: 'Save as template', fn: () => saveAsTemplate(it) }]); });
+    const more = paperBtn('btn ghost', '⋯', 'More: save as Markdown, a web page or a template, print', (b) => { const r = b.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, [{ label: 'Make a Word document of it', fn: () => ofFromHtml(it.title, it.html) }, null, { label: 'Export .md', fn: saveMd }, { label: 'Export .html', fn: saveHtml }, { label: 'Save as template', fn: () => saveAsTemplate(it) }]); });
     more.setAttribute('aria-haspopup', 'menu');
     head.append(back, el('span', 'pg-where', it.shelf), el('div', 'spacer'), el('span', 'set-hint paper-left'), el('span', 'set-hint pg-count'), ...paperTools(() => marks && marks.put()), more);
 
@@ -14944,6 +14960,7 @@
     btn('Plate reader…', 'A new sheet from a plate reader’s file: mark the wells, take off the blank', openPlate);
     btn('From FASTA', 'A new sheet with each sequence’s name, length and GC content', () => faIn.click());
     btn('Export CSV', 'Save this sheet as CSV (what each cell shows)', () => exportText(`${s.name.replace(/[\\/:*?"<>|]+/g, ' ')}.csv`, () => Exporter.BOM + Exporter.csv(Sheet.toRows(s.cells, Sheet.evaluate(s.cells)))));
+    btn('Excel file', 'Make an .xlsx file of this sheet, formulas too, and open it in Office', () => ofFromSheet(s));
     btn('Delete sheet', 'Delete this sheet (Undo is offered)', () => { const before = snapshot(); state.sheets = sheets().filter((x) => x !== s); sheetUI.id = null; save(); renderLibrary(); undoable(`Deleted “${s.name}”`, before); });
     bar.append(csvIn, faIn);
     const fxRow = el('div', 'sh-fxrow');
@@ -19254,6 +19271,7 @@
     notes: ['Notes', '#ffd75e', '#eda81f', 'M5 4h14v11l-5 5H5zM14 20v-5h5M8.5 9h7M8.5 12.5h4'],
     library: ['Library', '#c99563', '#8d5a31', 'M5 4h4v16H5zM10.5 4h4v16h-4zM16 5l3.6-.8 2 14.8-3.6.8z'],
     lab: ['Lab', '#4fd0a5', '#17896a', 'M10 4h4M11 4v6l-5.5 8.5A1.3 1.3 0 0 0 6.6 20h10.8a1.3 1.3 0 0 0 1.1-1.5L13 10V4M8.5 15h7'],
+    office: ['Office', '#ff9f6b', '#d9512c', 'M5 3.500h9l5 5V20.500H5zM14 3.500v5h5M8 12.500h8M8 16h5'],
     portfolio: ['Portfolio', '#b48cff', '#6b3fd4', 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16M11 13v2h2v-2'],
     watch: ['Internet', '#58c7f3', '#1f7fd1', 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM4 12h16M12 4c2.6 2.4 3.6 5 3.6 8s-1 5.6-3.6 8c-2.6-2.4-3.6-5-3.6-8s1-5.6 3.6-8z'],
     settings: ['Settings', '#a6adba', '#626b7c', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 4v2.5M12 17.5V20M4 12h2.5M17.5 12H20M6.4 6.4l1.7 1.7M15.9 15.9l1.7 1.7M17.6 6.4l-1.7 1.7M8.1 15.9l-1.7 1.7'],
@@ -19423,6 +19441,7 @@
     if (m === 'boards') return state.workspaces.flatMap((w) => w.boards.filter((b) => !pvGoneBoard(b, w))).slice(0, 7).map((b) => ({ label: cut(boardName(b)), fn: () => prOpenBoard(b.id) }));
     if (m === 'notes') return [{ label: '+ New note', fn: () => newNote() }, ...vNotes().filter((n) => !n.kind && (n.title || textOf(n.html))).sort(by((n) => n.updated)).slice(0, 5).map((n) => ({ label: cut(pvItem(n, n.title || textOf(n.html))), fn: () => { setMode('notes'); noteSel.clear(); noteSel.add(n.id); paintSel(); const at = document.querySelector(`.note[data-id="${n.id}"]`); if (at) at.scrollIntoView({ block: 'center', inline: 'center' }); } }))];
     if (m === 'library') return [...vLibItems()].sort((a, b) => ((b.pos && b.pos.at) || 0) - ((a.pos && a.pos.at) || 0)).slice(0, 6).map((x) => ({ label: cut(pvItem(x, x.title)), fn: () => goLibrary('shelves', () => openLibrary(x.id)) }));
+    if (m === 'office') return ofItems().sort((a, b) => String(b.opened || b.added || '').localeCompare(String(a.opened || a.added || ''))).slice(0, 8).map((it) => ({ label: cut(pvItem(it, it.title)), fn: () => ofOpen(it.id) }));
     if (m === 'portfolio') return vFolios().slice(0, 8).map((p) => ({ label: cut(p.name), fn: () => { pfUI.id = p.id; if (state.mode !== 'portfolio') setMode('portfolio'); else render(); } }));
     if (m === 'lab') return LAB_SECTIONS.map(([id, name]) => ({ label: name, fn: () => { if (state.mode !== 'lab') setMode('lab'); goLabSection(id); } }));
     if (m === 'watch') return watchUI.open.map((id) => watchSite(id)).filter((x) => x && !watchGoneSite(x)).slice(0, 7).map((x) => ({ label: cut(watchName(x)), fn: () => { setMode('watch'); watchPick(x.id); } }));
@@ -22346,6 +22365,7 @@
     if (lockUI.busy) return;
     lockUI.busy = true;
     try {
+      await ofEnd(); // open documents are saved and put away while the key is still there
       await flushSave();
       if (api.lockReminders) await api.lockReminders(lockPlainList());
       await api.lockNow(); // Rust forgets the key and reloads this page into the lock screen
@@ -23857,7 +23877,7 @@
   const DESK_PIN_MAX = 12;
   const DESK_PIN_KINDS = ['page', 'board', 'deck', 'life', 'lib'];
   const DESK_NAME_MAX = 40;
-  const DOCK_SECTIONS = ['calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
+  const DOCK_SECTIONS = ['calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'watch', 'settings'];
   const DESK_LOOK_VERSION = 2; // 2: the frosted look and the Dock (3.3.1)
   const pick = (v, list, d) => (list.some(([k]) => k === v) ? v : d);
   function deskLookDefault() {
@@ -23888,7 +23908,7 @@
   // 3.7.0) is added once, before Settings; what was taken off on purpose stays off.
   function dockSecsOf(o) {
     if (!Array.isArray(o.dockSecs)) return [...DOCK_SECTIONS];
-    const has = Array.isArray(o.dockHas) ? o.dockHas : DOCK_SECTIONS.filter((x) => x !== 'portfolio');
+    const has = Array.isArray(o.dockHas) ? o.dockHas : DOCK_SECTIONS.filter((x) => x !== 'portfolio' && x !== 'office');
     const secs = [...new Set(o.dockSecs.filter((x) => DOCK_SECTIONS.includes(x)))];
     const add = DOCK_SECTIONS.filter((x) => !has.includes(x) && !secs.includes(x)), at = secs.indexOf('settings');
     if (secs.length) secs.splice(at < 0 ? secs.length : at, 0, ...add);
@@ -25422,6 +25442,675 @@ boxplot(len ~ dose, data = ToothGrowth)
   }
   window.heliumDiagnostics.folio = () => ({ now: pfNow() && pfNow().id, n: state.folios.length, drag: pfUI.drag, show: !!pfUI.show });
   window.heliumDiagnostics.folioPage = async (id) => { const p = pfGet(id), { src, left } = await pfInlineAll(p, PF_PIC_PX); return { html: Folio.page(p, { html: sanitize, src }), left }; };
+  // ---------- Office (3.7.3): Word documents, PowerPoint decks and Excel workbooks, written and changed in Helium ----------
+  // The files are ordinary .docx, .pptx and .xlsx files of the Library, so they also open from there. Each open
+  // one has a page of its own (web/office.html in a frame, with the editor inside), so its keys, styles
+  // and memory stay apart from Helium's, and closing it lets all of it go. A frame cannot be moved
+  // without starting again, so the frames live in #office-frames (in #office-host), laid over the page while Office is shown.
+  // Saving is by itself: shortly after you stop, and at least every five seconds while you go on
+  // (src-tauri/src/office.rs writes the file in one step, and says no when another program changed it).
+  // Ownership: ofUI.open holds the sessions; ofClose ends one: timers, then the editor, then the frame.
+  const OF_WORD = ['docx', 'dotx', 'docm'], OF_DECK = ['pptx', 'potx', 'pptm'], OF_BOOK = ['xlsx', 'xltx', 'xlsm', 'xls']; // .xls is made into an .xlsx first (ofOldBook)
+  const OF_KINDS = { word: ['Document', 'Documents'], slides: ['Presentation', 'Presentations'], cells: ['Spreadsheet', 'Spreadsheets'] };
+  const OF_MAX_OPEN = 4, OF_QUIET_MS = 1500, OF_LATEST_MS = 5000, OF_RETRY_MS = 15000, OF_READY_MS = 30000;
+  const ofUI = { id: null, open: new Map(), q: '', kind: 'all', use: 0, missing: new Set() };
+  const ofKind = (it) => { const x = String((it && it.ext) || '').toLowerCase(); return it && !it.written && it.file ? (OF_WORD.includes(x) ? 'word' : OF_DECK.includes(x) ? 'slides' : OF_BOOK.includes(x) ? 'cells' : '') : ''; };
+  const ofItems = () => LIB().items.filter((it) => ofKind(it) && !(PV.on && it.hide));
+  const ofNow = () => ofUI.open.get(ofUI.id) || null;
+  const ofBtn = (cls, label, tip, fn) => { const b = el('button', cls, label); b.type = 'button'; if (tip) { b.title = tip; if (label.length < 3) b.setAttribute('aria-label', tip); } if (fn) b.onclick = fn; return b; };
+  const ofName = (it) => `${String(it.title || 'Untitled').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Untitled'}`;
+  const ofSay = (e) => String((e && e.message) || e || 'Something went wrong.').replace(/^Error: /, '');
+  const ofLink = (u) => api.openExternal(u).catch(() => toast('Could not open the link.'));
+  const OF_ICON = {
+    word: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 11h6M9 14h6M9 17h4"/>', slides: '<rect x="3" y="5" width="18" height="12" rx="1.5"/><path d="M8 21h8M12 17v4M7 13l3-3 2 2 4-4"/>', cells: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9.500h18M3 14.700h18M9 4v16M15 4v16"/>',
+  };
+  function ofIcon(kind, cls = 'of-ic') { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', `${cls} ${kind}`); s.setAttribute('aria-hidden', 'true'); s.innerHTML = OF_ICON[kind]; return s; } // fixed shapes, nothing of yours
+
+  // ----- the section -----
+  function renderOffice() {
+    for (const s of [...ofUI.open.values()]) { const it = libItem(s.id); if (!it) ofClose(s, { drop: true }); else if (pvItemHidden(it, 'body') && ofUI.id === s.id) ofUI.id = null; }
+    const s = ofNow(), view = $('#view'), it = s && libItem(s.id);
+    document.title = `${it ? `${pvItem(it, it.title)} — ` : ''}Office — Helium Workspace`;
+    document.body.classList.toggle('of-open', !!s);
+    ofTabs();
+    ofHost();
+    if (s) { if (view.childElementCount) view.replaceChildren(); return; }
+    ofSide(); view.replaceChildren(ofHome());
+  }
+  /** Which frame is seen. Called from renderPage too, so that leaving the section puts them away. */
+  function ofHost() {
+    const host = $('#office-host'); if (!host) return;
+    const s = state.mode === 'office' ? ofNow() : null;
+    host.hidden = !s; if (state.mode !== 'office') document.body.classList.remove('of-open');
+    for (const x of ofUI.open.values()) x.box.hidden = x !== s;
+  }
+  function ofLeave() { for (const s of ofUI.open.values()) if (s.dirty) ofSave(s); }
+
+  function ofTabs() {
+    const bar = $('#office-tabs'); if (!bar) return;
+    const home = ofBtn('of-tab', '‹ All files', 'Everything in Office. What is open here stays open', () => ofGo(null));
+    bar.replaceChildren(home);
+    for (const s of ofUI.open.values()) {
+      const it = libItem(s.id); if (!it) continue;
+      const on = s.id === ofUI.id, t = el('span', `of-tab${on ? ' on' : ''}`), b = ofBtn('of-tabname', '', '', () => ofOpen(s.id));
+      b.append(ofIcon(s.kind), el('span', null, pvItem(it, it.title))); b.title = PV.on ? '' : it.title; if (on) b.setAttribute('aria-current', 'true');
+      const said = el('i', `of-state ${s.state}`); said.title = OF_STATE[s.state] || ''; said.setAttribute('role', 'img'); said.setAttribute('aria-label', said.title);
+      t.append(b, said, ofBtn('of-tabx', '✕', `Close “${pvItem(it, it.title)}”`, (e) => { e.stopPropagation(); ofClose(s); }));
+      t.onauxclick = (e) => { if (e.button === 1) ofClose(s); }; t.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, ofMenu(it)); };
+      bar.append(t);
+    }
+    const tools = $('#office-tools'), s = ofNow(); tools.replaceChildren(); if (!s || s.state === 'opening') return;
+    const it = libItem(s.id);
+    if (s.kind === 'slides') tools.append(ofBtn('btn primary', 'Present', 'Show the slides full screen (F5)', () => ofPresent(s)), ofBtn('btn ghost', 'Presenter view', 'Slides on the other screen; notes, the next slide and the clock on this one (Alt+F5)', () => ofPresenter(s)));
+    if (s.kind !== 'cells') tools.append(ofBtn('btn ghost', 'PDF', 'Save it as a PDF', () => ofPdf(s)));
+    tools.append(ofBtn('btn ghost', 'Print', 'Print it (Ctrl+P)', () => ofPrint(s)), ofBtn('btn ghost', '⋯', 'More', (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, ofMenu(it)); }));
+  }
+  const OF_STATE = { opening: 'Opening', clean: 'Saved', changed: 'Not saved yet', saving: 'Saving', failed: 'Not saved', conflict: 'Changed by another program' };
+  function ofMark(s, st) { if (s.state === st) return; s.state = st; const it = libItem(s.id); if (st === 'clean' && s.ed && s.kind !== 'slides') s.ed.markClean(); if (it && state.mode === 'office') ofTabs(); }
+
+  // ----- the page with every file -----
+  const OF_WORDS = [
+    ['blank', 'Blank document', 'clean'], ['report', 'Lab report', 'science'], ['essay', 'Essay', 'essay'], ['paper', 'Paper in two columns', 'science'], ['cv', 'CV', 'resume'], ['letter', 'Letter', 'clean'], ['minutes', 'Meeting notes', 'warm'],
+  ];
+  const OF_BOOKS = [['blank', 'Blank spreadsheet'], ['results', 'Results with mean and SD'], ['budget', 'Budget'], ['marks', 'Marks and weights'], ['tracker', 'To do and deadlines']];
+  function ofHome() {
+    const w = el('div', 'of-home'), top = el('div', 'of-new');
+    const pick = (kind, id, label, look) => {
+      const b = ofBtn(`of-pick ${kind}`, '', kind === 'slides' ? `New presentation in the look “${label}”` : `New: ${label.toLowerCase()}`, () => ofNew(kind, id)); b.dataset.new = id;
+      const p = el('span', `of-sheet ${look || ''}`); if (kind === 'slides') { const t = Ooxml.THEMES[id]; p.style.background = `#${t.lt1}`; p.style.color = `#${t.dk1}`; p.style.setProperty('--a', `#${t.accents[0]}`); p.append(el('b', null, 'Aa')); } else if (kind === 'cells') for (let i = 0; i < 20; i++) p.append(el('i', id !== 'blank' && (i < 4 || i % 4 === 0) ? 'on' : null)); else for (let i = 0; i < 6; i++) p.append(el('i'));
+      b.append(p, el('span', null, label)); return b;
+    };
+    const words = el('div', 'of-row'), decks = el('div', 'of-row'), books = el('div', 'of-row');
+    for (const [id, label, look] of OF_WORDS) words.append(pick('word', id, label, look));
+    for (const [id, t] of Object.entries(Ooxml.THEMES)) decks.append(pick('slides', id, t.label));
+    for (const [id, label] of OF_BOOKS) books.append(pick('cells', id, label));
+    top.append(el('h3', 'lib-h', 'New document'), words, el('h3', 'lib-h', 'New presentation'), decks, el('h3', 'lib-h', 'New spreadsheet'), books); w.append(top);
+    const bar = el('div', 'lib-bar of-bar'), q = el('input', 'plain-input'); q.type = 'search'; q.placeholder = 'Find a document, a presentation or a spreadsheet'; q.setAttribute('aria-label', q.placeholder); q.value = ofUI.q; q.oninput = () => { ofUI.q = q.value; list(); };
+    const add = ofBtn('btn ghost', 'Open a file…', 'Put Word, PowerPoint and Excel files of this computer in the Library, and open them here', async () => { const before = new Set(LIB().items.map((x) => x.id)); await importLibrary(); const got = LIB().items.filter((x) => !before.has(x.id) && ofKind(x)); if (got.length) ofOpen(got[0].id); });
+    bar.append(q, add); w.append(bar);
+    const box = el('div', 'of-files'); w.append(box);
+    function list() {
+      const ask = ofUI.q.trim().toLowerCase(), all = ofItems().filter((it) => (ofUI.kind === 'all' || ofKind(it) === ofUI.kind) && (!ask || (!pvItemHidden(it) && String(it.title).toLowerCase().includes(ask)))).sort((a, b) => String(b.opened || b.updated || b.added || '').localeCompare(String(a.opened || a.updated || a.added || '')));
+      box.replaceChildren();
+      if (!all.length) { box.append(el('p', 'set-hint', ask ? 'Nothing with that name.' : 'Nothing here yet. Start a new one above, open a file, or drop a Word, PowerPoint or Excel file anywhere in Helium. They are ordinary .docx, .pptx and .xlsx files: anyone can open what you send.')); return; }
+      for (const it of all) {
+        const b = ofBtn('of-file', '', '', () => ofOpen(it.id)), t = el('span', 'of-ftext'); b.dataset.office = it.id;
+        t.append(el('b', null, pvItem(it, it.title)), el('small', null, `${OF_KINDS[ofKind(it)][0]} · ${ofWhen(it)} · ${fmtSize(it.size || 0)}`));
+        b.append(ofIcon(ofKind(it)), t); if (ofUI.open.has(it.id)) b.append(el('em', null, 'open')); b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, ofMenu(it)); }; box.append(b);
+      }
+    }
+    list(); return w;
+  }
+  const ofWhen = (it) => { const d = new Date(it.updated || it.added || Date.now()); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }); };
+  function ofSide() {
+    const side = $('#side-office'); if (!side) return; side.replaceChildren(el('h3', 'lib-h', 'Office'));
+    const all = ofItems(), n = (k) => all.filter((it) => k === 'all' || ofKind(it) === k).length;
+    for (const [k, label] of [['all', 'Everything'], ...Object.entries(OF_KINDS).map(([k, x]) => [k, x[1]])]) { const b = ofBtn(`lib-shelf${ofUI.kind === k ? ' active' : ''}`, '', '', () => { ofUI.kind = k; render(); }); if (ofUI.kind === k) b.setAttribute('aria-current', 'true'); b.append(el('span', 'name', label), el('span', 'count', n(k) || '')); side.append(b); }
+    side.append(el('p', 'set-hint', 'Saved by itself in your Library’s folder. Works without internet.'));
+  }
+  function ofMenu(it) {
+    const s = ofUI.open.get(it.id), kind = ofKind(it), hidden = pvItemHidden(it);
+    return [!s && { label: 'Open', fn: () => ofOpen(it.id) }, !hidden && { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: it.title, maxLength: 160, onSave: (n) => { it.title = n; save(); if (s && s.ed && s.ed.setName) s.ed.setName(`${ofName(it)}.${it.ext}`); render(); } }) },
+      !hidden && { label: 'Make a copy', fn: () => ofCopy(it) }, pvSensitiveRow([it], render), null,
+      { label: { word: 'Make slides of it…', slides: 'Make a handout of it', cells: 'Put this sheet in Helium’s Sheets' }[kind], fn: () => ({ word: ofToSlides, slides: ofToHandout, cells: ofToSheets })[kind](it) },
+      { label: 'Save a copy outside Helium…', fn: () => ofExport(it) }, kind !== 'cells' && { label: 'Save as PDF…', fn: () => ofWith(it, ofPdf) }, { label: 'Print…', fn: () => ofWith(it, ofPrint) }, null,
+      it.kept && { label: 'Back to the file as it came…', fn: () => ofOriginal(it) }, { label: 'Show in the Library', fn: () => { if (s) ofSave(s); libUI.tab = 'shelves'; libUI.shelf = 'all'; libUI.open = null; setMode('library'); } },
+      { label: 'Open in its usual program', fn: async () => { if (s) await ofClose(s); api.libraryOpen(it.file).catch((e) => toast(`Could not open it: ${ofSay(e)}`)); } }, null,
+      { label: 'Delete', danger: true, fn: async () => { if (s) await ofClose(s); deleteLibrary([it.id]); if (state.mode === 'office') render(); } }];
+  }
+
+  // ----- opening -----
+  /** Opens a file of the Library here (from anywhere in Helium). Resolves with its session, or null. */
+  async function ofOpen(id) {
+    const it = libItem(id); if (!it || !ofKind(it)) return null;
+    if (!api || !api.officeRead) { toast('Office needs the desktop app.'); return null; }
+    if (pvItemHidden(it, 'body')) { toast('That is hidden while Private is on.', undefined, { safe: true }); return null; }
+    if (it.ext === 'xls') return ofOldBook(it);
+    const last = ofNow(); if (last && last.id !== id) ofSave(last);
+    let s = ofUI.open.get(id);
+    if (!s) {
+      if (ofUI.open.size >= OF_MAX_OPEN) await ofClose([...ofUI.open.values()].sort((a, b) => a.use - b.use)[0], { stay: true }); // the one not looked at for longest
+      const box = el('div', 'of-doc'), wait = el('p', 'of-wait', 'Opening…'); wait.setAttribute('role', 'status'); box.append(wait); $('#office-frames').append(box);
+      s = { id, kind: ofKind(it), box, frame: null, ed: null, base: '', dirty: false, rev: 0, since: 0, timer: 0, poll: 0, saving: null, state: 'opening', use: 0, closed: false };
+      ofUI.open.set(id, s); s.ready = ofStart(s, it);
+    }
+    s.use = ++ofUI.use; ofUI.id = id;
+    if (state.mode !== 'office') setMode('office'); else render();
+    return (await s.ready) ? s : null;
+  }
+  /** A workbook of before 2007 is made into an .xlsx once, beside it; from then on that one opens. */
+  async function ofOldBook(it) {
+    const now = it.modern && libItem(it.modern); if (now) return ofOpen(now.id);
+    toast('This is an Excel file of before 2007. Making an .xlsx of it…');
+    const f = el('iframe'); f.hidden = true; f.src = 'office.html';
+    try {
+      const { bytes } = await api.officeRead(it.file, false);
+      await new Promise((ok, bad) => { f.onload = ok; f.onerror = () => bad(new Error('The editor did not start.')); document.body.append(f); });
+      for (let t = 0; !f.contentWindow.Office; t += 30) { if (t > OF_READY_MS) throw new Error('The editor did not start.'); await new Promise((r) => setTimeout(r, 30)); }
+      const made = await ofAdd(it.title, 'xlsx', await f.contentWindow.Office.modern(bytes), { open: false }); if (!made) return null;
+      it.modern = made.id; save(); return await ofOpen(made.id);
+    } catch (e) { const why = ofSay(e); toast(`Could not open it: ${why.length > 160 ? 'the file is damaged.' : why}`); return null; } finally { f.remove(); }
+  }
+  async function ofStart(s, it) {
+    try {
+      const { print, bytes } = await api.officeRead(it.file, false); if (s.closed) return false;
+      s.base = print;
+      const f = el('iframe', 'of-frame'); f.title = `“${it.title}”`; f.src = 'office.html'; f.allow = 'fullscreen; clipboard-read; clipboard-write'; s.frame = f; s.box.append(f);
+      await new Promise((ok, bad) => { f.onload = ok; f.onerror = () => bad(new Error('The editor did not start.')); }); if (s.closed) return false;
+      const w = f.contentWindow; for (let t = 0; !w.Office; t += 30) { if (t > OF_READY_MS) throw new Error('The editor did not start.'); await new Promise((r) => setTimeout(r, 30)); if (s.closed) return false; }
+      ofWire(s, w); ofLook(s); await ofIconsReady(); if (s.closed) return false;
+      s.ed = await w.Office.open(s.kind, bytes, {
+        name: `${ofName(it)}.${it.ext}`, author: state.settings.officeName || 'You', dark: ofDark(), addIns: ofRibbon(s),
+        onChange: () => ofTouched(s), onPresent: (on) => { if (!on && s.shown) { s.shown(); s.shown = null; } }, onDirty: (d) => { if (d) ofTouched(s); }, onError: (e) => { console.warn('office', e); }, onFileCommand: (e) => ofFileCommand(s, e), print: (html) => ofPrintPages(html),
+      });
+      if (s.closed) { s.ed.destroy(); return false; }
+      s.box.querySelector('.of-wait').remove(); s.rev = s.kind === 'slides' ? s.ed.revision() : 0; s.dirty = false;
+      it.opened = new Date().toISOString(); save({ quiet: true });
+      if (s.kind === 'slides') s.poll = setInterval(() => { if (s.ed.revision() !== s.rev) { s.rev = s.ed.revision(); if (s.ed.isDirty()) ofTouched(s); } }, 1000); // it tells only of the first change
+      ofMark(s, 'clean'); if (s.kind === 'word') ofFontsMissing(s, it);
+      return true;
+    } catch (e) {
+      if (s.closed) return false;
+      const why = ofSay(e), box = el('div', 'of-bad'); box.append(ofIcon(s.kind), el('h2', null, 'This file could not be opened'), el('p', null, why.length > 220 ? 'It is damaged, or it is not a Word, PowerPoint or Excel file.' : why));
+      const row = el('div', 'modal-foot'); row.append(ofBtn('btn ghost', 'Try its usual program', '', () => api.libraryOpen(it.file).catch(() => {})), ofBtn('btn primary', 'Close', '', () => ofClose(s, { drop: true }))); box.append(row);
+      s.box.replaceChildren(box); s.frame = null; s.ed = null; s.state = 'failed'; if (state.mode === 'office') ofTabs();
+      return false;
+    }
+  }
+  const ofDark = () => !document.body.classList.contains('light');
+  function ofLook(s) {
+    const w = s.frame && s.frame.contentWindow; if (!w || !w.Office) return;
+    const c = getComputedStyle(document.body); w.Office.look(ofDark() ? 'dark' : 'light', c.getPropertyValue('--accent').trim(), c.getPropertyValue('--accent-ink').trim());
+    if (s.ed && s.ed.setDark) s.ed.setDark(ofDark());
+  }
+  const ofLooks = () => { for (const s of ofUI.open.values()) ofLook(s); };
+  /** What the frame's page has to tell Helium: that someone is here, Helium's own keys, and files to save. */
+  const OF_DROP = /\.(docx|dotx|docm|pptx|potx|pptm|xlsx|xltx|xlsm|xls)$/i;
+  function ofWire(s, w) {
+    const here = () => { lockUI.last = Date.now(); closeMenu(); };
+    for (const t of ['pointerdown', 'keydown', 'wheel']) w.addEventListener(t, here, { capture: true, passive: true });
+    w.addEventListener('keydown', (e) => {
+      const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+      const own = mod && !e.altKey && !e.shiftKey && k === 's' ? () => ofSave(s).then((ok) => ok && toast('Saved.')) : mod && !e.shiftKey && !e.altKey && k === 'w' ? () => ofClose(s) : mod && !e.shiftKey && !e.altKey && k === 'p' ? () => ofPrint(s)
+        : mod && e.shiftKey && !e.altKey && k === 'p' ? () => openPalette(true) : mod && e.shiftKey && !e.altKey && k === 'l' ? () => lockNowAction() : mod && e.altKey && !e.shiftKey && k === 'c' && s.kind === 'word' ? () => ofCite(s)
+          : e.key === 'F11' ? () => api.toggleFullscreen() : e.key === 'F5' && s.kind === 'slides' && !mod && !e.shiftKey ? () => (e.altKey ? ofPresenter(s) : ofPresent(s)) : null;
+      if (own) { e.preventDefault(); e.stopImmediatePropagation(); own(); }
+    }, true);
+    // Word, PowerPoint and Excel files dropped on an open one are opened beside it; pictures are the editor's. What nobody
+    // takes stops here: otherwise the web view would show the file in place of the document.
+    const office = (e) => hasFiles(e) && [...e.dataTransfer.files].some((f) => OF_DROP.test(f.name));
+    w.addEventListener('drop', (e) => { if (!office(e)) return; e.preventDefault(); e.stopImmediatePropagation(); const { files, folders } = droppedFiles(e); dropToLibrary(files, { folders }); }, true);
+    for (const t of ['dragover', 'drop']) w.addEventListener(t, (e) => { if (hasFiles(e) && !e.defaultPrevented) e.preventDefault(); });
+    // a file the editor makes (a picture of a slide, a video, a PDF) is saved the way Helium saves: with a window that asks where
+    const click = w.HTMLAnchorElement.prototype.click;
+    w.HTMLAnchorElement.prototype.click = function () {
+      if (!this.hasAttribute('download') || !/^(blob|data):/.test(this.href)) { if (/^https?:/i.test(this.href)) { ofLink(this.href); return undefined; } return click.call(this); }
+      const name = this.download || 'File', href = this.href;
+      return void w.fetch(href).then((r) => r.blob()).then((b) => ofSaveOut(name, b)).catch((e) => toast(`Could not save it: ${ofSay(e)}`));
+    };
+    w.open = (url, name) => {
+      if (name !== 'pptx-viewer-audience') { if (/^https?:/i.test(String(url))) ofLink(String(url)); return null; }
+      // the slides on another screen: a window made by Rust, which this stands in for
+      const win = { closed: false, focus() {}, moveTo() {}, resizeTo() {}, close() { if (win.closed) return; win.closed = true; api.officeShowEnd().catch(() => {}); }, location: { replace: (u) => { const at = String(u).split('#')[1] || ''; api.officeShow(at).catch((e) => { win.closed = true; toast(`The second screen could not be used: ${ofSay(e)}`); }); } } };
+      ofUI.second = win; return win;
+    };
+    w.document.addEventListener('click', (e) => { const a = e.composedPath().find((n) => n.tagName === 'A' && n.href); if (a && /^https?:/i.test(a.href) && !a.hasAttribute('download')) { e.preventDefault(); ofLink(a.href); } });
+    w.document.addEventListener('fullscreenchange', () => { document.body.classList.toggle('of-show', !!w.document.fullscreenElement); });
+  }
+  function ofFileCommand(s, e) {
+    const c = e.detail && e.detail.command, it = libItem(s.id);
+    const own = { new: () => ofGo(null), open: () => ofGo(null), save: () => ofSave(s), saveAs: () => ofExport(it), print: () => ofPrint(s), close: () => ofClose(s), share: () => ofExport(it) }[c];
+    if (own) { e.preventDefault(); own(); } else if (c === 'openMergedDocument' || c === 'openComparedDocument') { e.preventDefault(); ofAdd(`${it.title} (${c === 'openMergedDocument' ? 'merged' : 'compared'})`, 'docx', e.detail.bytes); }
+  }
+  const ofGo = (id) => { ofLeave(); ofUI.id = id; render(); };
+
+  // ----- saving -----
+  function ofTouched(s) {
+    if (s.closed || !s.ed) return;
+    s.dirty = true; if (!s.since) s.since = Date.now();
+    if (s.state !== 'saving' && s.state !== 'conflict') ofMark(s, 'changed');
+    clearTimeout(s.timer); s.timer = setTimeout(() => ofSave(s), Math.max(50, Math.min(OF_QUIET_MS, s.since + OF_LATEST_MS - Date.now())));
+  }
+  /** Writes the file if something changed. One at a time; resolves true when what is on the disk is up to date. */
+  function ofSave(s, { mine = false } = {}) {
+    if (!s || !s.ed) return Promise.resolve(true);
+    if (s.saving) return s.saving.then(() => (s.dirty && !s.closed ? ofSave(s) : !s.dirty));
+    if (!s.dirty || (s.state === 'conflict' && !mine)) return Promise.resolve(!s.dirty);
+    clearTimeout(s.timer); s.timer = 0;
+    return (s.saving = (async () => {
+      const it = libItem(s.id); if (!it) return false;
+      ofMark(s, 'saving'); s.dirty = false; s.since = 0;
+      try {
+        let bytes, done = () => {}; if (s.kind !== 'slides') bytes = await s.ed.save(); else { const r = await s.ed.save(); bytes = r.bytes; done = r.done; }
+        const r = await api.officeWrite(it.file, mine ? '' : s.base, !it.made, bytes);
+        s.base = r.print; it.size = r.size; it.updated = new Date().toISOString(); if (!it.made) it.kept = true; done(); if (s.kind === 'slides') s.rev = s.ed.revision(); save({ quiet: true });
+        ofMark(s, s.dirty ? 'changed' : 'clean'); return true;
+      } catch (e) {
+        s.dirty = true; const why = ofSay(e);
+        if (why === 'changed') { ofMark(s, 'conflict'); ofConflict(s); return false; }
+        ofMark(s, 'failed'); if (why === 'gone') { s.base = ''; toast('The file was taken out of the Library folder. It is written again now.'); s.timer = setTimeout(() => ofSave(s), 200); return false; }
+        if (s.told !== why) { s.told = why; toast(`“${it.title}” is not saved: ${why}`, { label: 'Try again', fn: () => ofSave(s) }); }
+        s.timer = setTimeout(() => ofSave(s), OF_RETRY_MS); return false;
+      } finally { s.saving = null; }
+    })());
+  }
+  function ofConflict(s) {
+    const it = libItem(s.id), { box, close } = shWindow('This file was changed by another program', 'of-ask');
+    box.append(el('p', null, `“${it.title}” was saved by another program while you were writing in it here. Nothing is lost: choose what to keep.`));
+    const foot = el('div', 'modal-foot'), go = (fn) => async () => { close(); try { await fn(); } catch (e) { toast(ofSay(e)); } };
+    foot.append(ofBtn('btn ghost', 'Only the other one', 'What you wrote here since then goes', go(() => ofAgain(s))), ofBtn('btn ghost', 'Only mine', 'What the other program wrote goes', go(() => { s.state = 'changed'; return ofSave(s, { mine: true }); })),
+      ofBtn('btn primary', 'Keep both', 'Yours becomes a second file', go(async () => { const b = s.kind !== 'slides' ? await s.ed.save() : (await s.ed.save()).bytes; await ofAdd(`${it.title} (mine)`, it.ext, b, { open: false }); await ofAgain(s); toast(`Yours is kept as “${it.title} (mine)”.`); })));
+    box.append(foot);
+  }
+  /** Reads the file from the disk again, in a new frame. */
+  async function ofAgain(s) { const id = s.id, on = ofUI.id === id; await ofClose(s, { drop: true, stay: true }); if (on) await ofOpen(id); }
+  /** Another program may have saved a file that is open here: looked at when you come back to Helium. */
+  async function ofLookAgain() {
+    for (const s of [...ofUI.open.values()]) {
+      const it = libItem(s.id); if (!it || s.state !== 'clean' || !s.ed) continue;
+      try { const r = await api.officeLook(it.file); if (r.print !== s.base && s.state === 'clean' && !s.closed) { await ofAgain(s); toast(`“${it.title}” was changed by another program, and is shown as it is now.`); } } catch { /* gone, or in use: the next save says so */ }
+    }
+  }
+  /** Ends one. drop: without saving. stay: without drawing the section again. */
+  async function ofClose(s, { drop = false, stay = false } = {}) {
+    if (!s || s.closed) return true;
+    if (!drop && s.ed) {
+      for (let i = 0; i < 3 && s.dirty && s.state !== 'conflict'; i++) await ofSave(s);
+      if (s.dirty) { if (s.state !== 'conflict') toast('It is not closed, because it could not be saved.', { label: 'Close without saving', fn: () => ofClose(s, { drop: true }) }); else ofConflict(s); return false; }
+    }
+    s.closed = true; clearTimeout(s.timer); clearInterval(s.poll); ofUI.open.delete(s.id);
+    try { if (s.ed) s.ed.destroy(); } catch (e) { console.warn('office close', e); }
+    s.box.remove(); s.ed = s.frame = null;
+    if (ofUI.id === s.id) ofUI.id = null;
+    if (!stay && state.mode === 'office') render();
+    return true;
+  }
+  /** Everything saved and put away (locking Helium, closing it, a restore). */
+  async function ofEnd() { for (const s of [...ofUI.open.values()]) { await ofSave(s); await ofClose(s, { drop: true, stay: true }); } }
+
+  // ----- new files, copies -----
+  async function ofAdd(title, ext, bytes, { open = true, made = true } = {}) {
+    if (!api || !api.librarySave) { toast('Office needs the desktop app.'); return null; }
+    try {
+      const got = [], f = await api.librarySave(new File([bytes], `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Untitled'}.${ext}`));
+      addLibraryFiles([f], { added: got, shelfFor: () => (allShelves().includes('Documents') ? 'Documents' : allShelves()[0]) }); const it = got[0]; it.title = title; if (made) it.made = true; save();
+      if (open) await ofOpen(it.id); else if (state.mode === 'office') render(); return it;
+    } catch (e) { toast(`Could not make it: ${ofSay(e)}`); return null; }
+  }
+  const ofFree = (stem) => { const taken = new Set(LIB().items.map((x) => x.title)); if (!taken.has(stem)) return stem; let n = 2; while (taken.has(`${stem} ${n}`)) n++; return `${stem} ${n}`; };
+  async function ofNew(kind, id) {
+    const o = { author: state.settings.officeName || '', when: new Date().toISOString().slice(0, 19) + 'Z' };
+    if (kind === 'slides') { const title = ofFree('Presentation'); return ofAdd(title, 'pptx', await Ooxml.pptx([{ layout: 'title', title: [], body: [] }], { ...o, theme: id, title })); }
+    if (kind === 'cells') { const title = ofFree(id === 'blank' ? 'Spreadsheet' : OF_BOOKS.find((x) => x[0] === id)[1]); return ofAdd(title, 'xlsx', await Ooxml.xlsx(ofBookTemplate(id), { ...o, title })); }
+    const t = OF_WORDS.find((x) => x[0] === id) || OF_WORDS[0], title = ofFree(id === 'blank' ? 'Document' : t[1]);
+    return ofAdd(title, 'docx', await Ooxml.docx(ofTemplate(id), { ...o, look: t[2], title, columns: id === 'paper' ? 2 : 1, pageNumbers: !['cv', 'letter'].includes(id) }));
+  }
+  /** What a new workbook starts with: [{ name, rows, widths, foot }] (web/ooxml.js, xlsx). */
+  function ofBookTemplate(id) {
+    if (id === 'results') return [{ name: 'Results', widths: [22], rows: [['Condition', 'Replicate 1', 'Replicate 2', 'Replicate 3', 'Mean', 'SD', 'n'], ...['Control', 'Treated 1', 'Treated 2', 'Treated 3'].map((c, i) => [c, '', '', '', `=IF(G${i + 2}=0,"",AVERAGE(B${i + 2}:D${i + 2}))`, `=IF(G${i + 2}<2,"",STDEV(B${i + 2}:D${i + 2}))`, `=COUNT(B${i + 2}:D${i + 2})`])] }];
+    if (id === 'budget') return [{ name: 'Budget', widths: [26, 14, 14, 14], foot: true, rows: [['What', 'Planned', 'Spent', 'Left'], ...['Rent', 'Food', 'Travel', 'Books', 'Going out', 'Other'].map((c, i) => [c, '', '', `=B${i + 2}-C${i + 2}`]), ['Total', '=SUM(B2:B7)', '=SUM(C2:C7)', '=SUM(D2:D7)']] }];
+    if (id === 'marks') return [{ name: 'Marks', widths: [28, 14, 14, 16], foot: true, rows: [['Assessment', 'Mark (%)', 'Weight (%)', 'Counts for'], ...['Coursework 1', 'Coursework 2', 'Practical', 'Exam'].map((c, i) => [c, '', '', `=B${i + 2}*C${i + 2}/100`]), ['So far', '=IF(C6=0,"",D6/C6*100)', '=SUMIF(B2:B5,">=0",C2:C5)', '=SUM(D2:D5)']] }];
+    if (id === 'tracker') return [{ name: 'To do', widths: [36, 16, 14, 14, 30], rows: [['What', 'For', 'By when', 'State', 'Notes'], ['', '', '', 'Not begun', '']] }];
+    return [{ name: 'Sheet1', rows: [] }];
+  }
+  function ofTemplate(id) {
+    const me = state.settings.officeName || 'Your name', R = (text, x) => [{ text, ...x }], h = (l, t) => ({ t: 'h', l, runs: R(t) }), p = (t, x = {}) => ({ t: 'p', runs: R(t), ...x }), li = (t, o) => ({ t: 'li', l: 0, o, runs: R(t) }), date = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    if (id === 'report') return [h(0, 'Title of the experiment'), p(`${me} · ${date}`, { style: 'subtitle' }), h(1, 'Abstract'), p('What was asked, what was done, what was found, and what it means, in about 200 words.'), h(1, 'Introduction'), p('What is known already, with citations (Helium › Cite), and the question that is still open. End with the aim or the hypothesis.'), h(1, 'Methods'), p('What was done, in enough detail for someone else to do it again.'), h(1, 'Results'), p('What was seen, in words, with tables and graphs (Helium › Graph).'), { t: 'table', rows: [['Condition', 'Mean', 'SD', 'n'], ['Control', '', '', ''], ['Treated', '', '', '']].map((r) => r.map((c) => R(c))) }, p('Table 1. What the table shows, and how the numbers were worked out.', { style: 'caption' }), h(1, 'Discussion'), p('What the results mean, how they compare with other work, and what limits them.'), h(1, 'Conclusion'), p('')];
+    if (id === 'essay') return [h(0, 'Title of the essay'), p(`${me} · Module · ${date}`, { style: 'subtitle' }), h(1, 'Introduction'), p('What the essay is about, why it matters, and the line it will take.'), h(1, 'First point'), p(''), h(1, 'Second point'), p(''), h(1, 'Conclusion'), p('')];
+    if (id === 'paper') return [h(0, 'Title of the paper'), p('First Author, Second Author', { style: 'subtitle' }), h(1, 'Abstract'), p('One paragraph.', { style: 'quote' }), h(1, 'Introduction'), p(''), h(1, 'Materials and methods'), p(''), h(1, 'Results'), p(''), h(1, 'Discussion'), p(''), h(1, 'Acknowledgements'), p('')];
+    if (id === 'cv') return [h(0, me), p('Town · email · telephone', { style: 'subtitle' }), h(1, 'Profile'), p('Two or three lines: who you are, what you are good at, what you are looking for.'), h(1, 'Education'), { t: 'p', runs: [{ text: 'Degree, university', b: true }, { text: '\tyears' }] }, li('Result, dissertation, modules worth naming'), h(1, 'Experience'), { t: 'p', runs: [{ text: 'Role, place', b: true }, { text: '\tyears' }] }, li('What you did, and what came of it'), li('A number that shows it, if there is one'), h(1, 'Skills'), li('Laboratory, programming, languages'), h(1, 'References'), p('On request.')];
+    if (id === 'letter') return [p(`${me}\nStreet and number\nTown, postcode`, { right: true }), p(date, { right: true }), p('Name of the reader\nOrganisation\nAddress'), p('Dear Sir or Madam,'), p('Why you are writing, in the first sentence.'), p('The rest, one thought to a paragraph.'), p('Yours faithfully,'), p(''), p(me)];
+    if (id === 'minutes') return [h(0, 'Meeting notes'), p(date, { style: 'subtitle' }), { t: 'p', runs: [{ text: 'There: ', b: true }, { text: 'names' }] }, h(1, 'What was talked about'), li('First point'), li('Second point'), h(1, 'Decided'), li('', true), h(1, 'To do'), { t: 'table', rows: [['What', 'Who', 'By when'], ['', '', ''], ['', '', '']].map((r) => r.map((c) => R(c))) }];
+    return [p('')];
+  }
+  const ofBytes = async (it) => { const s = ofUI.open.get(it.id); if (s) await ofSave(s); return (await api.officeRead(it.file, false)).bytes; };
+  async function ofCopy(it) { try { await ofAdd(ofFree(`${it.title} (copy)`), it.ext, await ofBytes(it), { made: !!it.made }); } catch (e) { toast(`Could not copy it: ${ofSay(e)}`); } }
+  async function ofSaveOut(name, blob) {
+    const dataUrl = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => bad(r.error); r.readAsDataURL(blob); });
+    if (await api.saveFile({ name, dataUrl })) toast('Saved.');
+  }
+  async function ofExport(it) { try { await ofSaveOut(`${ofName(it)}.${it.ext}`, new Blob([await ofBytes(it)])); } catch (e) { toast(`Could not save it: ${ofSay(e)}`); } }
+  async function ofWith(it, fn) { const s = await ofOpen(it.id); if (s) await fn(s); }
+  function ofOriginal(it) {
+    askConfirm(`Show “${it.title}” as it was before Helium changed it? The file as it is now is kept too, as a copy.`, 'Bring it back', async () => {
+      try {
+        const now = await ofBytes(it), old = (await api.officeRead(it.file, true)).bytes, s = ofUI.open.get(it.id); if (s) await ofClose(s, { drop: true, stay: true });
+        await ofAdd(ofFree(`${it.title} (changed)`), it.ext, now, { open: false }); await api.officeWrite(it.file, '', false, old); await ofOpen(it.id);
+      } catch (e) { toast(ofSay(e)); }
+    });
+  }
+
+  // ----- PDF, printing, presenting -----
+  /** The fonts of this computer that the document asks for: the PDF holds them, so it looks the same anywhere. */
+  async function ofFonts(names) {
+    const out = [];
+    for (const family of [...new Set(names)].slice(0, 24)) for (const [bold, italic] of [[false, false], [true, false], [false, true], [true, true]]) {
+      const data = await api.officeFont(family, bold, italic).catch(() => null); if (data && data.length) out.push({ family, bold, italic, data });
+    }
+    return out;
+  }
+  async function ofFontsMissing(s, it) {
+    try {
+      const names = s.ed.fonts(), gone = (await api.officeFontsMissing(names)).filter((n) => !/^(symbol|wingdings|courier)$/i.test(n)); if (s.closed || !gone.length) return;
+      const key = gone.sort().join(); if (ofUI.missing.has(key) || it.made) return; ofUI.missing.add(key);
+      toast(`This document uses ${gone.length === 1 ? `the font ${gone[0]}, which is` : `the fonts ${gone.slice(0, 4).join(', ')}, which are`} not on this computer. A similar one is shown; the file keeps the name.`);
+    } catch { /* only a note */ }
+  }
+  async function ofPdfBytes(s) {
+    if (s.kind === 'word') return (await s.ed.pdf(await ofFonts(s.ed.fonts()))).bytes;
+    // the slide editor hands over its PDF as a file to save: caught here instead
+    const w = s.frame.contentWindow, make = w.URL.createObjectURL; let got = null;
+    w.URL.createObjectURL = (b) => { if (b && b.type === 'application/pdf') got = b; return make.call(w.URL, b); };
+    const click = w.HTMLAnchorElement.prototype.click; w.HTMLAnchorElement.prototype.click = function () { if (!/\.pdf$/i.test(this.download || '')) click.call(this); };
+    try { await s.ed.pdf(); if (!got) throw new Error('The PDF was not made.'); return new Uint8Array(await got.arrayBuffer()); } finally { w.URL.createObjectURL = make; w.HTMLAnchorElement.prototype.click = click; }
+  }
+  async function ofPdf(s) {
+    const it = libItem(s.id); toast('Making the PDF…');
+    try { await ofSaveOut(`${ofName(it)}.pdf`, new Blob([await ofPdfBytes(s)], { type: 'application/pdf' })); } catch (e) { toast(`Could not make the PDF: ${ofSay(e)}`); }
+  }
+  const OF_PRINT_PAGES = 300, OF_PRINT_WIDE = 1700;
+  /** Pages the workbook editor laid out (its own HTML): put in a root of their own, so that no style leaks, and printed. */
+  function ofPrintPages(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html'), pages = doc.querySelectorAll('.xve-print-page'); if (!pages.length) return void toast('There is nothing on this sheet to print.');
+    const node = el('div', 'of-print cells'), root = node.attachShadow({ mode: 'open' }), css = el('style'), all = [...doc.querySelectorAll('style')].map((x) => x.textContent).join('\n');
+    css.textContent = all.replace(/@page\s*\{[^}]*\}/g, '').replace(/(^|\})\s*body\s*\{/g, '$1:host{'); root.append(css);
+    for (const p of [...pages].slice(0, OF_PRINT_PAGES)) root.append(document.importNode(p, true));
+    const size = el('style'); size.textContent = (all.match(/@page\s*\{[^}]*\}/) || [''])[0]; document.head.append(size);
+    document.body.append(node); printOnly(node, () => { node.remove(); size.remove(); });
+  }
+  async function ofPrint(s) {
+    if (s.kind === 'cells') { try { ofPrintPages(s.ed.printable(libItem(s.id).title)); } catch (e) { toast(`Could not print it: ${ofSay(e)}`); } return; }
+    toast('Getting the pages ready to print…'); let doc = null;
+    try {
+      const lib = await pdfLoadLib(); doc = await lib.getDocument({ data: await ofPdfBytes(s), ...pdfParts() }).promise; const node = el('div', 'of-print');
+      for (let i = 1; i <= Math.min(doc.numPages, OF_PRINT_PAGES); i++) {
+        const page = await doc.getPage(i), one = page.getViewport({ scale: 1 }), v = page.getViewport({ scale: OF_PRINT_WIDE / one.width }), c = el('canvas'); c.width = v.width; c.height = v.height;
+        await page.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; const img = el('img'); img.alt = ''; img.src = c.toDataURL('image/jpeg', 0.92); await img.decode(); c.width = c.height = 0; node.append(img);
+      }
+      document.body.append(node); printOnly(node, () => node.remove());
+    } catch (e) { toast(`Could not print it: ${ofSay(e)}`); } finally { if (doc) doc.destroy(); }
+  }
+  async function ofPresent(s) {
+    await ofSave(s); document.body.classList.add('of-show');
+    if (api.setFullscreen) api.setFullscreen(true).catch(() => {});
+    const end = () => { document.body.classList.remove('of-show'); if (api.setFullscreen) api.setFullscreen(false).catch(() => {}); };
+    s.shown = end;
+    try { await s.ed.present(); } catch (e) { end(); toast(`Could not start the show: ${ofSay(e)}`); }
+  }
+
+  /** The slides on the other screen; here the notes, the next slide and the clock. */
+  async function ofPresenter(s) {
+    await ofSave(s); const many = await api.officeScreens().catch(() => 1); document.body.classList.add('of-show');
+    s.shown = () => { document.body.classList.remove('of-show'); if (ofUI.second) ofUI.second.close(); ofUI.second = null; };
+    try { s.ed.presenter(true); if (many < 2) toast('Only one screen is connected, so the slides are in a window of their own.'); } catch (e) { s.shown(); s.shown = null; toast(`Could not start the show: ${ofSay(e)}`); }
+  }
+
+  /** Once, at the start. */
+  function wireOffice() {
+    // files given with “Open with”, before or while Helium runs: copied into the Library, and the first is shown
+    const come = async () => { try { const r = await api.officeArrivals(), got = []; if (!r.items.length) return; addLibraryFiles(r.items, { added: got, shelfFor: () => (allShelves().includes('Documents') ? 'Documents' : allShelves()[0]) }); await ofOpen(got[0].id); if (got.length > 1) toast(`${got.length} files are in Office now.`); } catch (e) { toast(`Could not open it: ${ofSay(e)}`); } };
+    if (api && api.officeArrivals && !PANE) { api.onOfficeArrived(come); setTimeout(come, 0); }
+    if (api && api.onOfficeShowClosed) api.onOfficeShowClosed(() => { if (ofUI.second) ofUI.second.closed = true; });
+    window.addEventListener('blur', () => ofLeave());
+    window.addEventListener('focus', () => { if (ofUI.open.size && document.hasFocus()) ofLookAgain(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) ofLeave(); });
+    window.addEventListener('pagehide', () => ofLeave());
+    new MutationObserver(ofLooks).observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
+  }
+  window.heliumDiagnostics.office = () => ({ id: ofUI.id, open: [...ofUI.open.values()].map((s) => ({ id: s.id, kind: s.kind, state: s.state, dirty: s.dirty, errors: s.frame && s.frame.contentWindow.Office ? s.frame.contentWindow.Office.errors() : [] })), frames: document.querySelectorAll('#office-host iframe').length });
+  window.heliumDiagnostics.officeEd = (id) => (ofUI.open.get(id || ofUI.id) || {}).ed;
+  // ---------- Office: what only Helium can do (3.7.3) ----------
+  // The “Helium” tab of the ribbon: citations from the Library with a list of references that keeps
+  // itself right (web/cite.js), graphs from Sheets and R that can be drawn again when the numbers
+  // change, equations in LaTeX, a document as slides and slides as a handout (web/ooxml.js).
+  // A citation carries everything about its sources in the document itself (a field Word leaves alone),
+  // so the file stays whole on another computer. A graph is a picture whose title says where it is from:
+  // helium-graph:sheet:<sheet>:<graph> or helium-graph:r:<script>#<which plot>.
+  const OF_GRAPH = 'helium-graph:', OF_CITE_MAX = 30, OF_LIST_SHOWN = 200, OF_GRAPH_WIDE = 560;
+  const ofSvgIcon = (d) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#5b82e8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`)}`;
+  const OF_ART = {
+    cite: ofSvgIcon('<path d="M9 7H5v5h4l-2 5M19 7h-4v5h4l-2 5"/>'), list: ofSvgIcon('<path d="M4 6h16M8 10h12M4 14h16M8 18h12"/>'), style: ofSvgIcon('<path d="M4 19 10 5l6 14M6.200 14h7.600M18 9v10M15 12h6"/>'),
+    graph: ofSvgIcon('<path d="M4 4v16h16"/><path d="m7 15 4-5 3 3 5-7"/>'), again: ofSvgIcon('<path d="M20 11a8 8 0 1 0-2.300 6.300M20 5v6h-6"/>'), tex: ofSvgIcon('<path d="M17 5H7l6 7-6 7h10"/>'),
+    slides: ofSvgIcon('<rect x="3" y="4" width="18" height="12" rx="1.500"/><path d="M12 16v4M8 20h8"/>'), paper: ofSvgIcon('<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>'), art: ofSvgIcon('<rect x="3" y="4" width="18" height="16" rx="1.500"/><path d="m4 17 5-6 4 4 3-3 4 5"/><circle cx="16" cy="8.500" r="1.500"/>'), who: ofSvgIcon('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>'),
+  };
+  /** The ribbon takes only PNG pictures: the drawings above, made once, when the first file is opened. */
+  let ofPng = null;
+  function ofIconsReady() {
+    ofPng = ofPng || Promise.all(Object.keys(OF_ART).map(async (k) => {
+      const im = new Image(); im.width = im.height = 64; im.src = OF_ART[k]; try { await im.decode(); } catch { OF_ART[k] = ''; return; } const c = el('canvas'); c.width = c.height = 64; c.getContext('2d').drawImage(im, 0, 0, 64, 64); OF_ART[k] = c.toDataURL('image/png');
+    }));
+    return ofPng;
+  }
+  function ofRibbon(s) {
+    const c = (id, label, art, title, fn, size = 'large') => ({ id, label, ...(OF_ART[art] ? { iconImage: OF_ART[art] } : {}), size, title, run: () => { Promise.resolve(fn(s)).catch((e) => toast(ofSay(e))); } });
+    const graphs = { label: 'Graphs', commands: [c('graph', 'Graph', 'graph', 'Put a graph from Sheets or R here', ofGraph), c('graphs-again', 'Update graphs', 'again', 'Draw the graphs of this file again, with the numbers as they are now', (x) => ofGraphsAgain(x))] };
+    const me = { label: 'You', commands: [c('name', 'Your name', 'who', 'The name on comments and changes', () => askName({ heading: 'Your name on comments and changes', name: state.settings.officeName || '', maxLength: 80, allowEmpty: true, onSave: (n) => { state.settings.officeName = n; save(); toast('Used from the next file you open.'); } }))] };
+    if (s.kind === 'slides') return [{ id: 'helium', label: 'Helium', groups: [graphs, { label: 'Pictures', commands: [c('painting', 'Painting', 'art', 'One of Helium’s paintings as the background of this slide', ofPainting)] }, { label: 'Turn into', commands: [c('handout', 'Handout', 'paper', 'A document with the words of the slides and the notes', (x) => ofToHandout(libItem(x.id)))] }, me] }];
+    if (s.kind === 'cells') return [{ id: 'helium', label: 'Helium', groups: [{ label: 'Sheets', commands: [c('to-sheets', 'To Sheets', 'graph', 'Put this sheet in Helium’s Sheets: graphs with error bars, statistics and R', (x) => ofToSheets(libItem(x.id)))] }, me] }];
+    return [{ id: 'helium', label: 'Helium', groups: [
+      { label: 'References', commands: [c('cite', 'Cite', 'cite', 'Cite something from your Library (Ctrl+Alt+C)', ofCite), c('references', 'Reference list', 'list', 'Put the list of references at the end; it follows the citations by itself', ofList), c('style', 'Style', 'style', 'Harvard, APA or Vancouver, for the whole document', ofStyle)] },
+      graphs, { label: 'Maths', commands: [c('latex', 'LaTeX', 'tex', 'An equation written in LaTeX', ofLatex)] }, { label: 'Turn into', commands: [c('slides', 'Slides', 'slides', 'A presentation made from the headings, with the text in the notes', (x) => ofToSlides(libItem(x.id)))] }, me] }];
+  }
+
+  // ----- workbooks and Helium's Sheets -----
+  /** The sheet in front of a workbook as one of Helium's Sheets. A formula Sheets does not know becomes its value. */
+  async function ofToSheets(it) {
+    const s = await ofOpen(it.id); if (!s) return;
+    const got = s.ed.sheet(SHEET_CELLS_MAX), cells = {}; let left = got.left;
+    for (const [ref, x] of Object.entries(got.cells)) { if (Sheet.parseRef(ref)) cells[ref] = x.formula || x.value; else left++; }
+    if (!Object.keys(cells).length) { toast('This sheet is empty.'); return; }
+    const said = Sheet.evaluate(cells); let turned = 0;
+    for (const [ref, x] of Object.entries(got.cells)) if (cells[ref] !== undefined && x.formula) { const v = said[ref]; if (String(v).startsWith('#') || (Number.isFinite(Number(x.value)) && x.value !== '' && !(Math.abs(Number(v) - Number(x.value)) <= 1e-9 * Math.max(1, Math.abs(Number(x.value)))))) { cells[ref] = x.value; turned++; } }
+    const made = newSheet(`${it.title}: ${got.name}`.slice(0, 80), cells); if (!made) return;
+    libUI.tab = 'sheets'; setMode('library');
+    toast(`It is in Sheets now.${turned ? ` ${plural(turned, 'formula')} Sheets does not know ${turned === 1 ? 'is' : 'are'} there as ${turned === 1 ? 'its value' : 'their values'}.` : ''}${left ? ` ${plural(left, 'cell')} did not fit.` : ''}`);
+  }
+  /** One of Helium's Sheets as an Excel file: what was typed, formulas too. */
+  async function ofFromSheet(sheet) {
+    const u = Sheet.used(sheet.cells), rows = [], title = ofFree(sheet.name);
+    for (let r = 0; r < u.rows; r++) { const row = []; for (let c = 0; c < u.cols; c++) row.push(sheet.cells[Sheet.refName(c, r)] ?? ''); rows.push(row); }
+    return ofAdd(title, 'xlsx', await Ooxml.xlsx([{ name: sheet.name, rows, plain: true }], { title, author: state.settings.officeName || '', when: new Date().toISOString().slice(0, 19) + 'Z' }));
+  }
+
+  // ----- citations -----
+  const ofStyleNow = (s) => s.ed.style() || state.settings.officeStyle || 'harvard';
+  /** Library items that can be cited: everything but R scripts, pictures, sound and the like. */
+  const ofCitable = () => LIB().items.filter((it) => !(ofKind(it) && it.made) && !['image', 'audio', 'video', 'code', 'table', 'seq'].includes(kindOf(it)) && !pvItemHidden(it) && !(PV.on && it.hide));
+  const ofSource = (it) => Cite.fromEntry(Refs.entryOf(it), it.ref);
+  function ofCite(s) {
+    if (!s.ed) return;
+    const here = s.ed.citationHere(), chosen = here ? here.items.map((x) => Cite.source(x)) : [], style = ofStyleNow(s);
+    const { box, close } = shWindow(here ? 'Change this citation' : 'Cite', 'of-cite');
+    const q = el('input', 'plain-input'); q.type = 'search'; q.placeholder = 'Title, author, year or words of the reference'; q.setAttribute('aria-label', 'Find in your Library');
+    const picked = el('div', 'of-picked'), list = el('div', 'of-found'), opt = el('div', 'of-copt'), pages = el('input', 'plain-input'), bare = el('input'), foot = el('div', 'modal-foot'), look = el('p', 'of-preview');
+    pages.placeholder = 'Page, e.g. 12 or 12-14'; pages.setAttribute('aria-label', 'Page'); pages.maxLength = 40; pages.value = here ? here.pages || '' : ''; bare.type = 'checkbox'; bare.checked = !!(here && here.bare);
+    const lb = el('label', 'sh-orow flag'); lb.append(bare, el('span', null, 'Only the year (the name is in my sentence)')); opt.append(pages); if (!['vancouver', 'raised'].includes(style)) opt.append(lb);
+    const data = () => ({ v: 1, style, items: chosen, ...(pages.value.trim() ? { pages: pages.value.trim() } : {}), ...(bare.checked ? { bare: true } : {}) });
+    const put = ofBtn('btn primary', here ? 'Change' : 'Put it in', '', async () => {
+      if (!chosen.length) return;
+      close(); s.ed.cite(data(), here ? here.at : null); ofRefresh(s); s.ed.focus();
+    });
+    const paint = () => {
+      picked.replaceChildren(...chosen.map((x, i) => {
+        const chip = el('span', 'of-chip'), lacks = Cite.missing(x), b = ofBtn('of-chipname', x.title.length > 60 ? `${x.title.slice(0, 58)}…` : x.title, 'Its details', () => ofDetails(x, (n) => { chosen[i] = n; const it = libItem(n.id); if (it) { it.ref = { type: n.type, title: n.title, authors: n.authors, ...Object.fromEntries(Cite.FIELDS.filter((k) => k !== 'title' && n[k]).map((k) => [k, n[k]])) }; save(); } paint(); }));
+        chip.append(b); if (lacks.length) chip.append(el('em', null, `add ${lacks.join(', ')}`)); chip.append(ofBtn('of-tabx', '✕', 'Take it out', () => { chosen.splice(i, 1); paint(); })); return chip;
+      }));
+      put.disabled = !chosen.length; const r = chosen.length ? Cite.render([data()], style) : null;
+      look.replaceChildren(); if (r) { look.append(el(r.texts[0].raised ? 'sup' : 'b', null, r.texts[0].text), el('br')); for (const run of r.list[0].runs) look.append(el(run.i ? 'i' : 'span', null, run.text)); }
+      find();
+    };
+    const find = () => {
+      const w = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean), have = new Set(chosen.map((x) => x.id)), out = [];
+      const old = new Map(); for (const c of s.ed.citations()) for (const x of c.items || []) if (x.id && !libItem(x.id)) old.set(x.id, Cite.source(x)); // cited here, but not in this Library
+      for (const x of [...old.values(), ...ofCitable().map(ofSource)]) { if (have.has(x.id)) continue; const t = `${x.title} ${Cite.peopleText(x.authors)} ${x.year || ''} ${x.venue || ''}`.toLowerCase(); if (w.every((k) => t.includes(k))) out.push(x); }
+      list.replaceChildren(...out.slice(0, OF_LIST_SHOWN).map((x) => { const b = ofBtn('of-src', '', '', () => { if (chosen.length >= OF_CITE_MAX) return toast(`A citation holds up to ${OF_CITE_MAX} sources.`); chosen.push(x); q.value = ''; paint(); q.focus(); return undefined; }); b.append(el('b', null, x.title), el('small', null, [Cite.peopleText(x.authors.slice(0, 3)) + (x.authors.length > 3 ? ' et al.' : ''), x.year, x.venue || x.publisher].filter(Boolean).join(' · ') || 'No details yet')); return b; }));
+      if (!out.length) list.append(el('p', 'set-hint', ofCitable().length ? 'Nothing in your Library with those words.' : 'Your Library has nothing to cite yet. Save papers in Library › Online, or write a source by hand.'));
+    };
+    q.oninput = find; q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const f = list.querySelector('.of-src'); if (q.value.trim() && f) f.click(); else if (chosen.length) put.click(); } };
+    pages.oninput = bare.onchange = paint;
+    foot.append(ofBtn('btn ghost', 'A source by hand…', 'Something that is not in your Library', () => ofDetails(Cite.source({ id: `hand-${uid()}`, title: '' }), (n) => { chosen.push(n); paint(); })));
+    if (here) foot.append(ofBtn('btn ghost', 'Take it out', 'Remove this citation', () => { close(); s.ed.removeCitation(here.at); ofRefresh(s); }));
+    foot.append(put); box.append(q, picked, list, opt, look, foot); paint(); setTimeout(() => q.focus(), 0);
+  }
+  /** The details of a source, to fill in what the Library does not know. */
+  function ofDetails(src, onSave) {
+    const { box, close } = shWindow('Details of the source', 'of-src-form'), form = el('div', 'of-form'), x = { ...src }, inputs = {};
+    const kind = el('select', 'lib-sort'); kind.setAttribute('aria-label', 'Kind'); for (const [k, l] of Object.entries(Cite.TYPES)) kind.append(new Option(l, k, false, k === x.type));
+    const field = (k, label, value, tip, tag = 'input') => { const l = el('label', 'of-field'), i = el(tag, 'plain-input'); i.value = value || ''; i.maxLength = 600; if (tip) i.placeholder = tip; l.append(el('span', null, label), i); inputs[k] = i; return l; };
+    const kl = el('label', 'of-field'); kl.append(el('span', null, 'Kind'), kind);
+    const rows = { title: field('title', 'Title', x.title === 'Untitled' ? '' : x.title), authors: field('authors', 'Authors', Cite.peopleText(x.authors), 'Fleming, Alexander; Chain, Ernst'), year: field('year', 'Year', x.year), venue: field('venue', 'Journal or book', x.venue), volume: field('volume', 'Volume', x.volume), issue: field('issue', 'Issue', x.issue), pages: field('pages', 'Pages', x.pages, '226-236'), publisher: field('publisher', 'Publisher', x.publisher), edition: field('edition', 'Edition', x.edition), doi: field('doi', 'DOI', x.doi, '10.1038/171737a0'), url: field('url', 'Address', x.url, 'https://…'), accessed: field('accessed', 'Looked at on', x.accessed, new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) };
+    const uses = { article: ['venue', 'volume', 'issue', 'pages', 'doi', 'url'], book: ['publisher', 'edition', 'doi', 'url'], chapter: ['venue', 'publisher', 'pages', 'doi'], web: ['publisher', 'url', 'accessed'], report: ['publisher', 'doi', 'url'], thesis: ['publisher', 'url'] };
+    const show = () => { for (const k of Object.keys(rows)) if (!['title', 'authors', 'year'].includes(k)) rows[k].hidden = !uses[kind.value].includes(k); }; kind.onchange = show; show();
+    form.append(kl, ...Object.values(rows)); const foot = el('div', 'modal-foot');
+    foot.append(ofBtn('btn primary', 'Keep', '', () => { const v = { id: x.id, type: kind.value }; for (const k of Object.keys(rows)) v[k] = rows[k].hidden ? '' : inputs[k].value; if (!v.title.trim()) { inputs.title.focus(); return; } close(); onSave(Cite.source(v)); })); box.append(form, foot);
+  }
+  function ofRefresh(s, style) { try { return s.ed.refresh(Cite.render, style); } catch (e) { toast(`The citations could not be brought up to date: ${ofSay(e)}`); return 0; } }
+  function ofList(s) {
+    if (!s.ed.citations().length) { toast('Cite something first (Helium › Cite). The list is made from the citations.'); return; }
+    if (s.ed.hasList()) { ofRefresh(s); toast('The list is up to date. It follows the citations by itself.'); return; }
+    const style = ofStyleNow(s); s.ed.addList(style, Cite.STYLES[style].heading); ofRefresh(s, style); toast('The list is at the end of the document.');
+  }
+  function ofStyle(s) {
+    const now = ofStyleNow(s), { box, close } = shWindow('Style of the references', 'of-ask'), row = el('div', 'of-styles');
+    for (const [k, st] of Object.entries(Cite.STYLES)) { const b = ofBtn(`of-style${k === now ? ' on' : ''}`, '', '', () => { close(); state.settings.officeStyle = k; save(); if (s.ed.citations().length || s.ed.hasList()) ofRefresh(s, k); toast('The style of the references has changed.'); }); b.append(el('b', null, st.label), el('small', null, st.hint)); if (k === now) b.setAttribute('aria-current', 'true'); row.append(b); }
+    box.append(row, el('p', 'set-hint', 'Every citation and the list change at once. Check them against your own university’s guide before you hand something in: guides differ in small things.'));
+  }
+
+  // ----- equations -----
+  function ofLatex(s) {
+    const { box, close } = shWindow('An equation in LaTeX', 'of-ask'), t = el('textarea', 'plain-input of-tex'), foot = el('div', 'modal-foot'), own = el('input'), l = el('label', 'sh-orow flag'), bad = el('p', 'set-hint');
+    t.placeholder = String.raw`\frac{dN}{dt} = \mu N`; t.setAttribute('aria-label', 'LaTeX'); own.type = 'checkbox'; own.checked = true; l.append(own, el('span', null, 'On a line of its own')); bad.setAttribute('role', 'alert');
+    const put = ofBtn('btn primary', 'Put it in', '', () => { try { s.ed.equation(t.value.trim(), own.checked); close(); s.ed.focus(); } catch (e) { bad.textContent = ofSay(e); } });
+    t.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); put.click(); } }; foot.append(put); box.append(t, l, bad, foot); setTimeout(() => t.focus(), 0);
+  }
+
+  // ----- graphs that can be drawn again -----
+  const ofBlobBytes = async (b) => new Uint8Array(await b.arrayBuffer());
+  async function ofSheetGraph(sheet, chart) { const d = Plot.draw(chart, Sheet.evaluate(sheet.cells)); if (!d.ok) return null; const b = await chartPng(d.svg, Plot.PIC); return { data: await ofBlobBytes(b), type: 'image/png', name: 'graph.png' }; }
+  const OF_R_WAIT_MS = 120000;
+  /** Runs a script of Lab › R and gives the plots it makes, without touching the console or your variables. */
+  async function ofRPlots(path) {
+    if (rb.report || rx.state === 'busy' || rx.queue.length) throw new Error('R is busy. Try again when it has finished.');
+    await rSaveAll(); const code = await api.rScriptRead(path);
+    if (!await rStart(true)) throw new Error(rx.why || 'R did not start.');
+    const plots = new Map(); let bad = ''; rb.report = true;
+    try {
+      rCall('.hw$aside(TRUE)'); rCall(`.hw$size(${7 * R_FIG_DPI}, ${Math.round(4.6 * R_FIG_DPI)}, 2)`);
+      const parts = /\.rmd$/i.test(path) ? RTalk.report(code).parts.filter((p) => p.code != null && p.opts.eval).map((p) => p.code) : [code];
+      for (const c of parts) {
+        const run = rRun(c, { file: path.split('/').pop(), quiet: true, sink: (m) => { if (m.bytes) plots.set(m.id, m.bytes); if (m.t === 'err') bad = m.m; } });
+        let t = 0; const ok = await Promise.race([run, new Promise((r) => { t = setTimeout(() => r('late'), OF_R_WAIT_MS); })]); clearTimeout(t); if (ok === 'late') throw new Error('The script takes more than two minutes. Run it in Lab › R instead.'); if (!ok) throw new Error(`The script stopped: ${bad || 'see Lab › R'}`);
+      }
+    } finally { rb.report = false; if (rAlive()) { rCall('.hw$aside(FALSE)'); rCall(`.hw$size(${rx.size[0]}, ${rx.size[1]}, ${R_SCALE})`); rRefresh(); } }
+    return [...plots.values()].map((b) => ({ data: new Uint8Array(b), type: 'image/png', name: 'plot.png' }));
+  }
+  async function ofGraph(s) {
+    const { box, close } = shWindow('Put a graph in', 'of-graphs'), grid = el('div', 'of-ggrid'), wide = s.kind === 'word' ? { width: OF_GRAPH_WIDE } : {};
+    const add = async (pic, mark, alt) => { close(); await s.ed.picture(pic, { mark, alt, ...wide }); toast('The graph is in. “Update graphs” draws it again when the numbers have changed.'); };
+    let n = 0;
+    for (const sh of vSheets()) for (const c of sh.charts || []) {
+      const d = Plot.draw(c, Sheet.evaluate(sh.cells)); if (!d.ok) continue; n++;
+      const title = c.title || sh.name, b = ofBtn('of-gpick', '', `“${title}”, from the sheet “${sh.name}”`, async () => { if (!c.id) { c.id = uid(); save({ quiet: true }); } await add(await ofSheetGraph(sh, c), `${OF_GRAPH}sheet:${sh.id}:${c.id}`, title); });
+      const im = el('img'); im.alt = ''; im.src = `data:image/svg+xml,${encodeURIComponent(d.svg)}`; b.append(im, el('span', null, title), el('small', null, sh.name)); grid.append(b);
+    }
+    box.append(el('h3', 'lib-h', 'From Sheets')); box.append(n ? grid : el('p', 'set-hint', 'No graphs in your sheets yet. Make one in Library › Sheets, also from a plate reader’s file.'));
+    const rbox = el('div', 'of-rlist'); box.append(el('h3', 'lib-h', 'From R'), rbox);
+    try {
+      const list = (await api.rScripts()).entries.filter((e) => !e.dir && /\.(r|rmd)$/i.test(e.path)); if (!list.length) rbox.append(el('p', 'set-hint', 'No scripts yet. Write one in Lab › R; its plots can stand here.'));
+      for (const f of list) rbox.append(ofBtn('btn ghost', f.path.split('/').pop(), 'Run it, and choose one of its plots', async (e) => {
+        const b = e.currentTarget; b.disabled = true; b.textContent = 'Running…';
+        try {
+          const got = await ofRPlots(f.path); if (!got.length) { toast('That script makes no plots.'); return; }
+          const row = el('div', 'of-ggrid'); got.forEach((p, i) => { const k = ofBtn('of-gpick', '', `Plot ${i + 1}`, () => { URL.revokeObjectURL(im.src); return add(p, `${OF_GRAPH}r:${f.path}#${i + 1}`, `${f.path.split('/').pop()}, plot ${i + 1}`); }), im = el('img'); im.alt = ''; im.src = URL.createObjectURL(new Blob([p.data], { type: p.type })); im.onload = () => URL.revokeObjectURL(im.src); k.append(im, el('span', null, `Plot ${i + 1}`)); row.append(k); }); b.after(row);
+        } catch (x) { toast(ofSay(x)); } finally { b.disabled = false; b.textContent = f.path.split('/').pop(); }
+      }));
+    } catch (e) { rbox.append(el('p', 'set-hint', `The scripts could not be listed: ${ofSay(e)}`)); }
+  }
+  async function ofGraphsAgain(s) {
+    const marks = [...new Set(s.ed.pictures(OF_GRAPH).map((p) => p.mark))]; if (!marks.length) { toast('This file has no graphs from Sheets or R yet (Helium › Graph).'); return; }
+    let done = 0; const lost = [], r = new Map(); toast('Drawing the graphs again…');
+    for (const m of marks) {
+      const [kind, ...rest] = m.slice(OF_GRAPH.length).split(':'), key = rest.join(':'); let pic = null;
+      try {
+        if (kind === 'sheet') { const [sid, cid] = key.split(':'), sh = vSheets().find((x) => x.id === sid), c = sh && (sh.charts || []).find((x) => x.id === cid); if (c) pic = await ofSheetGraph(sh, c); }
+        if (kind === 'r') { const at = key.lastIndexOf('#'), path = key.slice(0, at); if (!r.has(path)) r.set(path, await ofRPlots(path)); pic = r.get(path)[Number(key.slice(at + 1)) - 1] || null; }
+      } catch (e) { lost.push(ofSay(e)); continue; }
+      if (pic) done += await s.ed.redraw(m, pic); else lost.push(kind === 'sheet' ? 'a sheet or its graph is gone' : 'a script no longer makes that plot');
+    }
+    toast(`${done ? `${plural(done, 'graph')} drawn again.` : ''}${lost.length ? ` ${lost.length} left as ${lost.length === 1 ? 'it was' : 'they were'}: ${[...new Set(lost)].slice(0, 2).join('; ')}.` : ''}`.trim());
+  }
+
+  // ----- a painting behind a slide -----
+  const OF_ART_W = 1920, OF_ART_H = 1080;
+  async function ofPainting(s) {
+    const { box, close } = shWindow('A painting for this slide', 'of-graphs'), grid = el('div', 'of-ggrid'); box.append(el('p', 'set-hint', 'A still picture of one of Helium’s living backgrounds, behind everything else on the slide.'), grid);
+    const imgs = new Map(); for (const [id, name] of Wall.LIVE) {
+      const b = ofBtn('of-gpick', '', name, async () => { b.disabled = true; try { const pic = await wallStill(id, OF_ART_W, OF_ART_H); close(); await s.ed.picture(pic, { mark: `helium-painting:${id}`, alt: name, back: true }); } catch (e) { b.disabled = false; toast(ofSay(e)); } });
+      const im = el('img'); im.alt = ''; const had = wallThumb(id); if (had) im.src = had; else im.hidden = true; imgs.set(id, im); b.append(im, el('span', null, name)); grid.append(b);
+    }
+    wallThumbsDraw((id, url) => { const im = imgs.get(id); if (im) { im.src = url; im.hidden = false; } }, () => box.isConnected);
+  }
+
+  // ----- one thing into another -----
+  const ofPicOk = (t) => /^image\/(png|jpeg|gif)$/.test(t);
+  async function ofToSlides(it) {
+    const s = await ofOpen(it.id); if (!s) return;
+    const blocks = s.ed.content(), { box, close } = shWindow('Make slides of this document', 'of-ask'), row = el('div', 'of-row'), n = Ooxml.toSlides(blocks, { title: it.title }).length;
+    box.append(el('p', null, `${plural(n, 'slide')}: one for each heading. Long paragraphs become their first sentence, and the whole of them goes in the speaker notes. Pictures, tables and equations get slides of their own. The document stays as it is.`));
+    for (const [id, t] of Object.entries(Ooxml.THEMES)) { const b = ofBtn('of-pick slides', '', `In the look “${t.label}”`, async () => { close(); const title = ofFree(`${it.title} (slides)`); await ofAdd(title, 'pptx', await Ooxml.pptx(Ooxml.toSlides(blocks, { title: it.title, author: state.settings.officeName || '' }), { theme: id, title, author: state.settings.officeName || '', when: new Date().toISOString().slice(0, 19) + 'Z' })); }), p = el('span', 'of-sheet'); p.style.background = `#${t.lt1}`; p.style.color = `#${t.dk1}`; p.style.setProperty('--a', `#${t.accents[0]}`); p.append(el('b', null, 'Aa')); b.append(p, el('span', null, t.label)); row.append(b); }
+    box.append(row);
+  }
+  async function ofToHandout(it) {
+    const s = await ofOpen(it.id); if (!s) return;
+    const title = ofFree(`${it.title} (handout)`); await ofAdd(title, 'docx', await Ooxml.docx(Ooxml.toHandout(await s.ed.content(), { title: it.title }), { look: 'clean', title, author: state.settings.officeName || '', when: new Date().toISOString().slice(0, 19) + 'Z' }));
+  }
+  /** Helium's own rich text (a written document, a page of a project) as blocks for a Word document. */
+  async function ofBlocks(html, { pages = false } = {}) {
+    const t = document.createElement('template'); t.innerHTML = sanitize(html, { pages }); const out = [];
+    const INLINE = { B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u', S: 's', STRIKE: 's', DEL: 's', SUP: 'sup', SUB: 'sub', CODE: 'code' };
+    const picture = async (im) => {
+      try {
+        const src = pages ? api.docMediaUrl(im.dataset.file) : im.getAttribute('src'); let b = src.startsWith('data:') ? new Blob([Uint8Array.from(atob(src.split(',')[1]), (c) => c.charCodeAt(0))], { type: src.slice(5).split(';')[0] }) : await (await fetch(src)).blob();
+        const bm = await createImageBitmap(b), w = bm.width, h = bm.height; if (!ofPicOk(b.type)) { const c = el('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(bm, 0, 0); b = await new Promise((r) => c.toBlob(r, 'image/png')); } bm.close();
+        out.push({ t: 'img', data: await ofBlobBytes(b), type: b.type, w, h, alt: im.alt || '' });
+      } catch { /* a picture that is gone */ }
+    };
+    async function inline(node, mark, runs) {
+      for (const c of node.childNodes) {
+        if (c.nodeType === 3) { if (c.data) runs.push({ ...mark, text: c.data.replace(/\s*\n\s*/g, ' ') }); continue; } if (c.nodeType !== 1) continue;
+        if (c.tagName === 'BR') runs.push({ text: '\n' }); else if (c.tagName === 'IMG') await picture(c);
+        else if (['UL', 'OL', 'TABLE', 'P', 'DIV', 'PRE', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'HR', 'DETAILS'].includes(c.tagName)) { /* a block in a line: walked by whoever holds it */ } else await inline(c, { ...mark, ...(INLINE[c.tagName] ? { [INLINE[c.tagName]]: true } : {}), ...(c.tagName === 'A' && /^(https?|mailto):/i.test(c.getAttribute('href') || '') ? { link: c.getAttribute('href') } : {}) }, runs);
+      }
+      return runs;
+    }
+    const full = (r) => r.some((x) => x.text && x.text.trim());
+    async function walk(node, ctx = {}) {
+      let loose = []; const flush = () => { if (full(loose)) out.push({ t: 'p', runs: loose, ...ctx }); loose = []; };
+      for (const c of node.childNodes) {
+        const tag = c.nodeType === 1 ? c.tagName : '';
+        if (!/^(P|DIV|H[1-6]|UL|OL|TABLE|BLOCKQUOTE|PRE|HR|DETAILS|SUMMARY|IMG)$/.test(tag)) { const shell = document.createElement('span'); shell.append(c.cloneNode(true)); await inline(shell, {}, loose); continue; }
+        flush();
+        if (/^H/.test(tag) && tag !== 'HR') out.push({ t: 'h', l: Math.min(4, Number(tag[1])), runs: await inline(c, {}, []) });
+        else if (tag === 'UL' || tag === 'OL') await items(c, 0);
+        else if (tag === 'TABLE') { const rows = []; for (const tr of c.querySelectorAll('tr')) { const cells = []; for (const td of tr.children) cells.push(await inline(td, {}, [])); if (cells.length) rows.push(cells); } if (rows.length) out.push({ t: 'table', rows, head: !!c.querySelector('th') }); } else if (tag === 'PRE') for (const line of (c.textContent || '').split('\n')) out.push({ t: 'p', style: 'code', runs: [{ text: line }] });
+        else if (tag === 'HR') out.push({ t: 'p', runs: [] }); else if (tag === 'IMG') await picture(c);
+        else if (tag === 'BLOCKQUOTE') await walk(c, { style: 'quote' }); else if (tag === 'SUMMARY') out.push({ t: 'p', runs: await inline(c, { b: true }, []) }); else await walk(c, ctx);
+      }
+      flush();
+    }
+    async function items(list, l) {
+      for (const li of list.children) {
+        if (li.tagName === 'UL' || li.tagName === 'OL') { await items(li, l + 1); continue; } const check = li.getAttribute('data-check'), runs = await inline(li, {}, []);
+        out.push({ t: 'li', l, o: list.tagName === 'OL', runs: check === null ? runs : [{ text: check === '1' ? '☑ ' : '☐ ' }, ...runs] }); for (const sub of li.children) if (sub.tagName === 'UL' || sub.tagName === 'OL') await items(sub, l + 1); else if (sub.tagName === 'P' || sub.tagName === 'DIV') await inline(sub, {}, runs);
+      }
+    }
+    await walk(t.content); return out;
+  }
+  /** A written document or a project page as a Word document in Office. What it is made from stays. */
+  async function ofFromHtml(title, html, opts) {
+    const name = ofFree(title || 'Untitled'), blocks = [{ t: 'h', l: 0, runs: [{ text: title || 'Untitled' }] }, ...await ofBlocks(html, opts)];
+    return ofAdd(name, 'docx', await Ooxml.docx(blocks, { look: 'clean', title: name, author: state.settings.officeName || '', when: new Date().toISOString().slice(0, 19) + 'Z' }));
+  }
   // ---------- Watch (2.8, collections and sleep in 2.9): sites you add yourself, each a real browser view ----------
   // Nothing is preset or suggested; the list starts empty. Each open tab is a child webview that
   // Rust lays over the .watch-stage box (watch.rs): its pages get no access to Helium, keep their
@@ -29729,6 +30418,7 @@ boxplot(len ~ dose, data = ToothGrowth)
       if (typeof codeLeave === 'function' && state.mode === 'library') codeLeave();
       if (state.mode === 'boards') pgLeave();
       await flushSave();
+      await ofEnd(); // what is open in Office is saved first
       await api.updateInstall(); // Helium closes and opens again by itself
     } catch (e) {
       updPhase('found', updWords(e));
@@ -29875,7 +30565,7 @@ boxplot(len ~ dose, data = ToothGrowth)
   // Ownership: splitUI.parts holds the frames; closing one stops it first (its listeners, tabs and
   // editors go), then copies the shared data into this page's own objects, so nothing keeps the
   // closed page alive in memory. The drag layer exists only while something is dragged.
-  const SPLIT_MODES = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
+  const SPLIT_MODES = ['desktop', 'calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'watch', 'settings'];
   // the data every part shares with the host, by reference
   const SPLIT_SHARED = ['events', 'categories', 'workspaces', 'pages', 'notes', 'links', 'alarms', 'reminders', 'strokes', 'stopwatch', 'weather', 'online', 'library', 'life', 'flash', 'focus', 'focusLog',
     'lit', 'downloads', 'seqRuns', 'lab', 'habits', 'templates', 'folios', 'sheets', 'desktop', 'settings', 'hideUncat'];
@@ -31373,6 +32063,31 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   // after the other, so that nothing stops for them. `wallThumb`: the picture, or '' while there is none.
   const wallThumbs = new Map();
   const wallThumb = (id) => wallThumbs.get(`${id}${wallLight()}`) || '';
+  /**
+   * One living background as a still picture, in the size asked for (a slide's background in Office).
+   * Drawn on a layer of its own that is let go afterwards; the painted ones are painted in slices, so
+   * nothing stops for them. Resolves with the picture as a JPEG, or throws in words for the person.
+   */
+  async function wallStill(id, w, h) {
+    const at = Wall.LIVE.findIndex(([k]) => k === id), kind = 3 + at, light = wallLight(), nap = (ms) => new Promise((r) => setTimeout(r, ms));
+    if (at < 0 || wall.broken || wallBad.has(kind)) throw new Error('This background cannot be drawn on this computer.');
+    const layer = wallLayer(), { gl, canvas } = layer; canvas.width = w; canvas.height = h;
+    try {
+      let made = null; for (let n = 0; !made; n++) { made = wallPrograms(layer, kind); if (!made) { if (wallBad.has(kind) || n > 400) throw new Error('This background cannot be drawn on this computer.'); await nap(30); } }
+      const scene = WALL_SCENES[kind] || {}, city = scene.city, mode = city ? (light ? 'day' : 'night') : '', own = city ? Cities.look(city, mode) : null;
+      wallArtDrop(layer);
+      if (city) { const town = await new Promise((ok) => { cityPaint(city, mode, w, ok); }); if (!town) throw new Error('This background cannot be drawn on this computer.'); cityPut(layer, `still ${city} ${mode}`, town, false); cityFree(town); } else if (scene.paint) {
+        const [what, o] = light ? scene.paint.light : scene.paint.dark, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const brush = paintBrush(cv.getContext('2d', { alpha: false })); let until = performance.now() + 12;
+        for (const s of Painted.paint(what, w, h, 'wall', { fine: true, ...o })) { brush(s); if (performance.now() > until) { await nap(0); until = performance.now() + 12; } }
+        wallArtPut(layer, { key: `still ${what}`, cv, flow: Painted.flow(what, FLOW_W, FLOW_H, ART_W / ART_H, 'wall') }); cv.width = cv.height = 0;
+      }
+      const o = { kind, cols: Wall.colours(id, light ? 12 : 22, light).map((c) => c.map((x) => x / 255)), asp: w / h, night: light ? (id === 'twinkle' ? 1 : 0) : 1, light, t: 40, ...(own ? { cols: own.cols, night: own.night, light: !!own.day, mode } : {}) }, { p, u } = made.paper;
+      wallParts(layer, { w, h }, o); gl.useProgram(p); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h);
+      wallCommon(layer, u, { ...o, h }); wallPartsUsed(layer, u); gl.uniform1f(u('dim'), 0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null); gl.uniform1i(u('pic'), 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      const url = canvas.toDataURL('image/jpeg', 0.9); return { data: Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0)), type: 'image/jpeg', name: `${id}.jpg` };
+    } finally { wallLose(layer); }
+  }
   /** Draws those that are missing; show(id, url) for each as it is ready; stops when wanted() is no longer true. */
   function wallThumbsDraw(show, wanted) {
     const light = wallLight(), todo = Wall.LIVE.map(([k], i) => [k, 3 + i]).filter(([k, kind]) => !wallThumbs.has(`${k}${light}`) && !wallBad.has(kind));
@@ -32822,6 +33537,7 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
     if (m === 'notes') return n(vNotes().length, 'note');
     if (m === 'library') return n(vLibItems().length, 'item');
     if (m === 'lab') return (LAB_SECTIONS.find(([id]) => id === labUI.section) || ['', 'Lab'])[1];
+    if (m === 'office') return n(ofItems().length, 'file');
     if (m === 'portfolio') return n(vFolios().length, 'portfolio');
     if (m === 'watch') return watchUI.open.length ? `${n(watchUI.open.length, 'tab')} open` : 'needs internet';
     return `Helium ${upd.about ? upd.about.version : ''}`.trim();
@@ -33099,7 +33815,7 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
         const rows = parseCsv(text, it.ext === 'tsv' ? '\t' : ',').slice(0, QL_ROWS_MAX), t = el('table', 'lib-table');
         rows.forEach((row, y) => { const tr = el('tr'); for (const c of row.slice(0, QL_COLS_MAX)) tr.append(el(y ? 'td' : 'th', null, c)); t.append(tr); });
         body.replaceChildren(t);
-      } else if (k === 'md') { const p = el('div', 'lib-page ql-page'); p.innerHTML = sanitize(mdToHtml(text)); body.replaceChildren(p); } else if (k === 'text') { const p = el('div', 'lib-page ql-page plain'); p.textContent = text; body.replaceChildren(p); } else body.replaceChildren(el('pre', 'lib-code', text));
+      } else if (k === 'md') { const p = el('div', 'lib-page ql-page'); p.innerHTML = sanitize(mdToHtml(text)); body.replaceChildren(p); } else if (k === 'text' || k === 'office') { const p = el('div', 'lib-page ql-page plain'); p.textContent = text; body.replaceChildren(p); } else body.replaceChildren(el('pre', 'lib-code', text));
       if (cut) body.append(el('p', 'set-hint', 'Only the beginning is shown here.'));
     } catch (e) { if (still()) say(`Could not look inside: ${String(e && e.message || e)}`); }
     return undefined;
@@ -33796,6 +34512,7 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
     if (!['off', 'mute', 'keep'].includes(state.settings.ytReroute)) state.settings.ytReroute = 'off';
     if (state.settings.ytReroute !== 'off') setTimeout(() => rerouteAutoStart(), 1500); // after WebView2 has started its audio; not after a crash
     wireLock();
+    wireOffice();
     appFullscreenInit(); // the window can already be full screen before the page draws
     labTimersStart(); // lab timers carry on; any that ended while Helium was closed are marked done
     wireFocus();

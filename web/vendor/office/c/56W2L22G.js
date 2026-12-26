@@ -1,0 +1,1 @@
+function n(t,i,a){if(t.width<=0||t.height<=0)return{scale:1,offsetX:0,offsetY:0};let h=i.width/t.width,s=i.height/t.height,e=a==="maximize"?Math.max(h,s):Math.min(h,s);return{scale:e,offsetX:(i.width-t.width*e)/2,offsetY:(i.height-t.height*e)/2}}export{n as a};

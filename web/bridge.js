@@ -87,6 +87,18 @@
     libraryEpub: (file) => inv('library_epub', { file }),
     librarySearch: (query) => inv('library_search', { query }),
     libraryOpen: (file) => inv('library_open', { file }),
+    // Office (3.7.3): a file comes as its hash (64 letters) and then its bytes, and goes back with the hash it came from
+    officeRead: async (file, original) => { const b = new Uint8Array(await inv('office_read', { file, original: !!original })); return { print: String.fromCharCode(...b.subarray(0, 64)), bytes: b.slice(64) }; },
+    officeWrite: (file, base, keep, bytes) => inv('office_write', new Uint8Array(bytes), { headers: { 'x-file': encodeURIComponent(file), 'x-base': base, 'x-keep': keep ? '1' : '0' } }),
+    officeLook: (file) => inv('office_look', { file }),
+    officeFontsMissing: (names) => inv('office_fonts_missing', { names }),
+    officeArrivals: () => inv('office_arrivals'),
+    onOfficeArrived: (cb) => listenOnly('office-arrived', cb),
+    officeScreens: () => inv('office_screens'),
+    officeShow: (at) => inv('office_show', { at }),
+    officeShowEnd: () => inv('office_show_end'),
+    onOfficeShowClosed: (cb) => listenOnly('office-show-closed', cb),
+    officeFont: async (family, bold, italic) => new Uint8Array(await inv('office_font', { family, bold, italic })),
     // search across everything, and backups
     search: (query, limit) => inv('search_query', { query, limit }),
     backupList: () => inv('backup_list'),

@@ -908,6 +908,31 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   // after the other, so that nothing stops for them. `wallThumb`: the picture, or '' while there is none.
   const wallThumbs = new Map();
   const wallThumb = (id) => wallThumbs.get(`${id}${wallLight()}`) || '';
+  /**
+   * One living background as a still picture, in the size asked for (a slide's background in Office).
+   * Drawn on a layer of its own that is let go afterwards; the painted ones are painted in slices, so
+   * nothing stops for them. Resolves with the picture as a JPEG, or throws in words for the person.
+   */
+  async function wallStill(id, w, h) {
+    const at = Wall.LIVE.findIndex(([k]) => k === id), kind = 3 + at, light = wallLight(), nap = (ms) => new Promise((r) => setTimeout(r, ms));
+    if (at < 0 || wall.broken || wallBad.has(kind)) throw new Error('This background cannot be drawn on this computer.');
+    const layer = wallLayer(), { gl, canvas } = layer; canvas.width = w; canvas.height = h;
+    try {
+      let made = null; for (let n = 0; !made; n++) { made = wallPrograms(layer, kind); if (!made) { if (wallBad.has(kind) || n > 400) throw new Error('This background cannot be drawn on this computer.'); await nap(30); } }
+      const scene = WALL_SCENES[kind] || {}, city = scene.city, mode = city ? (light ? 'day' : 'night') : '', own = city ? Cities.look(city, mode) : null;
+      wallArtDrop(layer);
+      if (city) { const town = await new Promise((ok) => { cityPaint(city, mode, w, ok); }); if (!town) throw new Error('This background cannot be drawn on this computer.'); cityPut(layer, `still ${city} ${mode}`, town, false); cityFree(town); } else if (scene.paint) {
+        const [what, o] = light ? scene.paint.light : scene.paint.dark, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const brush = paintBrush(cv.getContext('2d', { alpha: false })); let until = performance.now() + 12;
+        for (const s of Painted.paint(what, w, h, 'wall', { fine: true, ...o })) { brush(s); if (performance.now() > until) { await nap(0); until = performance.now() + 12; } }
+        wallArtPut(layer, { key: `still ${what}`, cv, flow: Painted.flow(what, FLOW_W, FLOW_H, ART_W / ART_H, 'wall') }); cv.width = cv.height = 0;
+      }
+      const o = { kind, cols: Wall.colours(id, light ? 12 : 22, light).map((c) => c.map((x) => x / 255)), asp: w / h, night: light ? (id === 'twinkle' ? 1 : 0) : 1, light, t: 40, ...(own ? { cols: own.cols, night: own.night, light: !!own.day, mode } : {}) }, { p, u } = made.paper;
+      wallParts(layer, { w, h }, o); gl.useProgram(p); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h);
+      wallCommon(layer, u, { ...o, h }); wallPartsUsed(layer, u); gl.uniform1f(u('dim'), 0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null); gl.uniform1i(u('pic'), 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      const url = canvas.toDataURL('image/jpeg', 0.9); return { data: Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0)), type: 'image/jpeg', name: `${id}.jpg` };
+    } finally { wallLose(layer); }
+  }
   /** Draws those that are missing; show(id, url) for each as it is ready; stops when wanted() is no longer true. */
   function wallThumbsDraw(show, wanted) {
     const light = wallLight(), todo = Wall.LIVE.map(([k], i) => [k, 3 + i]).filter(([k, kind]) => !wallThumbs.has(`${k}${light}`) && !wallBad.has(kind));

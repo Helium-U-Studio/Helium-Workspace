@@ -25,6 +25,7 @@
   }
   async function restoreWith(run) {
     try {
+      await ofEnd(); // open documents are written and put away first
       await flushSave(); // so the safety copy holds the very latest changes
       readOnly = true; // nothing may be saved between the restore and the reload
       const ok = await run();
@@ -190,6 +191,7 @@
   async function exportEverything() {
     if (!api || !api.exportEverything) return toast('Saving files needs the desktop app.');
     try {
+      for (const s of ofUI.open.values()) await ofSave(s);
       await flushSave();
       toast('Packing everything into a zip…');
       const count = await api.exportEverything(`Helium Workspace everything ${stampName()}.zip`);

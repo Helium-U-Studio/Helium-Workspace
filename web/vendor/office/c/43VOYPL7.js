@@ -1,0 +1,1 @@
+var e=10,u=400,c=(r,n=100)=>Number.isFinite(r)?Math.max(e,Math.min(u,Math.round(r))):n,D=r=>r??"normal",o=7,t=8,v=5,i=Math.trunc;function _(r,n=o){return r>0?i((256*r+i(128/n))/256*n):0}function O(r,n=o,a=t){if(r!==void 0&&r>0)return _(r,n);let M=a>0?a:t;return Math.ceil((M*n+v)/8)*8}var T=r=>r>0?Math.round(r*96/72):0;export{c as a,D as b,o as c,_ as d,O as e,T as f};

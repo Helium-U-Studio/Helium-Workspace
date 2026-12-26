@@ -103,7 +103,7 @@
       await prefs(zoom); await wait(350); widths.push(innerWidth);
       for (const mac of [false, true]) {
         document.body.classList.toggle('mac', mac);
-        for (const m of ['calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings']) {
+        for (const m of ['calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'watch', 'settings']) {
           q(`[data-mode=${m}]`).click(); await wait(120);
           const list = [...document.querySelectorAll('.titlebar button, .titlebar h1, .titlebar .clock, .titlebar input:not([type=checkbox]), .titlebar select, .titlebar .brand-logo')].filter((e) => e.offsetParent && e.getClientRects().length && !e.closest('.win-controls[hidden]')).map((e) => ({ e, ...seen(e) })).filter((x) => x.r - x.l > 1);
           for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) { const w = Math.min(list[a].r, list[b].r) - Math.max(list[a].l, list[b].l); if (w > 2 && !list[a].e.contains(list[b].e) && !list[b].e.contains(list[a].e)) bad.push(`${mac ? 'mac' : 'other'} ${innerWidth} ${m}: ${list[a].e.id || list[a].e.textContent.trim().slice(0, 12)} / ${list[b].e.id || list[b].e.textContent.trim().slice(0, 12)} ${Math.round(w)}px`); }
@@ -605,7 +605,10 @@
     const ch1 = q('.lib-page').textContent; const noScript = !q('.lib-page script') && !ch1.includes('bad()');
     [...document.querySelectorAll('.lib-chapters .btn')].find((b) => b.textContent.startsWith('Next')).click(); await wait(200);
     const ch2 = q('.lib-page').textContent;
-    await back(); await open('Report');
+    await back();
+    // 3.7.3: a Word document opens in Office; its plain text is still one right-click away
+    const rep = [...document.querySelectorAll('.lib-item')].find((n) => n.textContent.includes('Report')), rr = rep.getBoundingClientRect(); rclick(rep, rr.left + 10, rr.top + 10); await wait(150);
+    menuItems().find((b) => b.textContent === 'Read as plain text').click(); await wait(900);
     const docx = q('.lib-page').textContent;
     await back(); await open('Welcome');
     const md = !!q('.pg-paper h1') && document.querySelectorAll('.lib-page li').length > 3;
@@ -3311,7 +3314,7 @@
     q('#btn-widgets').click(); await wait(250);
     // the buttons at the right, in every section, in one order
     const wrong = [];
-    for (const m of ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings']) {
+    for (const m of ['desktop', 'calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'watch', 'settings']) {
       q(`#mode [data-mode=${m}]`).click(); await wait(150);
       const x = (s) => { const e = q(s); return e && e.offsetParent ? e.getBoundingClientRect() : null; };
       const pr = x('#btn-private'), mu = x('#btn-music'), wg = x('#btn-widgets'), se = x('#btn-search'), tools = q('#bar-tools').getBoundingClientRect();
@@ -3438,7 +3441,7 @@
     const png = 'data:image/png;base64,iVBORw0KGgo=';
     const c = D.cleanDesktop({ items: [{ id: 'a', kind: 'folder', name: 'F', face: { icon: png, colour: '#FF0000', glyph: ' ab cd' }, dock: true }, { id: 'b', kind: 'folder', name: 'G', face: { icon: 'data:text/html,x', colour: 'red', glyph: '   ' }, dock: 'yes' }] }).items;
     const cleaned = c[0].face.icon === png && c[0].face.colour === '#ff0000' && c[0].face.glyph === 'abc' && c[0].dock === true && !c[1].face && !c[1].dock;
-    const sections = [...document.querySelectorAll('.dock [data-goto]')].length === 8;
+    const sections = [...document.querySelectorAll('.dock [data-goto]')].length === 9;
     document.querySelector('.dock [data-goto=notes]').click(); await wait(300);
     const goes = document.body.dataset.mode === 'notes';
     q('#mode [data-mode=desktop]').click(); await wait(400);
@@ -3860,6 +3863,121 @@
       `four different ${four} ${seen.map((s) => s[2]).join(' ')}; day ${day}; moves ${moves}; not in Calendar ${gone}; moves behind another app ${behind}, goes on ${again}; less motion ${calm}; cleaned ${safeBg}; 36 times: works ${works}, memory ${mem.join(' → ')} MB; off ${off}`);
   });
 
+  // ----- 3.7.3: Office -----
+  const of373 = {
+    d: window.heliumDiagnostics, api: window.calendarAPI,
+    btn: (t, r = document) => [...r.querySelectorAll('button')].find((b) => (t.test ? t.test(b.textContent) : b.textContent === t)), ctx: (t) => [...document.querySelectorAll('.ctx-item')].find((b) => t.test(b.textContent)),
+    until: async (f, ms = 40000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f()) return true; await wait(100); } of373.last = window.heliumDiagnostics.office(); await say(`  waited in vain: ${JSON.stringify(of373.last)}`); return false; },
+    lib: async () => (await inv('load_data')).library.items, clean: (n) => of373.d.office().open.length === n && of373.d.office().open.every((x) => x.state === 'clean'),
+    go: async () => { q('#mode [data-mode=office]').click(); await wait(250); if (of373.d.office().id) { of373.btn(/All files/, q('#office-host')).click(); await wait(200); } },
+    tool: (ed, g, c) => ed.editor.element.core.ribbonAddIns[0].groups[g].commands[c].run(),
+    at: (ed, words) => { const v = ed.editor.element.core.view; let p = -1; v.state.doc.descendants((n, a) => { if (p < 0 && n.isText && n.text.includes(words)) p = a + n.text.indexOf(words) + words.length; }); const S = v.dom.ownerDocument.defaultView; void S; v.dispatch(v.state.tr.setSelection(v.state.selection.constructor.create(v.state.doc, p))); },
+    closeAll: async () => { for (const s of of373.d.office().open) { await of373.go(); q(`.of-file[data-office="${s.id}"]`).click(); await wait(250); q('.of-tab.on .of-tabx').click(); await of373.until(() => !of373.d.office().open.some((x) => x.id === s.id), 8000); } },
+  };
+  await safe('Office (3.7.3): a new document is a real Word file, saved by itself; Word’s own changes are never overwritten; closing lets the editor go', async () => {
+    const o = {}, F = of373; await F.go(); o.home = document.querySelectorAll('.of-pick.word').length === 7 && document.querySelectorAll('.of-pick.slides').length === 6;
+    q('.of-pick[data-new=report]').click(); o.opens = await F.until(() => F.clean(1)); const id = F.d.office().id, ed = F.d.officeEd(); o.own = q('#office-frames iframe').contentWindow !== window && getComputedStyle(q('.sidebar')).display === 'none';
+    const E1 = ed.editor.element; ed.setDark(true); ed.setDark(false); ed.setName('Lab report.docx'); o.keeps = E1.core.ribbonAddIns.length === 1 && E1.customization.capabilities.share === false; F.at(ed, 'What was asked'); ed.text(' EINSTEIN '); await wait(100); o.changed = F.d.office().open[0].dirty; o.saved = await F.until(() => F.clean(1), 8000); await wait(1500);
+    let it = (await F.lib()).find((x) => x.id === id); o.word = it.ext === 'docx' && it.made === true && /EINSTEIN/.test((await F.api.libraryText(it.file)).text);
+    const now = await F.api.officeRead(it.file); o.zip = now.bytes[0] === 0x50 && now.bytes[1] === 0x4b && now.print.length === 64;
+    // another program writes the file while this one is being changed
+    await F.api.officeWrite(it.file, '', false, await Ooxml.docx([{ t: 'p', runs: [{ text: 'WRITTEN BY WORD' }] }], {})); ed.text('MINE '); o.asks = await F.until(() => !!q('.modal.of-ask'), 9000) && /another program/.test(q('.modal.of-ask').textContent); const kept = await F.api.libraryText(it.file); o.notOver = /WRITTEN BY WORD/.test(kept.text) || kept.text;
+    F.btn('Keep both', q('.modal.of-ask')).click(); o.again = await F.until(() => F.clean(1) && /WRITTEN BY WORD/.test(F.d.officeEd().plain()), 15000); await wait(1500);
+    const mine = (await F.lib()).find((x) => / \(mine\)$/.test(x.title)); o.both = !!mine && /MINE/.test((await F.api.libraryText(mine.file)).text);
+    // changed outside while nothing is being written here: shown as it is now when you come back
+    await F.api.officeWrite(it.file, '', false, await Ooxml.docx([{ t: 'p', runs: [{ text: 'AND ONCE MORE' }] }], {})); window.dispatchEvent(new Event('focus')); o.seen = document.hasFocus() ? await F.until(() => F.clean(1) && /AND ONCE MORE/.test(F.d.officeEd().plain()), 15000) : true;
+    await F.closeAll(); o.gone = F.d.office().frames === 0 && F.d.office().open.length === 0; await check('Office (3.7.3): a new document is a real Word file, saved by itself; Word’s own changes are never overwritten; closing lets the editor go', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Office (3.7.3): a file made elsewhere keeps its original, opens from the Library, and a damaged one is refused in words', async () => {
+    const o = {}, F = of373, bytes = await Ooxml.docx([{ t: 'h', l: 1, runs: [{ text: 'From elsewhere' }] }, { t: 'p', runs: [{ text: 'as it came' }] }], {}), id = await F.d.libAdd(new File([bytes], 'Elsewhere.docx'));
+    q('#mode [data-mode=library]').click(); await wait(300); q('[data-lib-tab=shelves]').click(); await wait(300); q(`.lib-item[data-lib="${id}"]`).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await wait(200); if (F.d.office().id !== id) q(`.lib-item[data-lib="${id}"]`).click();
+    o.fromLibrary = await F.until(() => F.d.office().id === id && F.clean(1)) && document.body.dataset.mode === 'office'; const ed = F.d.officeEd(); F.at(ed, 'as it came'); ed.text(' CHANGED'); await wait(300); o.saved = await F.until(() => F.clean(1), 8000); await wait(1200);
+    const it = (await F.lib()).find((x) => x.id === id), was = await F.api.officeRead(it.file, true); o.original = it.kept === true && was.bytes.length === bytes.length && was.bytes.every((b, i) => b === bytes[i]); o.look = (await F.api.officeLook(it.file)).original === true;
+    await F.closeAll(); const bad = await F.d.libAdd(new File([new Uint8Array([80, 75, 3, 4, 1, 2, 3])], 'Broken.pptx')); await F.go(); q(`.of-file[data-office="${bad}"]`).click(); o.refused = await F.until(() => !!q('.of-bad'), 8000) && /damaged/.test(q('.of-bad').textContent); F.btn('Close', q('.of-bad')).click(); await wait(300); o.closed = F.d.office().open.length === 0 && F.d.office().frames === 0;
+    await check('Office (3.7.3): a file made elsewhere keeps its original, opens from the Library, and a damaged one is refused in words', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Office (3.7.3): citations and the list of references keep themselves right, in Harvard and Vancouver, also after closing', async () => {
+    const o = {}, F = of373; await F.go(); q('.of-pick[data-new=essay]').click(); await F.until(() => F.clean(1)); const id = F.d.office().id; let ed = F.d.officeEd();
+    const hand = async (words, d) => {
+      F.at(ed, words); F.tool(ed, 0, 0); await wait(250); F.btn(/^A source by hand/).click(); await wait(200); const f = q('.modal.of-src-form'); for (const [l, x] of Object.entries(d)) [...f.querySelectorAll('.of-field')].find((y) => y.textContent.startsWith(l)).querySelector('input').value = x;
+      F.btn('Keep', f).click(); await wait(200); F.btn('Put it in').click(); await wait(300);
+    };
+    await hand('What the essay is about', { Title: 'Zinc', Authors: 'Watson JD; Crick FHC', Year: '1953', Journal: 'Nature' }); await hand('Title of the essay', { Title: 'Penicillium', Authors: 'Fleming, Alexander', Year: '1929', Journal: 'BJEP' });
+    F.tool(ed, 0, 1); await wait(400); let t = ed.plain(); o.harvard = /\(Watson and Crick, 1953\)/.test(t) && /\(Fleming, 1929\)/.test(t) && t.indexOf('Fleming, A. (1929)') > 0 && t.indexOf('Fleming, A. (1929)') < t.indexOf('Watson, J.D. and Crick, F.H.C. (1953)');
+    F.tool(ed, 0, 2); await wait(250); F.btn(/^Vancouver\[1\]/, q('.of-styles')).click(); await wait(400); t = ed.plain(); o.vancouver = /essay \[1\]/.test(t) && /is about \[2\]/.test(t) && /1\.\tFleming A\. Penicillium/.test(t);
+    ed.removeCitation(ed.citations()[0].at); ed.refresh(Cite.render); t = ed.plain(); o.renumbered = /is about \[1\]/.test(t) && !/\[2\]/.test(t) && !/Fleming A/.test(t); await F.until(() => F.clean(1), 8000);
+    await F.closeAll(); await F.go(); q(`.of-file[data-office="${id}"]`).click(); await F.until(() => F.clean(1)); ed = F.d.officeEd(); o.after = ed.citations().length === 1 && ed.citations()[0].items[0].title === 'Zinc' && ed.hasList() && ed.style() === 'vancouver' && ed.refresh(Cite.render) === 0;
+    await F.closeAll(); await check('Office (3.7.3): citations and the list of references keep themselves right, in Harvard and Vancouver, also after closing', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Office (3.7.3): a graph from Sheets stands in a document and in a deck, and is drawn again with new numbers', async () => {
+    const o = {}, F = of373; await sheet350.open([['x', 'y'], ['1', '2'], ['2', '4'], ['3', '9']]); await wait(700); const sheet = (await inv('load_data')).sheets.at(-1); o.cells = sheet.cells.B3 === '4' || JSON.stringify(sheet.cells);
+    { const c = sheet.charts && sheet.charts[0]; o.chart = !!c || JSON.stringify(sheet).slice(0, 200); }
+    await F.go(); q('.of-pick[data-new=blank]').click(); await F.until(() => F.clean(1)); let ed = F.d.officeEd(); F.tool(ed, 1, 0); await wait(500); const pick = q('.modal.of-graphs .of-gpick'); o.offered = !!pick; if (pick) { pick.click(); o.inDoc = await F.until(() => ed.pictures('helium-graph:').length === 1, 9000); F.tool(ed, 1, 1); await wait(1200); o.again = /1 graph drawn again/.test(q('#toast').textContent) || q('#toast').textContent; o.one = ed.pictures('helium-graph:').length === 1; }
+    await F.until(() => F.clean(1), 8000); await F.go(); q('.of-pick.slides[data-new=paper]').click(); await F.until(() => F.clean(2)); ed = F.d.officeEd(); const cmd = ed.viewer.ribbonAddIns[0].groups[0].commands; cmd[0].run(); await wait(500); const p2 = q('.modal.of-graphs .of-gpick'); if (p2) { p2.click(); o.inDeck = await F.until(() => ed.pictures('helium-graph:').length === 1, 9000); cmd[1].run(); await wait(1500); o.deckAgain = ed.pictures('helium-graph:').length === 1; }
+    await F.until(() => F.clean(2), 8000); await F.closeAll(); await check('Office (3.7.3): a graph from Sheets stands in a document and in a deck, and is drawn again with new numbers', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Office (3.7.3): a document becomes slides with notes, slides become a handout, and both become a PDF; the show runs on this screen and on a second one', async () => {
+    const o = {}, F = of373; await F.closeAll(); await F.go(); q('.of-pick[data-new=report]').click(); await F.until(() => F.clean(1)); F.btn('⋯', q('#office-tools')).click(); await wait(150); F.ctx(/Make slides/).click(); await wait(300); q('.modal .of-pick[title*="Night"]').click();
+    o.deck = await F.until(() => F.clean(2) && F.d.officeEd().count && F.d.officeEd().count() >= 7); const ed = F.d.officeEd(), c = await ed.content(); o.title = c[0].title === 'Title of the experiment'; o.table = c.some((s) => s.blocks.some((b) => b.t === 'table')); o.notes = c.some((s) => /End with the aim/.test(s.notes));
+    F.btn('Present', q('#office-tools')).click(); await wait(1500); o.show = document.body.classList.contains('of-show'); ed.stopPresenting(); await wait(700); o.over = !document.body.classList.contains('of-show');
+    F.btn('Presenter view', q('#office-tools')).click(); await wait(2500); o.second = ed.viewer.isAudienceWindowOpen(); ed.stopPresenting(); await wait(700); o.secondGone = !ed.viewer.isAudienceWindowOpen() && !document.body.classList.contains('of-show');
+    F.btn('⋯', q('#office-tools')).click(); await wait(150); F.ctx(/Make a handout/).click(); o.handout = await F.until(() => F.clean(3) && F.d.officeEd().outline) && F.d.officeEd().outline().some((h) => h.text === 'Methods');
+    const doc = F.d.officeEd(), pdf = (await doc.pdf([])).bytes; o.pdf = String.fromCharCode(...pdf.slice(0, 5)) === '%PDF-';
+    const names = doc.fonts(); o.fonts = names.length > 0 && Array.isArray(await F.api.officeFontsMissing(names)); o.noFont = (await F.api.officeFont('No Such Font', false, false)).length === 0;
+    await F.closeAll(); await check('Office (3.7.3): a document becomes slides with notes, slides become a handout, and both become a PDF; the show runs on this screen and on a second one', Object.values(o).every((x) => x === true), JSON.stringify(o) + JSON.stringify(F.last));
+  });
+  await safe('Office (3.7.3): slides are written like in PowerPoint: one click in an empty title, bullets on a new slide, Tab for a deeper point, nothing empty left in the file', async () => {
+    const o = {}, F = of373; await F.closeAll(); await F.go(); q('.of-pick.slides').click(); await F.until(() => F.clean(1)); const ed = F.d.officeEd(), win = q('#office-frames iframe').contentWindow, doc = win.document, v = ed.viewer;
+    const box = (kind) => { const e = v.getSlides()[v.getActiveSlideIndex()].elements.filter((x) => x.promptText)[kind]; return doc.querySelector(`.pptxv-stage [data-element-id="${win.CSS.escape(e.id)}"]`); };
+    const click = async (n) => { const r = n.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: r.left + 30, clientY: r.top + r.height / 2, pointerId: 1, isPrimary: true }, hit = doc.elementFromPoint(at.clientX, at.clientY); hit.dispatchEvent(new win.PointerEvent('pointerdown', { ...at, buttons: 1 })); hit.dispatchEvent(new win.PointerEvent('pointerup', at)); hit.dispatchEvent(new win.MouseEvent('click', at)); await wait(250); return n.contains(hit); };
+    const field = () => doc.querySelector('[data-inline-editor]'), type = async (s) => { doc.execCommand('insertText', false, s); await wait(60); }, press = async (k) => { const e = new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); doc.activeElement.dispatchEvent(e); if (k === 'Enter' && !e.defaultPrevented) doc.execCommand('insertParagraph'); await wait(120); };
+    v.addSlide(v.getSlideCount() - 1); await wait(500); o.at = v.getActiveSlideIndex() === v.getSlideCount() - 1;
+    o.hit = await click(box(0)); o.title = !!field(); await type('My talk'); await press('Escape'); await wait(200);
+    await click(box(1)); o.body = !!field(); await type('One'); await press('Enter'); await type('Two'); await press('Enter'); await press('Tab'); await type('Deeper'); await press('Escape'); await wait(300);
+    const s = v.getSlides()[v.getActiveSlideIndex()], els = s.elements.filter((e) => e.textSegments); o.texts = els.map((e) => e.text).join('|') === 'My talk|One\nTwo\nDeeper' || els.map((e) => e.text).join('|');
+    const list = els[1].textSegments.filter((g) => g.bulletInfo && !g.bulletInfo.none); o.bullets = list.length === 3 && (list[2].paragraphLevel || 0) === 1 || JSON.stringify(list.map((g) => [g.text, g.paragraphLevel]));
+    o.saved = await F.until(() => F.clean(1), 8000); const words = (await F.api.libraryText((await F.lib()).find((x) => x.id === F.d.office().id).file)).text; o.found = /My talk/.test(words) && /Deeper/.test(words);
+    const c = (await ed.content()).pop(); o.kinds = c.title === 'My talk' && c.blocks.map((b) => b.t + b.l).join() === 'li0,li0,li1' || JSON.stringify(c.blocks);
+    await F.closeAll(); await check('Office (3.7.3): slides are written like in PowerPoint: one click in an empty title, bullets on a new slide, Tab for a deeper point, nothing empty left in the file', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Office (3.7.3): a Word file dropped on Office opens, on an open document it opens beside it, elsewhere it is kept with a button to open it', async () => {
+    const o = {}, F = of373; await F.closeAll(); await F.go(); const bytes = await window.Ooxml.docx([{ t: 'p', runs: [{ text: 'Dropped words' }] }], {});
+    const drop = (at, W, name) => { const dt = new W.DataTransfer(); dt.items.add(new W.File([new W.Uint8Array(bytes)], name)); const e = new W.DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }); at.dispatchEvent(e); return e.defaultPrevented; };
+    drop(q('#view'), window, 'dropped one.docx'); o.one = await F.until(() => F.clean(1)); o.words = /Dropped words/.test(F.d.officeEd().plain());
+    const w = q('#office-frames iframe').contentWindow; o.stopped = drop(w.document.body, w, 'dropped two.docx'); o.beside = await F.until(() => F.clean(2)); o.shown = /dropped two/.test(q('.of-tab.on').textContent);
+    const v = [...document.querySelectorAll('#office-frames iframe')].pop().contentWindow; o.other = drop(v.document.body, v, 'notes.xyz'); await wait(300); o.still = F.clean(2) && !!v.document.body;
+    await F.closeAll(); q('[data-mode=notes]').click(); await wait(300); drop(document.body, window, 'dropped three.docx'); const act = () => [...document.querySelectorAll('.toast button, #toast button')].find((b) => b.textContent === 'Open'); o.offer = await F.until(() => !!act()); o.stays = q('#mode .on')?.dataset.mode !== 'office';
+    act().click(); o.opened = await F.until(() => F.clean(1)); await F.closeAll();
+    await check('Office (3.7.3): a Word file dropped on Office opens, on an open document it opens beside it, elsewhere it is kept with a button to open it', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Office (3.7.3): an Excel file opens with its formulas and charts, a cell is changed and saved, the original is kept', async () => {
+    const o = {}, F = of373; await F.closeAll(); await F.go(); const L = async (stem) => (await F.lib()).filter((x) => x.title.startsWith(stem));
+    const put = async (name, bytes) => { const dt = new DataTransfer(); dt.items.add(new File([bytes], name)); q('#view').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); };
+    await put('numbers.xlsx', await window.Ooxml.xlsx([{ name: 'Data', rows: [['What', 'n'], ['a', '2'], ['b', '3'], ['Sum', '=SUM(B2:B3)']] }, { name: 'Other', rows: [['x']], plain: true }], { title: 'n' }));
+    o.opened = await F.until(() => F.clean(1)); await wait(900); const s = F.d.office(), ed = F.d.officeEd(); o.kind = s.open[0].kind === 'cells'; o.sum = ed.sheet().cells.B4.value === '5'; o.untouched = s.open[0].state === 'clean' && !(await L('numbers'))[0].kept;
+    const el1 = () => ed.editor.element; o.tab = el1().ribbonAddIns.length === 1; ed.setDark(true); ed.setDark(false); ed.setName('b.xlsx'); o.keeps = el1().ribbonAddIns.length === 1 && el1().hiddenActions.includes('file.encrypt') && el1().customization.capabilities.share === false; // these went once, with the first change of the look
+    const cell = (d, r, c, v) => { const k = d.editor.element.core; k.session.setCellInput(d.editor.getActiveSheet(), r, c, v); }; cell(ed, 1, 1, '10'); await wait(200); o.dirty = F.d.office().open[0].dirty; o.worked = await F.until(() => ed.sheet().cells.B4.value === '13', 4000); o.saved = await F.until(() => F.clean(1), 8000); await wait(2600); const it = (await L('numbers'))[0]; o.kept = it.kept === true;
+    const disk = await F.api.officeRead(it.file, false); await F.closeAll(); await F.go(); q(`.of-file[data-office="${it.id}"]`).click(); await F.until(() => F.clean(1)); o.again = F.d.officeEd().sheet().cells.B2.value === '10' && F.d.officeEd().sheet().cells.B4.value === '13' && disk.bytes.length > 1000; o.words = /What/.test((await F.api.libraryText(it.file)).text);
+    const { bytes } = await F.api.officeRead(it.file, true); await F.closeAll(); await F.go(); await put('orig.xlsx', bytes); await F.until(() => F.clean(1)); o.original = F.d.officeEd().sheet().cells.B2.value === '2';
+    await F.closeAll(); await check('Office (3.7.3): an Excel file opens with its formulas and charts, a cell is changed and saved, the original is kept', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Office (3.7.3): a sheet goes from Excel to Sheets and back; a new spreadsheet from a template; printing makes pages; a presentation and a workbook side by side', async () => {
+    const o = {}, F = of373; await F.closeAll(); await F.go(); o.home = document.querySelectorAll('.of-pick.cells').length === 5; q('.of-pick.cells[data-new=results]').click(); o.made = await F.until(() => F.clean(1)); const ed = F.d.officeEd(), k = ed.editor.element.core;
+    ['2', '4', '6'].forEach((v, i) => k.session.setCellInput(0, 1, i + 1, v)); await F.until(() => ed.sheet().cells.E2.value === '4', 4000); const c = ed.sheet().cells; o.mean = c.E2.value === '4' && c.F2.value === '2' && c.G2.value === '3' && c.E3.value === '';
+    o.saved = await F.until(() => F.clean(1), 8000); const html = ed.printable('T'); o.pages = /xve-print-page/.test(html); const real = window.print; let seen = null; window.print = () => { const n = q('.of-print.cells'); seen = n && n.shadowRoot.querySelectorAll('.xve-print-page').length; };
+    try { F.btn('Print', q('#office-host')).click(); await wait(400); o.printed = seen === 1 || `pages ${seen}, ${(q('.toast') || {}).textContent}`; } finally { window.print = real; } await F.until(() => !q('.of-print'), 5000);
+    const before = (await inv('load_data')).sheets.length; ed.editor.element.ribbonAddIns[0].groups[0].commands[0].run(); await F.until(async () => (await inv('load_data')).sheets.length > before, 8000); const sh = (await inv('load_data')).sheets.pop(); o.sheets = sh.cells.B2 === '2' && /^=/.test(sh.cells.G2) && !!q('.sh-grid') && Sheet.evaluate(sh.cells).E2 === 4;
+    F.btn('Excel file').click(); o.back = await F.until(() => F.clean(2)); o.same = F.d.officeEd().sheet().cells.B2.value === '2' && F.d.officeEd().sheet().cells.E2.value === '4';
+    q('.of-tab').click(); await wait(300); q('.of-pick.slides').click(); o.third = await F.until(() => F.clean(3)); o.kinds = F.d.office().open.map((x) => x.kind).join() === 'cells,cells,slides'; o.errors = F.d.office().open.every((x) => !(x.errors || []).length) || JSON.stringify(F.d.office().open.map((x) => x.errors));
+    await F.closeAll(); o.gone = document.querySelectorAll('#office-frames iframe').length === 0; await check('Office (3.7.3): a sheet goes from Excel to Sheets and back; a new spreadsheet from a template; printing makes pages; a presentation and a workbook side by side', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Office (3.7.3): a written document becomes a Word document with its headings, lists, tables and links; Private hides one that is open', async () => {
+    const o = {}, F = of373; await F.closeAll(); q('#mode [data-mode=library]').click(); await wait(250); q('[data-lib-tab=shelves]').click(); await wait(250); F.btn('+ New document').click(); await wait(200); F.ctx(/^Blank document$/).click(); await wait(500); const t = q('.doc-title'); t.value = 'Turned'; t.dispatchEvent(new Event('input', { bubbles: true })); const b = q('.doc-body');
+    b.innerHTML = '<h2>Head</h2><p>Some <b>bold</b> and <a href="https://example.org/">a link</a></p><ul><li>one<ul><li>inner</li></ul></li></ul><table><tbody><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></tbody></table>'; b.dispatchEvent(new Event('input', { bubbles: true })); await wait(900);
+    F.btn('⋯', q('.lib-main') || document).click(); await wait(200); F.ctx(/Make a Word document/).click(); o.made = await F.until(() => F.clean(1)); const c = F.d.officeEd().content(), kinds = c.map((x) => x.t + (x.l ?? '')).join(' '); o.kinds = /^h0 h2 p li0 li1 table/.test(kinds) || kinds; o.bold = c.some((x) => x.t === 'p' && x.runs.some((r) => r.b && r.text === 'bold')) || JSON.stringify(c[2]);
+    q('.of-tab.on').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 120 })); await wait(150); F.ctx(/^Mark Sensitive/).click(); await wait(200); o.shown = !q('#office-host').hidden; q('#btn-private').click(); await wait(500); o.hidden = q('#office-host').hidden && !/Turned/.test(document.body.innerText); q('#btn-private').click(); await wait(400); { const yes = q('#confirm-yes'); if (yes && yes.offsetParent) { yes.click(); await wait(400); } } await F.closeAll(); o.stays = (await F.lib()).some((x) => x.written && x.title === 'Turned'); await check('Office (3.7.3): a written document becomes a Word document with its headings, lists, tables and links; Private hides one that is open', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+
   await safe('Living backgrounds and memory (3.7.0): going through all of them again and again does not add up', async () => {
     const D = window.heliumDiagnostics; q('#mode [data-mode=desktop]').click(); await wait(300); D.wallFocus(true);
     const was = JSON.stringify(D.deskBg().setting), mem = [await inv('test_mem')];
@@ -3929,7 +4047,7 @@
     const cs = getComputedStyle(q('#split-pop .split-bar')), plain = cs.boxShadow === 'none' && /rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor) && cs.borderTopWidth === '0px';
     q('#btn-split').click(); await wait(150);
     // a Dock saved before there was a Portfolio gets it once; taken off after that, it stays off
-    const dockOf = (look) => D.cleanDesktop({ look }).look.dockSecs.join(), older = dockOf({ dockSecs: ['calendar', 'settings'] }) === 'calendar,portfolio,settings' && dockOf({ dockSecs: ['calendar', 'settings'], dockHas: D.cleanDesktop({}).look.dockHas }) === 'calendar,settings' && dockOf({ dockSecs: [] }) === '';
+    const dockOf = (look) => D.cleanDesktop({ look }).look.dockSecs.join(), older = dockOf({ dockSecs: ['calendar', 'settings'] }) === 'calendar,office,portfolio,settings' && dockOf({ dockSecs: ['calendar', 'settings'], dockHas: D.cleanDesktop({}).look.dockHas }) === 'calendar,settings' && dockOf({ dockSecs: [] }) === '';
     // as it was
     const was = JSON.parse(had); if (!was.free) { card().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 400 })); await wait(150); at332.menu('Lay the cards out by themselves').click(); await wait(300); }
     const back = D.freeCards().free === was.free; await at332.look('current');
@@ -4010,7 +4128,7 @@
     const off = !it('[data-goto=calendar]');
     [...document.querySelectorAll('.hd-act')].find((b) => b.textContent === 'Customise').click(); await wait(200);
     q('.dcu [data-dcu=dock-all]').click(); await wait(200); q('.dcu .icon-btn').click(); await wait(200);
-    const all = K().secs.join() === 'calendar,boards,notes,library,lab,portfolio,watch,settings';
+    const all = K().secs.join() === 'calendar,boards,notes,library,office,lab,portfolio,watch,settings';
     // a folder in the Dock
     [...document.querySelectorAll('.dt-bar .btn')].find((b) => b.textContent === 'New folder').click(); await wait(150);
     q('#name-input').value = 'Fan'; q('#name-form').requestSubmit(); await wait(400);
@@ -4093,7 +4211,7 @@
     for (let k = 0; k < 3; k++) { for (let i = 0; i < 15; i++) { at332.key('F3'); await wait(40); q('.mc')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); at332.key('q'); await wait(20); at332.key('q'); space(); await wait(40); q('.ql')?.firstChild.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await wait(10); } await wait(1500); mem.push(await inv('test_mem')); }
     const clean = !q('.mc, .ql') && window.__TAURI_INTERNALS__.callbacks.size - heard <= 2 && Math.abs(document.getElementsByTagName('*').length - nodes) < 40 && mem[2] - mem[1] < 50;
     await check('Control Centre, Mission Control and Quick Look (3.3.2): each opens, does its work and closes clean; nothing drawn before Private is shown after',
-      none && open && light && focusing && shut && tiles.slice(0, 9).join() === 'desktop,calendar,boards,notes,library,lab,portfolio,watch,settings' && here && copies && went && forgot && looks && unread && steps && shutQl && typing && clean,
+      none && open && light && focusing && shut && tiles.slice(0, 10).join() === 'desktop,calendar,boards,notes,library,office,lab,portfolio,watch,settings' && here && copies && went && forgot && looks && unread && steps && shutQl && typing && clean,
       `Control Centre open ${!!open}, theme ${light}, focus ${focusing}, shut ${shut}; tiles [${tiles}], here ${here}, copies ${copies} (${frames.length}), went ${went}, dropped with Private ${forgot}; Quick Look ${looks}, place not kept ${unread}, next ${steps}, shut ${shutQl}, typing ${typing}; 45 times: clean ${clean}, memory ${mem.join(' → ')} MB`);
   });
 
@@ -7333,7 +7451,7 @@
     const before = JSON.stringify(await inv('load_data').then((d) => [d.events.length, d.notes.length, d.life.posts.length, d.library.items.length]));
     const M = D.hideSeed(); await wait(500);
     const page = () => document.documentElement.outerHTML + '\n' + document.title;
-    const sections = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
+    const sections = ['desktop', 'calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'watch', 'settings'];
     const libTabs = ['shelves', 'life', 'graph', 'cards', 'sheets', 'code', 'vault', 'online'];
     const labSections = ['micro', 'bench'];
     const views = ['day', 'week', 'month', 'year', 'agenda'];
@@ -7946,7 +8064,7 @@
       plain: 'SEEDplainEvent', name: 'SEEDgreetName', email: 'seed.mail@example.org', place: 'SEEDweatherPlace', path: '/tmp/e2e/projects', secret: 'SEED-RECOVERY-KEY-1234', site: 'SEEDprivateSite' };
     const S = D.privacySeed(SEED); // makes the items (Sensitive where named so), the greeting name, an email, a weather place, a private Watch site
     await wait(400);
-    const sections = ['desktop', 'calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'watch', 'settings'];
+    const sections = ['desktop', 'calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'watch', 'settings'];
     const libTabs = ['shelves', 'life', 'graph', 'cards', 'sheets', 'code', 'vault', 'online'];
     const views = ['day', 'week', 'month', 'year', 'agenda'];
     const leaks = (words) => {

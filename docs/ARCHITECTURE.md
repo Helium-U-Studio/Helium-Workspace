@@ -57,6 +57,7 @@ flowchart LR
 | `synth.rs` | sample generation; pure, no I/O | allocate per sample |
 | `hangprobe.rs` | Windows-only stack snapshot of the window thread | run unless the window is frozen |
 | `search.rs` | the full-text index (`index.sqlite`), its one writer thread, queries | be treated as a source of truth |
+| `office.rs` | the .docx, .pptx and .xlsx files of Office (3.7.3, decision 075): size checks, saving in one step with a check that nobody else wrote the file, the original of a foreign file, files given with "Open with", the fonts for a PDF | open an editor or know what is in a document |
 | `books.rs` | free books (3.7.0): one page of results from one collection, reduced to the same shape as `online.rs`; five of them itself | ask while the online library is off (the page does not call it); download: that is `online.rs` |
 | `bookmore.rs` | six more collections (3.7.2, decision 074): three with files, three only to read on their page (`access: "online"`, no file) | give a file link unless its licence or its library lets anyone keep it |
 | `online.rs` | the online library: one search per source, replies reduced to one result shape with an access label, downloads checked and saved through `library.rs` | run unless the page asks; send anything but the search words; pass a non-https address on |
@@ -1412,6 +1413,71 @@ sequenceDiagram
 
 A dragged entry is one of the drags `19b-drag-end.js` watches. The browser does not always send `dragend` (the dragged card was
 redrawn, or Esc in WebView2): the next movement or press without a drag going on ends it, and every section's drag state with it.
+
+## Office (3.7.3, decision 075)
+
+```mermaid
+flowchart LR
+  subgraph Page["Helium's page"]
+    OF["56-office.js: sessions, saving, tabs"] --> OT["56b-office-tools.js: Helium tab"]
+    OT --> CI["cite.js: styles"]
+    OT --> OX["ooxml.js: writes .docx, .pptx and .xlsx"]
+    OT --> SH["Sheets, R, wall"]
+  end
+  subgraph Frame["office.html, one for each open file"]
+    FR[office-frame.js] --> WO["word.mjs"] --> E1[["document editor"]]
+    FR --> SL["slides.mjs"] --> E2[["slide editor"]]
+    FR --> CE["cells.mjs"] --> E3[["spreadsheet editor"]]
+  end
+  OF -- "bytes, commands" --> FR
+  FR -- "changed, keys, files to save" --> OF
+  OF -- "read, write, look" --> RU["office.rs"] --> LF["lockfiles.rs"] --> DI[("library/")]
+  SW["office-show.html, second screen"] -. "BroadcastChannel, IndexedDB" .- E2
+  RU2["main.rs: office_show"] --> SW
+```
+```mermaid
+sequenceDiagram
+  participant U as You
+  participant O as 56-office.js
+  participant E as editor in its frame
+  participant R as office.rs
+  U->>E: type
+  E-->>O: changed
+  Note over O: 1.5 s after the last change, at most 5 s after the first
+  O->>E: save()
+  E-->>O: bytes
+  O->>R: write(file, hash it came from, bytes)
+  alt somebody else wrote it
+    R-->>O: "changed", nothing written
+    O->>U: Keep both, Only mine, Only the other one
+  else sound
+    R->>R: keep the original (once), temporary file, flush, rename, index the words
+    R-->>O: new hash
+  end
+```
+```mermaid
+stateDiagram-v2
+  [*] --> opening
+  opening --> clean
+  opening --> failed: damaged, too large, not Office
+  clean --> changed: a change
+  changed --> saving
+  saving --> clean
+  saving --> failed: disk full; tried again every 15 s
+  failed --> saving
+  saving --> conflict: written by another program
+  conflict --> clean: a choice made
+  clean --> [*]: closed, the frame removed
+```
+- **Ownership.** `ofUI.open` holds at most four sessions; the one not looked at for longest is saved and closed for a fifth. `ofClose` ends the timers, the editor and then the frame. A frame starts again when it is moved in the page, so frames stay in `#office-frames`, laid over `#view`.
+- **Frame and page.** The frame is of the same origin and calls nothing in Rust itself. Bytes and files are made anew inside it, because an editor only accepts the kinds of its own page. `ofWire` gives Helium its own keys, tells the lock that someone is there, sends links to the browser, and turns every download of the editor into Helium's own “save as”.
+- **What a file may do.** Nothing in it runs. Linked pictures are not fetched. Fonts are not looked for online. The policy of the page is unchanged.
+- **Citations.** `word.mjs` finds the fields, `Cite.render` gives every text and the list at once, and only what differs is written. Those changes are not recorded as tracked changes. A list keeps what was written before and after it.
+- **Locking, updating, restoring** save and close every open file first (`ofEnd`).
+- **“Open with”.** The Windows setup writes only `OpenWithProgids` (`installer/hooks.nsh`), and the Mac bundle lists the kinds with rank `Alternate`, so Helium is offered and never becomes the default. Files reach `office::arrive` as arguments, from a second start (single instance) or as an event on a Mac; the page fetches them once it is ready.
+- **Spreadsheets.** `cells.mjs` works the same way as `word.mjs`. The pages to print are laid out by the editor as HTML; `ofPrintPages` puts them in a shadow root (their styles cannot reach Helium) and prints them like everything else. `.xls` is only ever read: `ofOldBook` makes an .xlsx in a hidden frame. What an editor works out beside the page runs in workers from `web/vendor/office/c/`.
+- **Options.** An option left out of the editors' `update()` goes back to its default, so `word.mjs` and `cells.mjs` send all of them each time. Without that, a change of the look took away the Helium tab and brought back Share.
+- **Second screen.** The editor calls `window.open`, which `ofWire` answers with a stand-in for a Tauri window. The window has no capability, only opens Helium's own page, and closes with the show.
 
 ## R (3.6.0, decisions 061 and 062)
 `web/rtalk.js` (pure, tested) takes apart what R prints, finds statements and reads R Markdown. `53-r.js` is the one engine,

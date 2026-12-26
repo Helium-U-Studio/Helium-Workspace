@@ -48,14 +48,16 @@
     const added = [];
     addLibraryFiles(saved, { shelfFor: dropShelf, added });
     if (opts.desktop !== undefined) dropOnDesktop(added, opts.desktop);
-    if (!opts.quiet) dropSaid(added, failed, opts.folders || 0, opts.desktop !== undefined);
+    // 3.7.3: with Office in front, a dropped document or presentation is there to be worked on
+    const work = state.mode === 'office' && !opts.quiet ? added.filter((x) => ofKind(x)) : [];
+    if (work.length) { await ofOpen(work[0].id); if (added.length > 1 || failed.length || opts.folders) dropSaid(added, failed, opts.folders || 0, false); } else if (!opts.quiet) dropSaid(added, failed, opts.folders || 0, opts.desktop !== undefined);
     return added;
   }
   function dropSaid(added, failed, folders, onDesktop) {
     if (added.length) {
       const shelves = [...new Set(added.map((x) => x.shelf))];
       const where = `${shelves.length === 1 ? `“${shelves[0]}”` : 'its shelves'} in your Library${onDesktop ? ' and on the Desktop' : ''}`;
-      toast(`Saved ${added.length === 1 ? `“${added[0].title}”` : plural(added.length, 'file')} to ${where}.`, { label: 'Show', fn: () => dropShow(added) });
+      toast(`Saved ${added.length === 1 ? `“${added[0].title}”` : plural(added.length, 'file')} to ${where}.`, added.length === 1 && ofKind(added[0]) ? { label: 'Open', fn: () => ofOpen(added[0].id) } : { label: 'Show', fn: () => dropShow(added) });
     }
     if (failed.length) toast(`${plural(failed.length, 'file')} could not be kept. ${failed[0]}`);
     if (folders) toast(`${plural(folders, 'folder')} cannot be dropped whole. Open ${folders === 1 ? 'it' : 'them'} and drop the files inside, or use Library › + Add files.`);

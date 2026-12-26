@@ -512,3 +512,21 @@ with the panel closed, and Task Manager must show no growth. Do the same with a 
   3. Desktop › Customise: turn the Clock card on and add a city. All clocks are round, in one line, and named.
   4. Watch each painted background for a minute: no house moves.
 - **Leaks**: open and close a scanned book 50 times. `heliumDiagnostics.pdf()` is null after each, and memory settles after the first few.
+
+## 3.7.3: Office
+- **Unit**: `test/cite.test.js` (names, four styles, numbers by first mention, 2020a and 2020b), `test/ooxml.test.js` (every part of a written file is sound and listed, escaping, lists, slides from a document, handouts), `test/installer.test.js` (Helium is offered for the same endings everywhere and never the default), `test/places.test.js` (a swan looks where it swims), `cargo test --bin calendar office` (saving, conflicts, originals, damaged files, zip bombs, fonts).
+- **In the app**: everything named "Office (3.7.3)".
+- **By hand**, on Windows and on a Mac:
+  1. Office › Lab report. Type, wait two seconds, close Helium, open it again: the text is there. Open the file in Word or LibreOffice: it looks the same.
+  2. Open a Word file of your own with tracked changes, comments and a header. Change a word. Right-click it in Office › Back to the file as it came.
+  3. Open the same file in Word and in Helium, save it in Word, then type in Helium: Helium asks what to keep.
+  4. Helium › Cite, twice, then Reference list, then Style › Vancouver. Delete the first citation and cite again: the numbers follow.
+  5. Make a graph in Sheets, put it in a document, change a number, press Update graphs.
+  6. ⋯ › Make slides of it. Press Present, then Presenter view with a second screen connected: the slides are there, the notes here. Esc ends it.
+  7. PDF and Print from a document and from a deck.
+  8. Open an Excel file of your own with formulas and a chart. Change a number: the formulas and the chart follow. Close it, open it in Excel: the same. Open an old .xls: an .xlsx opens beside it.
+  9. Office › New spreadsheet › Results with mean and SD: fill in three replicates, then Helium › To Sheets, and there “Excel file”.
+  10. Change Helium's look between light and dark with a document open: the Helium tab stays.
+  11. After installing: right-click a .docx, a .pptx and an .xlsx in Explorer or Finder › Open with lists Helium Workspace for each, and a double-click still opens the program it opened before. Choose Helium, once with Helium closed and once with it running.
+- **Leaks**: open and close a file 30 times. `heliumDiagnostics.office().frames` is 0 after each, and memory settles after the first five.
+- **Compared with real files** (Linux, 26 December 2026; the test files of Apache POI, not in this repository): 104 Word files that hold Word's own count of pages: 101 have the same count here. 365 Excel files: 337 open, and after a save every value and formula is the same in all but three odd ones; most of the other 28 are broken on purpose.

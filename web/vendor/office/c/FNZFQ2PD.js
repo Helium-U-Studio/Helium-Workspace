@@ -1,0 +1,8 @@
+import{c as a}from"./252U5K2W.js";var u={background:"--office-background",foreground:"--office-foreground",card:"--office-surface","card-foreground":"--office-foreground",popover:"--office-popover","popover-foreground":"--office-popover-foreground",primary:"--office-accent","primary-foreground":"--office-accent-foreground","primary-ink":"--office-accent-ink",secondary:"--office-surface","secondary-foreground":"--office-foreground",muted:"--office-surface","muted-foreground":"--office-muted-foreground",accent:"--office-selected","accent-foreground":"--office-foreground",destructive:"--office-danger","destructive-foreground":"--office-danger-foreground",border:"--office-border",input:"--office-control-border",ring:"--office-ring",radius:"--office-radius",font:"--office-font"};function s(e,r,f){return`${e} {
+${Object.entries(u).map(([o,n])=>{let c=`var(${n}, ${a[n]})`,i=o==="primary-ink"?`var(${r}primary, ${c})`:c;return`${f}${o}: var(${r}${o}, ${i});`}).join(`
+`)}
+}`}function v(e,r){return l(e,r,{extra:{"--office-control-border":`var(${r}input)`,"--office-font":`var(${r}font)`,"--office-radius":`var(${r}radius)`}})}var g={"popover-foreground":"foreground","primary-ink":"primary"},p=["foreground","muted-foreground","background","card","accent","border","primary","primary-foreground","primary-ink","ring","popover","popover-foreground","destructive","destructive-foreground"].map(e=>{let r=u[e],f=g[e];return f?[r,e,f]:[r,e]});function $(e,r){let f=Object.entries(r).filter(o=>!!o[1]).map(([o,n])=>`	${o}: ${n};`);return`${e} {
+${f.join(`
+`)}
+}
+`}function l(e,r,f={}){let o={};for(let[n,c,i]of p){let t=f.fallbacks?.[c],d=i?`var(${r}${i})`:t;o[n]=`var(${r}${c}${d?`, ${d}`:""})`}return $(e,{...o,...f.extra})}export{u as a,s as b,v as c,$ as d,l as e};

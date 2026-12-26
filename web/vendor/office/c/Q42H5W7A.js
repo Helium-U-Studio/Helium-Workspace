@@ -1,0 +1,1 @@
+import{b as n}from"./VRD5PWJR.js";var r=n((i,o)=>{var t=()=>{throw new Error("This part is not in Helium.")};o.exports=new Proxy({},{get:(s,e)=>e==="then"||e==="__esModule"||typeof e=="symbol"?void 0:t,has:()=>!0})});export{r as a};

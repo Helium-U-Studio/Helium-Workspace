@@ -133,6 +133,7 @@
       { label: 'Move up in the tree', fn: () => pgStepTree(p, -1) }, { label: 'Move down in the tree', fn: () => pgStepTree(p, 1) }, null,
       !hidden && { label: 'Share…', fn: () => pgShare(p) },
       !hidden && { label: 'Export as Markdown (.md)', fn: () => pgExportMd(p) },
+      !hidden && { label: 'Make a Word document of it', fn: () => ofFromHtml(pgTitle(p), p.html, { pages: true }) },
       !hidden && { label: 'Export as a web page (.html)', fn: () => pgExportHtml(p) },
       !hidden && { label: 'Save as a template…', fn: () => saveAsTemplate(p) },
       pvSensitiveRow([p], render), pvHideRow(p.id, render, 'this page'), null,

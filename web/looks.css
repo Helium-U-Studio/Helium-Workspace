@@ -444,3 +444,8 @@ body.look-g .wg-weather .wx-place.on { background: var(--accent); color: var(--a
 /* Portfolio (3.6) */
 body.look-g :is(.pf-kind, .pf-card) { background: var(--c-card, var(--panel)); border-color: transparent; box-shadow: var(--c-edge); } body.look-g :is(.pf-empty, .pf-addpart, .pf-edit1) { background-color: var(--c-fill); } body.look-g .pf-head .pf-edit1 { background-color: #ffffff1f; } body.look-g .pf-body { background-color: var(--c-fill); border-color: transparent; box-shadow: var(--c-edge); } body.look-g .pf-link { background-color: #ffffff1a; }
 body.look-glass :is(.pf-kind, .pf-card) { border-radius: 18px; } body.look-water :is(.pf-kind, .pf-card) { border-radius: 26px; } body.look-water .pf-head { border-radius: 34px; } body.look-water :is(.pf-empty, .pf-addpart) { border-radius: 30px; } body.look-water .pf-body { border-radius: 22px; padding: 12px 18px; } body.look-water .pf-media img { border-radius: 20px; }
+
+/* Office (3.7.3): the files, the sources to cite, the styles and the graphs to choose from */
+body.look-g .of-file { background: none; border-color: transparent; } body.look-g .of-file:hover { background: var(--c-fill); } body.look-g .of-found { background: var(--c-fill); border-color: transparent; box-shadow: var(--c-edge); }
+body.look-g :is(.of-style, .of-gpick) { background: var(--c-card, var(--panel)); border-color: transparent; box-shadow: var(--c-edge); } body.look-g .of-style.on { box-shadow: var(--c-edge), inset 0 0 0 1.5px var(--accent); }
+body.look-glass :is(.of-file, .of-style, .of-gpick, .of-found) { border-radius: 16px; } body.look-water :is(.of-file, .of-style, .of-gpick, .of-found) { border-radius: 22px; } body.look-water .of-tab { border-radius: 99px; }

@@ -69,7 +69,7 @@ def main():
     for title, f in [('luau-lsp', 'docs/licences/luau-lsp-LICENSE.txt'), ('webR 0.6.1, with R 4.6.0 (GPL-3). A separate program that Lab › R starts; Helium itself is MIT. Its source: https://github.com/r-wasm/webr and https://cran.r-project.org/src/base/R-4/', 'docs/licences/webR-LICENSE.txt'), ('libgit2', 'docs/licences/libgit2-COPYING.txt'),
                      ('whisper.cpp', 'src-tauri/vendor/whisper-rs-sys/whisper.cpp/LICENSE'),
                      ('Monaco editor', 'web/vendor/monaco/LICENSE'), ('Monaco editor, its own parts', 'web/vendor/monaco/ThirdPartyNotices.txt'),
-                     ('PDF.js', 'web/vendor/pdfjs/LICENSE'), ('three.js and three-vrm', 'web/vendor/vrm/LICENSE.txt'),
+                     ('PDF.js', 'web/vendor/pdfjs/LICENSE'), ('The document and slide editors of Office', 'web/vendor/office/LICENSES.txt'), ('three.js and three-vrm', 'web/vendor/vrm/LICENSE.txt'),
                      ('pixi.js and pixi-live2d-display', 'web/vendor/live2d/LICENSE.txt')] + [
                      (f'PDF.js: {g.parent.name}/{g.name}', str(g.relative_to(ROOT))) for g in sorted((ROOT / 'web/vendor/pdfjs').glob('*/LICENSE*'))]:
         path = ROOT / f

@@ -1,0 +1,1 @@
+import{j as i}from"./M7VMQOX7.js";function e(o){return!o.odsReports?.length&&!o.carriedPivots?.length?o.pivotTables??[]:[...o.pivotTables??[],...o.carriedPivots??[],...o.odsReports?.filter(t=>!t.editable)??[]]}function a(o,t,n){return e(o).some(r=>r!==n&&i(r.location,t))}export{e as a,a as b};

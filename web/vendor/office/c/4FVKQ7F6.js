@@ -1,0 +1,1 @@
+import{e as i}from"./LYEQRLQA.js";function l(o,r,t){let n=URL.createObjectURL(r),e=o.createElement("a");e.href=n,e.download=t,e.style.display="none",o.body.append(e);try{e.click()}finally{e.remove(),setTimeout(()=>URL.revokeObjectURL(n),1e3)}}function p(o,r,t){let n=/\.zip$/iu.test(t)?"application/zip":i(t);l(o,new Blob([new Uint8Array(r)],{type:n}),t)}export{l as a,p as b};

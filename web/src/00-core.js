@@ -74,7 +74,7 @@
     projectId: null, // the project on show in Projects
     projTab: 'boards', // its section: 'overview' | 'boards' | 'docs' | 'backlog' | 'roadmap'
     hideUncat: false,
-    mode: 'desktop', // 'desktop' | 'calendar' | 'boards' | 'notes' | 'library' | 'lab' | 'portfolio' | 'watch' | 'settings'
+    mode: 'desktop', // 'desktop' | 'calendar' | 'boards' | 'notes' | 'library' | 'office' | 'lab' | 'portfolio' | 'watch' | 'settings'
     view: 'week',
     tab: 'upcoming',
     boardId: null,
@@ -206,7 +206,7 @@
     if (VIEWS.includes(s.view)) state.view = s.view;
     if (TABS.includes(s.tab)) state.tab = s.tab;
     // the app opens on the Desktop (its main page), or on the last section when that is chosen in Settings
-    if (s.prefs && s.prefs.startOn === 'last' && ['calendar', 'boards', 'notes', 'library', 'lab', 'portfolio', 'desktop'].includes(s.mode)) state.mode = s.mode;
+    if (s.prefs && s.prefs.startOn === 'last' && ['calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'desktop'].includes(s.mode)) state.mode = s.mode;
     state.notes = Array.isArray(data.notes) ? data.notes : [];
     state.links = Array.isArray(data.links) ? data.links : [];
     if (data.weather && Array.isArray(data.weather.places)) state.weather = { places: data.weather.places, current: data.weather.current || null, cache: data.weather.cache || {} };

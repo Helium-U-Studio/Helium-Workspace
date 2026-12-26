@@ -1,0 +1,1 @@
+import{a}from"./I6JAELR2.js";var i=[{value:"auto",label:"Automatic"},{value:",",label:"Comma"},{value:";",label:"Semicolon"},{value:"	",label:"Tab"}],r="auto",t=a("ooxml.docx.recipientCsvDelimiter",l=>i.find(e=>e.value===l)?.value??r),u=t.get;function m(l){let e=i.find(o=>o.value===l);e&&t.set(e.value)}export{i as a,r as b,u as c,m as d};

@@ -1,0 +1,1 @@
+function a(e){return/^\s*<(?:[\w.-]+:)?([\w.-]+)/u.exec(e)?.[1]??""}function c(e,r,i){let o=t=>{let n=r.indexOf(t);return n<0?r.length:n};i.map((t,n)=>({entry:t,index:n})).sort((t,n)=>o(t.entry.name)-o(n.entry.name)||t.index-n.index).forEach(({entry:t})=>e.appendChild(t.node))}export{a,c as b};

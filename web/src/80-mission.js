@@ -39,6 +39,7 @@
     if (m === 'notes') return n(vNotes().length, 'note');
     if (m === 'library') return n(vLibItems().length, 'item');
     if (m === 'lab') return (LAB_SECTIONS.find(([id]) => id === labUI.section) || ['', 'Lab'])[1];
+    if (m === 'office') return n(ofItems().length, 'file');
     if (m === 'portfolio') return n(vFolios().length, 'portfolio');
     if (m === 'watch') return watchUI.open.length ? `${n(watchUI.open.length, 'tab')} open` : 'needs internet';
     return `Helium ${upd.about ? upd.about.version : ''}`.trim();

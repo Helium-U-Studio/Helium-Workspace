@@ -3,6 +3,87 @@
     "resources": {
       "lsp/macos/luau-lsp": "lsp/luau-lsp",
       "mcp/macos/helium-mcp": "mcp/helium-mcp"
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "hwvault"
+        ],
+        "name": "Helium vault file",
+        "description": "Helium vault file (encrypted)",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/x-helium-vault",
+        "exportedType": {
+          "identifier": "studio.heliumu.vault-file",
+          "conformsTo": [
+            "public.data"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "hwlock"
+        ],
+        "name": "Helium locked file",
+        "description": "Helium locked file (encrypted)",
+        "role": "Viewer",
+        "rank": "Owner",
+        "mimeType": "application/x-helium-lock",
+        "exportedType": {
+          "identifier": "studio.heliumu.locked-file",
+          "conformsTo": [
+            "public.data"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "docx",
+          "dotx",
+          "docm"
+        ],
+        "contentTypes": [
+          "org.openxmlformats.wordprocessingml.document",
+          "org.openxmlformats.wordprocessingml.template",
+          "org.openxmlformats.wordprocessingml.document.macroenabled"
+        ],
+        "name": "Word document",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "pptx",
+          "potx",
+          "pptm"
+        ],
+        "contentTypes": [
+          "org.openxmlformats.presentationml.presentation",
+          "org.openxmlformats.presentationml.template",
+          "org.openxmlformats.presentationml.presentation.macroenabled"
+        ],
+        "name": "PowerPoint presentation",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "xlsx",
+          "xltx",
+          "xlsm",
+          "xls"
+        ],
+        "contentTypes": [
+          "org.openxmlformats.spreadsheetml.sheet",
+          "org.openxmlformats.spreadsheetml.template",
+          "org.openxmlformats.spreadsheetml.sheet.macroenabled",
+          "com.microsoft.excel.xls"
+        ],
+        "name": "Excel spreadsheet",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ]
   }
 }

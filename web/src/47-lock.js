@@ -220,6 +220,7 @@
     if (lockUI.busy) return;
     lockUI.busy = true;
     try {
+      await ofEnd(); // open documents are saved and put away while the key is still there
       await flushSave();
       if (api.lockReminders) await api.lockReminders(lockPlainList());
       await api.lockNow(); // Rust forgets the key and reloads this page into the lock screen

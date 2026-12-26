@@ -39,6 +39,7 @@
     if (!['off', 'mute', 'keep'].includes(state.settings.ytReroute)) state.settings.ytReroute = 'off';
     if (state.settings.ytReroute !== 'off') setTimeout(() => rerouteAutoStart(), 1500); // after WebView2 has started its audio; not after a crash
     wireLock();
+    wireOffice();
     appFullscreenInit(); // the window can already be full screen before the page draws
     labTimersStart(); // lab timers carry on; any that ended while Helium was closed are marked done
     wireFocus();

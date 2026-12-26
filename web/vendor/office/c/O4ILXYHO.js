@@ -1,0 +1,1 @@
+import{a as r}from"./XTCJ3BSC.js";import"./MRSRDGSI.js";import"./3ZSSBHGO.js";import"./QREYBH6D.js";import"./WENDPTJH.js";import"./HZBD6R7C.js";import"./VRD5PWJR.js";export{r as createWordArtHandles};

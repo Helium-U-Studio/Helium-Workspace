@@ -1,0 +1,1 @@
+import{r as o,s as a}from"./LYEQRLQA.js";function f(i,n,s){let l=a(i,n,s),t=new Map;return{items:l.map(e=>o(e)?(t.set(e.id,e),{id:e.id,label:e.label,...e.separatorBefore?{separatorBefore:!0}:{},...e.disabled?{disabled:!0}:{},...e.icon?{icon:e.icon}:{}}):e),run(e){let r=t.get(e);return r?(r.onSelect(),!0):!1}}}export{f as a};

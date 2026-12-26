@@ -11,7 +11,7 @@ const studio = require('./studio.js');
 
 const PLACES = require('../web/places.js').ids;
 const paint = (id, mode, w = 640) => { const s = studio(), run = C.paint(id, w, w / 16 * 9, mode, s.make); let steps = 0, r; do { r = run.next(); steps++; } while (!r.done); return { ...r.value, steps, ...s }; };
-const things = (id, mode, t) => { const { put, cut } = C.passers(id, mode, t), out = []; for (let i = 0; i < 8; i++) if (put[i * 4 + 2]) out.push({ x: put[i * 4], y: put[i * 4 + 1], size: Math.abs(put[i * 4 + 2]), how: put[i * 4 + 3], name: Object.keys(C.CELLS).find((n) => C.CELLS[n].every((v, k) => Math.abs(v - cut[i * 4 + k]) < 1e-6)), wide: cut[i * 4 + 2] * Math.abs(put[i * 4 + 2]), tall: cut[i * 4 + 3] * Math.abs(put[i * 4 + 2]) }); return out; };
+const things = (id, mode, t) => { const { put, cut } = C.passers(id, mode, t), out = []; for (let i = 0; i < 8; i++) if (put[i * 4 + 2]) out.push({ x: put[i * 4], y: put[i * 4 + 1], size: Math.abs(put[i * 4 + 2]), s: put[i * 4 + 2], how: put[i * 4 + 3], name: Object.keys(C.CELLS).find((n) => C.CELLS[n].every((v, k) => Math.abs(v - cut[i * 4 + k]) < 1e-6)), wide: cut[i * 4 + 2] * Math.abs(put[i * 4 + 2]), tall: cut[i * 4 + 3] * Math.abs(put[i * 4 + 2]) }); return out; };
 
 test('the places are there beside the cities', () => {
   assert.deepEqual(PLACES, ['pnight', 'priver', 'valley', 'oasis', 'pmill', 'meadow', 'plavender', 'blossom', 'rain', 'pwheat']); assert.deepEqual(C.IDS, ['drammen', 'newyork', 'damascus', ...PLACES]);
@@ -63,6 +63,22 @@ test('a camel keeps its load for the whole way (3.7.2: they flashed), and no pic
   for (let t = 40; t < 60; t += 0.05) { const line = load(t); assert.ok(line.split(',').length === 6, `${t}: ${line}`); seen.add(line); }
   assert.deepEqual([...seen], ['oa_a,oa_a,oa_a,oa_a,oa_b,oa_c']);
   for (const n of 'abc') for (let i = 0; i < 24; i++) assert.ok(C.CELLS[`oa_${n}${i}`], `oa_${n}${i}`);
+});
+test('a swan looks where it swims (3.7.3), and the lanterns on the pond hardly move', () => {
+  const R = 1 / 8, swans = (t) => things('priver', 'night', t).filter((p) => /^pr_swan/.test(p.name)).sort((a, b) => a.y - b.y), step = (n) => Number(n.replace('pr_swan', ''));
+  let seen = 0;
+  for (let t = 0; t < 160; t += 1.7) {
+    const now = swans(t), next = swans(t + R); assert.equal(now.length, 2);
+    for (const a of now) {
+      const b = next.reduce((m, p) => (Math.hypot(p.x - a.x, p.y - a.y) < Math.hypot(m.x - a.x, m.y - a.y) ? p : m)), dx = b.x - a.x, dy = b.y - a.y, up = (step(a.name) / 24 - 0.5) * Math.PI;
+      if (Math.abs(dx) > 1e-4) { assert.equal(Math.sign(dx), Math.sign(a.s), `${t}: swims backwards`); seen++; }
+      if (Math.abs(dy) > 6e-5) assert.equal(Math.sign(-dy), Math.sign(up), `${t}: looks away from its way`);
+      assert.ok(Math.hypot(dx, dy) / R < 0.004);
+    }
+  }
+  assert.ok(seen > 150);
+  const at = (t) => things('blossom', 'night', t).filter((p) => p.name === 'bl_light').map((p) => p.x), [a, b] = [at(20), at(30)];
+  assert.ok(a.length > 3 && a.every((x) => b.some((y) => y - x > 0.02 && y - x < 0.04)), 'about .003 window heights a second');
 });
 test('no fish in the garden and no swans in Drammen', () => { for (const name of Object.keys(C.CELLS)) assert.ok(!/^(dr_sw|dr_cyg|bl_carp|bl_koi)/.test(name), name); for (const mode of C.MODES) for (let t = 0; t < 320; t += 5) assert.ok(!things('drammen', mode, t).some((p) => /swan|cygnet/.test(p.name))); });
 test('near hides far: camels only on the far ridge and small, the eagle only before the sky', () => {

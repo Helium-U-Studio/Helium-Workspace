@@ -1,0 +1,1 @@
+import{a as e,b as r,c as o,d as t,e as p,f as a,g as c}from"./FEDYQEK2.js";import"./6UAWBS3T.js";import"./VRD5PWJR.js";export{c as EncryptedFileError,a as detectFileFormat,o as isCompoundFile,p as isEncryptedOoxmlPackage,t as openEncryptedPackage,r as toArrayBuffer,e as toBytes};

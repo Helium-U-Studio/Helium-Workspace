@@ -110,7 +110,7 @@ pub(crate) const OPENLIBRARY_FIELDS: &str =
 pub(crate) const OPENLIBRARY_SEARCH: &str = "https://openlibrary.org/search.json";
 const UNPAYWALL: &str = "https://api.unpaywall.org/v2";
 /// The name this app gives NCBI, which asks every caller to say who it is.
-const TOOL_NAME: &str = "HeliumWorkspace";
+pub(crate) const TOOL_NAME: &str = "HeliumWorkspace";
 
 static LAST_CALL: Mutex<Vec<(&'static str, Instant)>> = Mutex::new(Vec::new());
 

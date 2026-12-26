@@ -148,6 +148,7 @@ src-tauri/
   src/search.rs   full-text index (SQLite FTS5) and its thread
   src/backup.rs   scheduled backups, restore, zip export
   src/books.rs    online library: free books from public collections
+  src/bookmore.rs six more of them, three only to read online (3.7.2)
   src/online.rs   online library: literature search and checked downloads (opt-in)
   src/library.rs  library files and text extraction
   src/vault.rs    the vault and locked files (encryption; see docs/VAULT.md)

@@ -18,6 +18,13 @@
     pdfLib.GlobalWorkerOptions.workerSrc = `${PDF_DIR}pdf.worker.min.mjs`;
     return pdfLib;
   }
+  // What pdf.js needs beside the file: letters of other alphabets, the standard fonts and the decoders for
+  // scanned pages. Full addresses, because its worker reads a short one from its own folder, where nothing is
+  // (3.7.2: every scanned book was blank pages for that reason).
+  function pdfParts() {
+    const at = (dir) => new URL(`${PDF_DIR}${dir}/`, document.baseURI).href;
+    return { cMapUrl: at('cmaps'), cMapPacked: true, standardFontDataUrl: at('standard_fonts'), wasmUrl: at('wasm'), isEvalSupported: false, enableXfa: false };
+  }
   // closes the open reader: stops drawing and frees the document and its pages
   let pdfLastTask = null; // the last closed document's task, for the in-app test
   function pdfClose() {
@@ -118,7 +125,7 @@
       try {
         const lib = await pdfLoadLib();
         if (pdfNow !== p) return; // closed while pdf.js was loading: no task to leave behind
-        p.task = lib.getDocument({ ...(typeof src === 'string' ? { url: src } : { data: src }), cMapUrl: `${PDF_DIR}cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDF_DIR}standard_fonts/`, wasmUrl: `${PDF_DIR}wasm/`, isEvalSupported: false, enableXfa: false });
+        p.task = lib.getDocument({ ...(typeof src === 'string' ? { url: src } : { data: src }), ...pdfParts() });
         // 2.8c: a PDF with a password asks for it (pdf.js says why: 1 needs one, 2 was wrong)
         p.task.onPassword = (give, reason) => pdfAskPassword(it, reason === 2, give, () => { p.noPassword = true; if (p.task) p.task.destroy(); });
         const doc = await p.task.promise;
@@ -223,6 +230,7 @@
     } catch (e) {
       if (e && e.name === 'RenderingCancelledException') return;
       console.error(e);
+      if (pg.drawn) pg.div.append(el('p', 'set-hint pdf-fail', 'This page could not be drawn here. Try “Open in its usual program”.')); // never a silent blank page
     }
   }
   // the highlights of one page, as boxes over the text

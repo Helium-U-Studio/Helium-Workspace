@@ -174,7 +174,7 @@
   async function qlPdf(it, body, still) {
     const pdfjs = await pdfLoadLib();
     if (!still()) return;
-    const task = pdfjs.getDocument({ url: api.libraryUrl(it.file), cMapUrl: `${PDF_DIR}cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDF_DIR}standard_fonts/`, wasmUrl: `${PDF_DIR}wasm/`, isEvalSupported: false });
+    const task = pdfjs.getDocument({ url: api.libraryUrl(it.file), ...pdfParts() });
     task.onPassword = () => { task.destroy().catch(() => {}); };
     ql.task = task;
     let doc;

@@ -49,7 +49,7 @@ The mask holds one number for every point. A mover is drawn only where it belong
 flowchart TB
   sky["1.00 sky: clouds, stars, birds"] --> far["0.85 the far ridge: only for what walks on it"]
   far --> land["0.70 land: houses, trees, tents"]
-  land --> water["0.40 water: boats, swans, reflections"]
+  land --> water["0.40 water: boats, reflections"]
   water --> front["0.00 in front: grass, wall, jetty; hides everything"]
 ```
 
@@ -125,7 +125,7 @@ flowchart TD
 
 | Scene (light theme's name) | The place | Quiet mover, its cause and road | Whispers | Never here |
 |---|---|---|---|---|
-| **Drammen** | A river town in the snow, a cable bridge, a hill with houses | A small river boat, up the river, passing before the far bank | Swans in slow turns, falling snow, smoke, northern lights | A large ship, walkers |
+| **Drammen** | A river town in the snow, a cable bridge, a hill with houses | A small river boat, up the river, passing before the far bank | Falling snow, smoke, northern lights | A large ship, swans, walkers |
 | **New York** | A great bridge over the river in the snow | An airship, far away, above the towers | The ferry far off, cars on the bridge as points of light, snow, steam | Anyone on the quay |
 | **Damascus** | Old roofs by a slow river, a mountain behind | A kite high over the old town by day and at sunset; at night the lanterns in their arches | A small flag, petals on the water, the cat's tail | A fountain in the river, birds |
 | **Painted night** (Painted meadow) | A lake among hills, a village on the far shore, trees on its banks, a cat on a wall | A small sailing boat, along the shore, with the wind | The strokes of the sky, lights in the water, the cat's tail, smoke | More than one moon |
@@ -138,7 +138,7 @@ flowchart TD
 | **Desert oasis** (Golden dunes) | A pool under palms, two tents, a fire | A line of camels without riders on the farthest ridge, small, behind every tree and tent | Palm leaves, the fire's glow, ripples on the pool, sand blown from a crest | Camels in front of anything near |
 | **Rainy town** (After the rain) | A narrow street with cobbles that runs to a church, a bookshop and a café, closed for the night but lit | A paper boat in the water of the gutter, down the street | Rain, rings in the puddles, a hanging sign, the tail of a cat asleep on a dry ledge, smoke | Walkers, umbrellas that move by themselves |
 | **Firefly meadow** (Summer meadow) | A meadow at the edge of a wood, an old oak, birches, a fence that has seen better days | At night the fireflies, each on a small round of its own; by day two butterflies | Shadows of clouds, mist, seeds in the air | Fireflies that blink together |
-| **Blossom garden** (Blossom morning) | A pond before the great mountain, a red bridge over an arm of it, a pagoda, a tea house, an old cherry tree close by | At night paper lanterns that drift over the pond, by day a pair of ducks | Petals in the air and on the water, three carp, ripples | A bridge that stands before land |
+| **Blossom garden** (Blossom morning) | A pond before the great mountain, a red bridge over an arm of it, a pagoda, a tea house, an old cherry tree close by | At night paper lanterns that drift over the pond, by day a pair of ducks | Petals in the air and on the water, ripples | Fish, a bridge that stands before land |
 | **Norwegian snowfall**, **Lantern lake** | As in 3.7.0 | Snow over the fjord; lanterns or balloons that drift | As before | People |
 
 ### Skies of separate strokes

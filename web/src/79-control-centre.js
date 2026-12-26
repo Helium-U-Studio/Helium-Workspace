@@ -87,8 +87,12 @@
     act('clock', 'clock', 'Alarms', () => openAlarms(true, 'alarms'));
     act('task', 'task', taskManagerName(), () => openTaskManager());
     act('lock', 'lock', 'Lock Helium', () => lockNowAction());
-    pop.replaceChildren(...sysTiles(tile), switches, focus, music, looks, acts);
-    pop.classList.toggle('tall', pop.scrollHeight > window.innerHeight - 74); // then it scrolls
+    // the sheet behind the tiles (#cc-pop::before) does not scroll: only .cc-scroll does. So the blur stays as it is while
+    // the tiles move (3.7.2)
+    let box = pop.querySelector('.cc-scroll');
+    if (!box) { box = el('div', 'cc-scroll'); pop.replaceChildren(box); }
+    box.replaceChildren(...sysTiles(tile), switches, focus, music, looks, acts);
+    pop.classList.toggle('tall', box.scrollHeight > window.innerHeight - 74); // then it scrolls
     const back = key && pop.querySelector(`[data-cc="${key}"]`);
     if (back) back.focus();
   }

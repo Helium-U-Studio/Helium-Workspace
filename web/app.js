@@ -2078,15 +2078,17 @@
     aa.setAttribute('aria-haspopup', 'dialog');
     const side = paperBtn('btn ghost paper-sideb', '☰', 'Show or hide what is beside the page', () => { setDocLook({ side: !docLook().side }); mark(); });
     const mark = () => side.setAttribute('aria-pressed', String(docLook().side));
-    const focus = paperBtn('btn ghost paper-focusb', '⛶', 'Only the page (press again, or Esc, to come back)', () => paperFocus());
+    const focus = paperBtn('btn ghost paper-focusb', '', 'Only the page', () => paperFocus()); arrowsFor(focus, document.body.classList.contains('doc-focus'));
     focus.setAttribute('aria-pressed', String(document.body.classList.contains('doc-focus')));
     mark();
     return [...(ribbon ? [paperBtn('btn ghost paper-markb', '🔖', 'Put a bookmark where you are reading', ribbon)] : []), aa, side, focus];
   }
   // styles.css hides the rest only while there is a sheet (:has), so nothing can stay hidden without one
+  // the button's arrows point outwards while it makes the page larger, inwards while it brings the rest back
+  const arrowsFor = (b, on) => sizeArrows(b, on, on ? 'Show everything again (Esc)' : 'Only the page');
   function paperFocus(on = !document.body.classList.contains('doc-focus')) {
     document.body.classList.toggle('doc-focus', on);
-    const b = $('.paper-focusb'); if (b) b.setAttribute('aria-pressed', String(on));
+    const b = $('.paper-focusb'); if (b) { b.setAttribute('aria-pressed', String(on)); arrowsFor(b, on); }
     if (wall.gl) wallLater();
   }
   // Follows the reading: the line at the top, the heading you are under, and how long is left. One frame at
@@ -5357,6 +5359,14 @@
     for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
     return e;
   };
+  // The face of a button that makes something larger and brings it back (3.7.2): arrows outwards while it is
+  // small, inwards while it is large, with a name that says what a press does.
+  const SIZE_ARROWS = { out: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7', in: 'M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7' };
+  function sizeArrows(b, large, name) {
+    const svg = svgEl('svg', { viewBox: '0 0 24 24', width: '15', height: '15', 'aria-hidden': 'true' });
+    svg.append(svgEl('path', { d: SIZE_ARROWS[large ? 'in' : 'out'], fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    b.replaceChildren(svg); b.title = name; b.setAttribute('aria-label', name); b.dataset.size = large ? 'in' : 'out';
+  }
   // A smooth curve from the edge of one note to the edge of another, like a node graph
   function linkPath(a, b, toPoint) {
     const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
@@ -12162,15 +12172,24 @@
   window.heliumDiagnostics.downloads = () => state.downloads.map((d) => ({ ...d }));
   // ---------- books (3.7.0): Library › Online › Books. Needs internet, off until turned on ----------
   // Free books from public collections, as a shelf of covers. The searching is Rust's
-  // (src-tauri/src/books.rs); downloads go through the one Downloads list (28b-downloads.js) and end
+  // (src-tauri/src/books.rs and bookmore.rs); downloads go through the one Downloads list (28b-downloads.js) and end
   // up in the Library, where they open like any other book and work offline.
   // The covers are drawn here from the title: no picture is fetched, so no other site is told what
   // was looked for.
+  // A collection marked 'read' has books to read on its own page only (3.7.2); that page opens in Library › Browser.
   const BOOK_SOURCES = [['gutenberg', 'Project Gutenberg', 'Books out of copyright, typed and proofread. EPUB'],
     ['archive', 'Internet Archive', 'Scans that libraries made of books printed before 1930. PDF, often large'],
     ['openlibrary', 'Open Library', 'Its records that have a scan anyone may keep. PDF'],
     ['oapen', 'OAPEN Library', 'University books their publishers have made free. PDF or EPUB'],
-    ['wikisource', 'Wikisource', 'Books typed by volunteers, in English. Found by title. EPUB']];
+    ['wikisource', 'Wikisource', 'Books typed by volunteers, in English. Found by title. EPUB'],
+    ['openstax', 'OpenStax', 'University textbooks, free for everyone. PDF'],
+    ['wellcome', 'Wellcome Collection', 'Medicine and its history, scanned. PDF, a few only to read online'],
+    ['loc', 'Library of Congress', 'Old books it has scanned. PDF'],
+    ['bookshelf', 'NCBI Bookshelf', 'Medicine and life sciences: textbooks, guidelines, StatPearls', 'read'],
+    ['wikibooks', 'Wikibooks', 'Textbooks and manuals by volunteers. Found by title', 'read'],
+    ['norway', 'National Library of Norway', 'Books out of copyright, mostly in Norwegian. Off until you tick it', 'read']];
+  const BOOK_OFF = ['norway']; // not asked until it is ticked: few of its books are in English
+  const BOOK_KINDS = [['all', 'All'], ['keep', 'To download'], ['read', 'To read online']];
   const BOOK_SUBJECTS = [['Adventure', 'adventure'], ['Mystery', 'detective'], ['Science fiction', 'science fiction'], ['Fantasy', 'fantasy'], ['Ghosts', 'ghost stories'], ['Classics', 'classic'], ['Poetry', 'poetry'], ['Plays', 'drama'],
     ['Children', 'children'], ['Fairy tales', 'fairy tales'], ['Myths', 'mythology'], ['History', 'history'], ['Philosophy', 'philosophy'], ['Psychology', 'psychology'], ['Biology', 'biology'], ['Medicine', 'medicine'], ['Botany', 'botany'],
     ['Astronomy', 'astronomy'], ['Physics', 'physics'], ['Mathematics', 'mathematics'], ['Art', 'art'], ['Music', 'music'], ['Travel', 'travel'], ['Sea', 'sea stories'], ['Cooking', 'cooking'], ['Gardening', 'gardening']];
@@ -12179,9 +12198,10 @@
     ['#8a4630', '#5e2c1c', '#f8dfbd'], ['#1f4d63', '#123344', '#cfe3dc'], ['#3a3a40', '#232328', '#d9c79a'], ['#c9b48a', '#a08a60', '#3d2c18'], ['#a9bdb1', '#7f978b', '#1f3a31'], ['#b56b6b', '#8a4949', '#fff0dc']];
   const BOOK_TOOLS = 5; // the kinds of stamped pattern in books.css
   const BOOKS_MAX = 400; // books kept from one search, however many more pages are asked for
-  const bookUI = { q: '', subject: '', for: '', items: [], notes: [], more: {}, page: 0, busy: false, seq: 0, top: 0 };
+  const bookUI = { q: '', subject: '', for: '', items: [], notes: [], more: {}, page: 0, busy: false, seq: 0, top: 0, kind: 'all' };
   const BOOK_IDS = BOOK_SOURCES.map((x) => x[0]);
-  const bookOn = (id) => (state.settings.bookSources || {})[id] !== false;
+  const bookOn = (id) => (state.settings.bookSources || {})[id] ?? !BOOK_OFF.includes(id);
+  const bookKeep = (it) => !!it.fileExt; // there is a file to download; otherwise it is read on its page
   const bookName = (id) => (BOOK_SOURCES.find((x) => x[0] === id) || [id, id])[1];
   const litBooks = () => state.settings.onlineView === 'books';
   const bookHash = (text) => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.codePointAt(0), 16777619); return h >>> 0; };
@@ -12227,7 +12247,7 @@
     let left = srcs.length;
     await Promise.all(srcs.map(async (source) => {
       let got = [], why = '';
-      try { const r = await api.onlineBooks({ source, words, subject, page }); got = (r.items || []).map(litClean).filter((x) => x && x.fileUrl); if (seq === bookUI.seq) bookUI.more[source] = !!r.more; }
+      try { const r = await api.onlineBooks({ source, words, subject, page }); got = (r.items || []).map(litClean).filter((x) => x && (x.fileUrl || x.pageUrl)); if (seq === bookUI.seq) bookUI.more[source] = !!r.more; }
       catch (e) { why = litError(e); if (seq === bookUI.seq) bookUI.more[source] = false; }
       if (seq !== bookUI.seq) return; // something else was asked for meanwhile
       left--;
@@ -12245,6 +12265,7 @@
     for (const it of got) {
       const k = plain(it), same = seen.get(k);
       if (!same) { seen.set(k, it); out.push(it); continue; }
+      if (!bookKeep(same) && bookKeep(it)) { seen.set(k, it); out[out.indexOf(same)] = it; if (!it.summary) it.summary = same.summary; continue; } // one to keep beats one to look at
       if (same.fileExt === it.fileExt && same.source !== it.source) same.otherUrls = [...new Set([...(same.otherUrls || []), it.fileUrl])].filter((u) => u !== same.fileUrl).slice(0, 5);
       if (!same.summary) same.summary = it.summary;
       if (!same.year) same.year = it.year;
@@ -12259,21 +12280,26 @@
       const mine = litInLibrary(it), st = bookState(it);
       const facts = el('div', 'bw-facts');
       const line = (cls, text) => { if (text) facts.append(el('div', cls, text)); };
-      line('bw-t', it.title); line('bw-a', bookPeople(it.authors)); line('set-hint', [it.year, bookName(it.source), it.fileExt.toUpperCase()].filter(Boolean).join(' · '));
+      line('bw-t', it.title); line('bw-a', bookPeople(it.authors)); line('set-hint', [it.year, bookName(it.source), bookKeep(it) ? it.fileExt.toUpperCase() : 'Read online'].filter(Boolean).join(' · '));
       const top = el('div', 'bw-top'); top.append(bookCover(it, 'mini'), facts);
       box.append(top);
       if (it.summary) box.append(el('p', 'bw-about', it.summary));
       const acts = el('div', 'bw-acts');
       const act = (label, cls, fn, tip) => { const b = el('button', `btn ${cls}`, label); b.type = 'button'; if (tip) b.title = tip; b.onclick = fn; acts.append(b); return b; };
-      if (mine) act('Read', 'primary', () => { paperPopClose(); openLibrary(mine.id); }, 'It is in your Library');
+      const readThere = () => { paperPopClose(); browseHere(it.pageUrl, 'library', it.title); };
+      if (!bookKeep(it)) {
+        act('Read online', 'primary', readThere, 'Opens it inside Helium, in Library › Browser. Needs internet');
+        if (mine) act('Open in Library', 'ghost', () => { paperPopClose(); openLibrary(mine.id); }, 'The title and link you saved');
+      } else if (mine) act('Read', 'primary', () => { paperPopClose(); openLibrary(mine.id); }, 'It is in your Library');
       else if (st === 'running' || st === 'waiting') act('Downloading…', 'ghost', () => { paperPopClose(); dlOpen(); }, 'Shows your downloads');
       else act(st === 'failed' || st === 'stopped' ? 'Try again' : 'Download', 'primary', () => { paperPopClose(true); litDownload(it); }, 'Puts it in your Library, to read without internet');
       if (it.pageUrl) {
-        act('See its page', 'ghost', () => { paperPopClose(); browseHere(it.pageUrl, 'library', it.title); }, 'Shows the collection’s page for it in Library › Browser');
+        if (bookKeep(it)) act('See its page', 'ghost', readThere, 'Shows the collection’s page for it in Library › Browser');
         if (!mine) act('Save for later', 'ghost', () => { paperPopClose(); litSaveCitation(it); }, 'Keeps the title and link in your Library');
       }
       const d = !mine && dlFor(litKey(it));
       if (d && d.state === 'failed') box.append(el('p', 'bw-why', `Could not download it: ${d.error}`));
+      if (!bookKeep(it)) box.append(el('p', 'set-hint bw-only', 'Only to read online: its collection does not offer it as a file.'));
       box.append(acts);
     });
     const go = document.querySelector('.bw-pop .btn.primary');
@@ -12287,11 +12313,11 @@
     b.setAttribute('aria-label', [it.title, who && `by ${who}`, it.year, st === 'have' ? 'in your Library' : ''].filter(Boolean).join(', '));
     const wrap = el('div', 'bw-wrap'); wrap.append(bookCover(it));
     b.dataset.st = st;
-    if (st) { const s = el('span', `bw-st bw-${st}`, { have: '✓ In Library', running: 'Downloading…', waiting: 'Waiting…', failed: 'Did not download', stopped: 'Stopped' }[st]); wrap.append(s); }
+    if (st) { const s = el('span', `bw-st bw-${st}`, { have: bookKeep(it) ? '✓ In Library' : '✓ Link saved', running: 'Downloading…', waiting: 'Waiting…', failed: 'Did not download', stopped: 'Stopped' }[st]); wrap.append(s); }
     const d = st === 'running' && dlFor(litKey(it));
     if (d) { const box = el('div', 'bw-dl'); box.dataset.bookDl = litKey(it); wrap.append(box); }
-    b.append(wrap, el('span', 'bw-name', it.title), el('span', 'bw-who', [who, it.year].filter(Boolean).join(' · ')), el('span', 'bw-src', `${bookName(it.source)} · ${it.fileExt.toUpperCase()}`));
-    b.onclick = () => { const have = litInLibrary(it); if (have) return openLibrary(have.id); bookPop(b, it); };
+    b.append(wrap, el('span', 'bw-name', it.title), el('span', 'bw-who', [who, it.year].filter(Boolean).join(' · ')), el('span', 'bw-src', `${bookName(it.source)} · ${bookKeep(it) ? it.fileExt.toUpperCase() : 'Read online'}`));
+    b.onclick = () => { const have = bookKeep(it) && litInLibrary(it); if (have) return openLibrary(have.id); bookPop(b, it); };
     b.oncontextmenu = (e) => { e.preventDefault(); bookPop(b, it); };
     return b;
   }
@@ -12320,20 +12346,32 @@
         for (const x of mine) row.append(bookCard({ id: x.origin.key.split('|').slice(1).join('|'), source: x.origin.source, title: x.title, authors: x.origin.authors || '', year: x.origin.year || '', fileExt: x.ext, fileUrl: '', pageUrl: safeLink(x.origin.url), summary: '' }));
         kids.push(row);
       }
-      kids.push(el('p', 'set-hint bw-note', 'Every book here is free to keep: out of copyright in the USA, or made free by its publisher. In another country an old book may still be in copyright; the collection’s page for it says more.'));
+      kids.push(el('p', 'set-hint bw-note', 'Every book here is free. Those to download are out of copyright in the USA, or their publisher made them free; in another country an old book may still be in copyright, and the collection’s page for it says more. Those marked “Read online” open inside Helium on their own page.'));
     } else {
       const head = el('div', 'lit-head bw-head');
       const back = el('button', 'btn ghost', '← Subjects');
       back.type = 'button';
       back.onclick = () => { bookUI.seq++; Object.assign(bookUI, { q: '', subject: '', for: '', items: [], notes: [], more: {}, busy: false, page: 0, top: 0 }); renderLibrary(); };
-      const n = bookUI.items.length;
+      const n = bookUI.items.length, keep = bookUI.items.filter(bookKeep).length, many = { all: n, keep, read: n - keep };
+      const shown = bookUI.items.filter((x) => bookUI.kind === 'all' || bookKeep(x) === (bookUI.kind === 'keep'));
       head.append(back, el('strong', null, bookUI.for), el('span', 'set-hint', `${n} ${n === 1 ? 'book' : 'books'}${bookUI.busy ? ' so far…' : ''}`));
+      if (n) {
+        const seg = el('div', 'lit-switch bw-kind'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Which books to show');
+        for (const [id, name] of BOOK_KINDS) {
+          const b = el('button', bookUI.kind === id ? 'on' : '', `${name} ${many[id]}`);
+          b.type = 'button'; b.dataset.kind = id; b.setAttribute('aria-pressed', String(bookUI.kind === id));
+          b.onclick = () => { bookUI.kind = id; bookUI.top = 0; bookPaint(); const again = document.querySelector(`.bw-kind [data-kind=${id}]`); if (again) again.focus(); };
+          seg.append(b);
+        }
+        head.append(seg);
+      }
       kids.push(head);
       for (const x of bookUI.notes) kids.push(el('div', 'wx-offline', x));
       const grid = el('div', 'bw-grid'); grid.id = 'bw-grid';
-      for (const it of bookUI.items) grid.append(bookCard(it));
+      for (const it of shown) grid.append(bookCard(it));
       if (bookUI.busy) for (let i = 0; i < (n ? 3 : 10); i++) { const g = el('div', 'bw bw-ghost'); g.append(el('div', 'bw-cover')); g.setAttribute('aria-hidden', 'true'); grid.append(g); }
       kids.push(grid);
+      if (n && !shown.length && !bookUI.busy) kids.push(el('p', 'lib-empty', bookUI.kind === 'keep' ? 'None of these can be downloaded, only read online.' : 'All of these can be downloaded.'));
       if (!n && !bookUI.busy) kids.push(el('p', 'lib-empty', bookUI.notes.length ? 'None of the collections could be reached.' : 'No free book was found for that. Try the author’s last name, or fewer words.'));
       if (!bookUI.busy && n && n < BOOKS_MAX && Object.values(bookUI.more).some(Boolean)) {
         const m = el('button', 'btn ghost bw-more', 'More books'); m.type = 'button'; m.id = 'bw-more'; m.onclick = () => bookFind(true);
@@ -12386,8 +12424,10 @@
     return main;
   }
   function bookSide(side) {
-    side.append(el('h3', 'lib-h', 'Collections'));
-    for (const [id, name, what] of BOOK_SOURCES) {
+    let was = null;
+    for (const [id, name, what, kind = 'keep'] of BOOK_SOURCES) {
+      if (kind !== was) side.append(el('h3', 'lib-h', kind === 'keep' ? 'Books to download' : 'Books to read online'));
+      was = kind;
       const lab = el('label', 'lit-source'), cb = el('input');
       cb.type = 'checkbox'; cb.checked = bookOn(id); cb.dataset.bookSource = id;
       cb.onchange = () => { state.settings.bookSources = { ...(state.settings.bookSources || {}), [id]: cb.checked }; save(); };
@@ -12395,7 +12435,7 @@
       lab.append(cb, t); side.append(lab);
     }
   }
-  window.heliumDiagnostics.books = () => ({ on: litBooks(), for: bookUI.for, busy: bookUI.busy, page: bookUI.page, notes: [...bookUI.notes], items: bookUI.items.map((x) => ({ source: x.source, title: x.title, ext: x.fileExt, others: (x.otherUrls || []).length, state: bookState(x) })) });
+  window.heliumDiagnostics.books = () => ({ on: litBooks(), for: bookUI.for, busy: bookUI.busy, page: bookUI.page, notes: [...bookUI.notes], items: bookUI.items.map((x) => ({ source: x.source, title: x.title, ext: x.fileExt, others: (x.otherUrls || []).length, state: bookState(x) })), kind: bookUI.kind });
   // ---------- Library: templates, links between items, notes on items, citation export ----------
   // The pure parts (citation text, finding links) live in refs.js. This part is the buttons and panels.
   const TEMPLATE_MAX = 50; // saved templates; the built-in ones do not count
@@ -13300,6 +13340,8 @@
     k = Math.max(GAME_ZOOM[0], Math.min(GAME_ZOOM[1], k)); if (game.big && Math.min(wide, k) < 1) k = Math.max(0.6, Math.min(wide, k));
     p.style.zoom = k > 1.04 || k < 0.98 ? k.toFixed(3) : '';
   }
+  // its button: arrows that point outwards while the card is small, inwards while it is large (3.7.2)
+  const gameArrows = (b, large) => sizeArrows(b, large, large ? 'Back to Widgets (Esc)' : 'Play large');
   function gameLarge() {
     if (game.big) return gameSmall();
     const card = game.card, over = el('div', 'overlay game-big'), box = el('div', 'modal gb-box'), room = el('div', 'gb-room'), was = document.activeElement;
@@ -13315,7 +13357,7 @@
       e.preventDefault(); e.stopImmediatePropagation(); gameSmall(); } };
     window.addEventListener('keydown', game.esc, true);
     game.watch = new ResizeObserver(() => gameFit()); game.watch.observe(room);
-    game.largeBtn.textContent = '⤡'; game.largeBtn.title = 'Back to Widgets (Esc)'; game.largeBtn.setAttribute('aria-label', game.largeBtn.title);
+    gameArrows(game.largeBtn, true);
     gameFit();
     const first = card.querySelector('.g-pane:not([hidden]) [tabindex="0"], .g-pane:not([hidden]) button:not(:disabled)'); if (first) first.focus();
     return undefined;
@@ -13325,7 +13367,7 @@
     const over = game.big; game.watch.disconnect(); window.removeEventListener('keydown', game.esc, true); game.big = game.watch = game.esc = null;
     if (game.hold.isConnected) game.hold.replaceWith(game.card);
     game.hold = null; over.remove();
-    game.largeBtn.textContent = '⤢'; game.largeBtn.title = 'Play large'; game.largeBtn.setAttribute('aria-label', 'Play large');
+    gameArrows(game.largeBtn, false);
     gameFit(); gamesShow(game.card, gameState().tab);
     if (game.was && game.was.isConnected) game.was.focus();
     game.was = null;
@@ -13345,7 +13387,7 @@
     undo.onclick = undoMove;
     const tools = el('div', 'g-tools');
     tools.append(undo, fresh);
-    const large = el('button', 'icon-btn g-large', '⤢'); large.type = 'button'; large.title = 'Play large'; large.setAttribute('aria-label', 'Play large'); large.onclick = gameLarge; game.largeBtn = large;
+    const large = el('button', 'icon-btn g-large'); large.type = 'button'; gameArrows(large, false); large.onclick = gameLarge; game.largeBtn = large;
     head.append(el('h3', null, 'Games'), large, gamesTabs(card));
     const board = el('div', 'g-board');
     board.tabIndex = 0;
@@ -17134,6 +17176,13 @@
     pdfLib.GlobalWorkerOptions.workerSrc = `${PDF_DIR}pdf.worker.min.mjs`;
     return pdfLib;
   }
+  // What pdf.js needs beside the file: letters of other alphabets, the standard fonts and the decoders for
+  // scanned pages. Full addresses, because its worker reads a short one from its own folder, where nothing is
+  // (3.7.2: every scanned book was blank pages for that reason).
+  function pdfParts() {
+    const at = (dir) => new URL(`${PDF_DIR}${dir}/`, document.baseURI).href;
+    return { cMapUrl: at('cmaps'), cMapPacked: true, standardFontDataUrl: at('standard_fonts'), wasmUrl: at('wasm'), isEvalSupported: false, enableXfa: false };
+  }
   // closes the open reader: stops drawing and frees the document and its pages
   let pdfLastTask = null; // the last closed document's task, for the in-app test
   function pdfClose() {
@@ -17234,7 +17283,7 @@
       try {
         const lib = await pdfLoadLib();
         if (pdfNow !== p) return; // closed while pdf.js was loading: no task to leave behind
-        p.task = lib.getDocument({ ...(typeof src === 'string' ? { url: src } : { data: src }), cMapUrl: `${PDF_DIR}cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDF_DIR}standard_fonts/`, wasmUrl: `${PDF_DIR}wasm/`, isEvalSupported: false, enableXfa: false });
+        p.task = lib.getDocument({ ...(typeof src === 'string' ? { url: src } : { data: src }), ...pdfParts() });
         // 2.8c: a PDF with a password asks for it (pdf.js says why: 1 needs one, 2 was wrong)
         p.task.onPassword = (give, reason) => pdfAskPassword(it, reason === 2, give, () => { p.noPassword = true; if (p.task) p.task.destroy(); });
         const doc = await p.task.promise;
@@ -17339,6 +17388,7 @@
     } catch (e) {
       if (e && e.name === 'RenderingCancelledException') return;
       console.error(e);
+      if (pg.drawn) pg.div.append(el('p', 'set-hint pdf-fail', 'This page could not be drawn here. Try “Open in its usual program”.')); // never a silent blank page
     }
   }
   // the highlights of one page, as boxes over the text
@@ -18911,7 +18961,7 @@
   }
 
   function hdCard(id, title, icon, open, ...body) {
-    const c = el('section', `hd-card hd-${id}`);
+    const c = el('section', `hd-card hd-${id === 'clock' ? 'faces-card' : id}`); // .hd-clock is the large time at the top: its see-through letters are not for this card
     c.dataset.card = id;
     const head = el('div', 'hd-head');
     head.append(APP_ICONS[id] ? appIcon(id, 'hd-ic') : el('span', 'hd-ic', icon), el('h3', null, title));
@@ -18928,7 +18978,7 @@
   }
   // the clock from Widgets, and the places of the world clock beside it
   function hdClockCard() {
-    const row = el('div', 'hd-faces'); row.append(clockWidget());
+    const row = el('div', 'hd-faces'), here = el('span', 'wg-city'); here.append(clockWidget(), el('b', null, 'Here')); row.append(here); // built like the others, so that all stand in one line
     for (const [name, , tz] of savedCities().slice(0, 3)) { const c = el('span', 'wg-city'); c.append(clockFace('lines', tz), el('b', null, name)); row.append(c); }
     return hdCard('clock', 'Clock', '◷', null, row);
   }
@@ -19216,6 +19266,9 @@
     habits: ['Habits', '#4ccfc6', '#168f92', 'M19 8a8 8 0 1 0 1 4M20 4v4.500h-4.500M8.500 12l2.500 2.500 4.500-5'],
     news: ['News', '#ff8f9f', '#d83a5b', 'M5 5h11v14H6.500A1.500 1.500 0 0 1 5 17.500zM16 9h3v8.500a1.500 1.500 0 0 1-3 0M8 9h5M8 12.500h5M8 16h3'],
     status: ['At a glance', '#8aa0c4', '#4d6187', 'M5 16a7 7 0 1 1 14 0M12 16l3.500-4.500M8 19h8'],
+    clock: ['Clock', '#8f9bff', '#4a55c8', 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 7.500V12l3 2'],
+    controls: ['Controls', '#a6adba', '#626b7c', 'M4 8h9M17 8h3M4 16h3M11 16h9M15 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM9 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z'],
+    mixer: ['Sound mixer', '#58c7f3', '#1f7fd1', 'M4 10v4h3.500L12 18V6L7.500 10zM15.500 9.500a3.500 3.500 0 0 1 0 5M17.800 7a7 7 0 0 1 0 10'],
   };
   function appIcon(id, cls = '') {
     const [, a, b, d] = APP_ICONS[id] || APP_ICONS.desktop;
@@ -31356,25 +31409,24 @@ float soft_(float a, float b, float k){ float q = clamp(.5 + .5 * (b - a) / k, 0
 `;
   // trees as in a picture book
   const SCENE_TREES = `
-// a fir as in a picture book: five skirts of boughs, one over the other, each with rounded corners, a soft shade on
-// the one below and a smooth cap of snow. e: from its foot, up is positive, in tree heights; one: a pixel in them
-vec4 fir(vec2 e, float k, float one, vec3 deep, vec3 leaf, vec3 shade, vec3 white){ vec4 c = vec4(deep * .8, smoothstep(-one, one, min(.020 - abs(e.x), min(e.y + .02, .14 - e.y)))); float full = .92 + .22 * h(vec2(k, 5.)); if (e.y < -.05 || e.y > 1.03 || abs(e.x) > .34) return vec4(0.);
-  for (int i = 0; i < 5; i++) { float q = float(i), foot = .055 + .172 * q, tall = .375 - .032 * q, w = (.250 - .040 * q) * full; vec2 m = vec2(e.x, e.y - foot); float a = m.x / w, u = m.y / tall; if (u < -.35 || u > 1.03 || abs(a) > 1.2) continue;
-    float hem = -.034 * a * a + .0065 * sin(a * 8.5 + k * 2.3 + q * 1.9), side = w * (1. - pow(clamp(u, 0., 1.), .88)) - abs(m.x), d = soft_(side, m.y - hem, .020) - .002, in_ = smoothstep(-one, one, d);
-    c.rgb *= 1. - .34 * smoothstep(-.050, .002, d) * (1. - in_) * step(.5, q); // its shade on the skirt below
-    vec3 bough = mix(deep, leaf, clamp(.18 + .62 * u - .26 * a, 0., 1.)); bough = mix(bough, deep, .35 * smoothstep(.030, .0, m.y - hem));
-    float cap = (.31 + .085 * sin(a * 5.2 + q * 2.1 + k) + .05 * sin(a * 11. + k * 3. + q)) * w * (.80 + .55 * u), snow_ = max(smoothstep(one * 1.6, -one * 1.6, side - cap), smoothstep(.70, .76, u + .03 * sin(a * 9. + k))) * smoothstep(.02, .10, u + .035 * sin(a * 7. + q)); vec3 pile = mix(shade, white, clamp(.66 - .52 * a + .18 * u - .35 * smoothstep(cap * .45, cap, side), 0., 1.));
-    bough = mix(bough, pile, snow_); c = vec4(mix(mix(bough, c.rgb, c.a), bough, in_), max(c.a, in_)); }
-  return c; }
-// a tree as in a picture book. e: from its foot, up is positive, in tree heights; one: a pixel in them; way: 1 when the light comes from the left.
-// kind_: below .62 a round crown of soft heaps, below .82 a poplar, else a fir. rgb and how much of it covers
-vec4 tree(vec2 e, float kind_, float k, float one, vec3 leaf, vec3 deep, vec3 bright, vec3 bark, float way){ if (abs(e.x) > .62 || e.y < -.06 || e.y > 1.08) return vec4(0.); e.x *= way;
-  if (kind_ > .82) { vec4 f = fir(e * vec2(1.12, 1.), k, one, deep, leaf, mix(leaf, bright, .30), mix(leaf, bright, .62)); return f; }
-  float wide = .026 + .020 * smoothstep(.10, .0, e.y), stem = min(wide - abs(e.x), min(e.y + .05, .50 - e.y)); vec4 c = vec4(bark * (1. - .35 * smoothstep(-.01, .03, e.x)), smoothstep(-one, one, stem));
-  if (kind_ > .62) { vec2 q = vec2(e.x / (.128 * (1. - .30 * smoothstep(.45, 1., e.y))), (e.y - .56) / .44); float d = (1. - length(q)) * .128, in_ = smoothstep(-one, one, d), lit = clamp(.50 - .46 * q.x + .20 * q.y, 0., 1.); vec3 l = mix(deep, leaf, smoothstep(.08, .52, lit)); l = mix(l, bright, .62 * smoothstep(.55, 1., lit)); l = mix(l, deep, .30 * smoothstep(-.55, -1., q.y)); return vec4(mix(c.rgb, l, in_), max(c.a, in_)); }
-  for (int i = 0; i < 6; i++) { float q = float(i), r = .5 + .5 * sin(k * 7.3 + q * 2.4); // heaps of leaves from the back to the front, each lit from above
-    vec2 at = i == 0 ? vec2(.02, .74) : i == 1 ? vec2(-.21, .60) : i == 2 ? vec2(.22, .57) : i == 3 ? vec2(-.10, .47) : i == 4 ? vec2(.13, .45) : vec2(-.02, .63); float R = (i == 0 ? .235 : i == 1 ? .185 : i == 2 ? .175 : i == 3 ? .165 : i == 4 ? .150 : .190) * (.90 + .20 * r); at += .030 * vec2(sin(k * 3.1 + q * 1.7), cos(k * 2.3 + q));
-    vec2 m = (e - at) / R; float d = (1. - length(m)) * R, in_ = smoothstep(-one, one, d), lit = clamp(.46 - .30 * m.x + .50 * m.y, 0., 1.); vec3 l = mix(deep, leaf, smoothstep(.0, .55, lit)); l = mix(l, bright, .66 * smoothstep(.62, 1., lit)); c.rgb = mix(c.rgb, mix(c.rgb, deep, .30 * c.a), smoothstep(-.055, .0, d) * (1. - in_)); c = vec4(mix(c.rgb, l, in_), max(c.a, in_)); }
+// Trees on a far bank (drawn anew in 3.7.2). e: from the foot, up is positive, in tree heights; one: a pixel in them; k: which tree it is; way: 1 when the
+// light comes from the left. The crown is made of heaps of leaves, the far ones first; its edge is ragged, leaf by leaf, and each heap is lit from above
+// and from the side of the light, dark underneath, with gaps where the next one begins. rgb and how much of it covers.
+float leaves_(vec2 e, float k){ return n(e * vec2(34., 40.) + k * 5.3) * .56 + n(e * vec2(71., 84.) + k * 9.1) * .44; }
+vec3 shades(vec3 deep, vec3 leaf, vec3 bright, float v){ vec3 l = mix(deep, leaf, smoothstep(.12, .48, v)); return mix(l, bright, .72 * smoothstep(.56, .98, v)); }
+// kind_: below .62 a broad tree, below .82 a poplar, else a fir
+vec4 tree(vec2 e, float kind_, float k, float one, vec3 leaf, vec3 deep, vec3 bright, vec3 bark, float way){ if (abs(e.x) > .62 || e.y < -.06 || e.y > 1.10) return vec4(0.); e.x *= way; float r0 = h(vec2(k, 3.)), r1 = h(vec2(k, 7.)), speck = leaves_(e, k), rag = (speck - .5) * .075 + (n(e * 12. + k * 3.7) - .5) * .060;
+  float lean = .030 * (r0 - .5) * e.y, wide = mix(.030, .013, clamp(e.y / .6, 0., 1.)) + .022 * smoothstep(.07, .0, e.y), stem = min(wide - abs(e.x - lean), min(e.y + .05, .66 - e.y)); // the trunk, broader at its foot, and two boughs
+  if (kind_ < .62) for (int i = 0; i < 2; i++) { float s = i == 0 ? 1. : -1., y0 = .24 + .06 * (i == 0 ? r0 : r1), up = e.y - y0; stem = max(stem, min(.012 - .010 * up - abs(e.x - lean - s * up * .62), min(up, .30 - up))); }
+  vec4 c = vec4(bark * (1.12 - .62 * smoothstep(-.022, .022, e.x - lean)), smoothstep(-one, one, stem));
+  if (kind_ > .82) { float u = clamp((e.y - .07) / .93, 0., 1.), tier = u * (6. + 2. * r0) + abs(e.x) * 5. + .35 * n(vec2(e.x * 14. + k, 2.)), f = fract(tier), w = .225 * pow(1. - u, .82) * (.66 + .46 * (1. - f)) * (.9 + .2 * r1), d = min(w - abs(e.x) + rag * .55, e.y - .05 + rag * .3), in_ = smoothstep(-one, one, d); // a fir: tiers of boughs that hang, each dark under the next
+    float v = .40 - 1.5 * e.x + .42 * (1. - f) - .46 * smoothstep(.62, 1., f) + (speck - .5) * .8; return vec4(mix(c.rgb, shades(deep * .82, leaf, bright, v), in_), max(c.a, in_)); }
+  for (int i = 0; i < 9; i++) { float q = float(i), r = h(vec2(k * 1.7 + q, 11.)), s = h(vec2(k * 2.3 + q, 13.)); vec2 at; float R;
+    if (kind_ > .62) { float u = q / 8.; at = vec2((r - .5) * .075, mix(.26, .93, u)); R = mix(.128, .058, u) * (.9 + .25 * s); }
+    else { at = i == 0 ? vec2(-.03, .84) : i == 1 ? vec2(-.24, .66) : i == 2 ? vec2(.25, .64) : i == 3 ? vec2(.10, .74) : i == 4 ? vec2(-.13, .72) : i == 5 ? vec2(-.27, .49) : i == 6 ? vec2(.27, .47) : i == 7 ? vec2(-.07, .55) : vec2(.10, .52); at += .085 * (vec2(r, s) - .5); at.x *= .82 + .36 * r1; R = (i < 5 ? .165 : .145) * (.80 + .45 * r); }
+    vec2 m = (e - at) / vec2(R * 1.18, R * .92); float len = length(m), d = (1. - len) * R + rag, in_ = smoothstep(-one, one, d); if (d < -.05) continue;
+    c.rgb = mix(c.rgb, mix(c.rgb, deep * .7, .55 * c.a), smoothstep(-.040, .0, d) * (1. - in_)); // its shade on what lies behind it
+    float v = .40 - .26 * m.x + .34 * m.y + .16 * (at.y - .6) * 2. + (speck - .5) * 1.05 - .20 * smoothstep(-.2, -1., m.y); c = vec4(mix(c.rgb, shades(deep, leaf, bright, v), in_), max(c.a, in_)); }
   return c; }
 `;
   const sceneStill = (s) => `${WALL_HEAD}${SCENE_PARTS}${s.both || ''}${WALL_HEAP}${s.still}
@@ -31558,19 +31610,14 @@ vec3 scene(){ vec2 p = vec2(v.x * asp, v.y); vec4 b = still(); if (b.a < .02) { 
 `
   };
   // Blossom garden (3.7.0): what moves in it. The garden itself is painted by web/places.js since 3.7.1, the water is that of the cities; here are the
-  // petals on the wind and on the pond, and the carp
-  const BLOSSOM_AIR = `const float AIR = .50;
-// a carp seen from above. dir is where it swims; the body bends as it goes
-vec4 carp(vec2 e, float k, float beat){ e.y += .16 * sin(e.x * 2.1 - beat) * smoothstep(.7, -1.4, e.x); if (abs(e.x) > 1.7 || abs(e.y) > .8) return vec4(0.); float half_ = .27 * sqrt(max(1. - pow((e.x - .05) / 1.02, 2.), 0.)) * (.62 + .38 * smoothstep(-1., .3, e.x)), body = half_ - abs(e.y), tail = min(.05 + .55 * (-.80 - e.x) - abs(e.y), min(e.x + 1.46, -.78 - e.x)), fin = min(.30 - abs(abs(e.y) - .22) * 1.6 - abs(e.x - .28) * 1.5, .30);
-  float in_ = smoothstep(-.05, .05, max(body, max(tail * .8, fin * .5))); float spot = smoothstep(.46, .56, n(e * vec2(2.1, 2.7) + k * 9.)); vec3 base_ = k < .5 ? vec3(1., .96, .92) : k < 1.5 ? vec3(1., .66, .30) : vec3(1., .95, .90), mark = k < .5 ? vec3(.94, .36, .22) : k < 1.5 ? vec3(1., .90, .78) : vec3(.95, .44, .26); return vec4(mix(base_, mark, spot) * (1. - .22 * smoothstep(.0, .26, abs(e.y))), in_); }
+  // petals on the wind and on the pond
+  const BLOSSOM_AIR = `const float AIR = .50, BRUSH = 0.;
 vec3 falls(vec3 c, vec2 p){ float light = max(day, 1. - night); // they turn as they fall, the near ones large and soft
   for (int i = 0; i < 5; i++) { float k = float(i), near_ = step(3.5, k), g = near_ > .5 ? 3.4 : 16. - 3.0 * k; vec2 s = p; s.x += t * (.012 + .007 * k) + .020 * sin(p.y * 6. + t * .4 + k * 2.); s.y -= t * (.013 + .006 * k); s = s * g + k * 9.1; vec2 id = floor(s); float z = h(id + k * 13.); if (z > (near_ > .5 ? .16 : .19)) continue;
     vec2 to = .5 + .26 * (vec2(h(id + 3.), h(id + 9.)) - .5) + .10 * vec2(sin(t * (.5 + z) + z * 60.), cos(t * .45 + z * 40.)), e = fract(s) - to; float in_ = inside(to, length(e)), spin = t * (.4 + .9 * h(id + 6.)) + z * 80., tip = .30 + .70 * abs(sin(t * (.6 + z) + z * 30.)); e = vec2(e.x * cos(spin) - e.y * sin(spin), (e.x * sin(spin) + e.y * cos(spin)) / tip); float size = near_ > .5 ? .085 : (.0034 + .0011 * k) * g * (.8 + .5 * h(id + 15.)); e /= size;
     float notch = .22 * smoothstep(.34, .0, abs(e.x)) * smoothstep(.2, .9, e.y), d = length(vec2(e.x * (1.12 + .34 * e.y), e.y * .80)) + notch, soft = near_ > .5 ? .75 : .20; vec3 l = mix(c2, vec3(1.), .10 + .52 * tip) * mix(.86, 1., light); l = mix(l, c2 * vec3(.92, .62, .78), .40 * smoothstep(.1, -.8, e.y)); c = mix(c, l, smoothstep(1. + soft * .4, 1. - soft, d) * in_ * (near_ > .5 ? .30 : .94)); }
   return c; }
-vec3 afloat(vec3 w, vec2 p, float into, float ice){ float light = max(day, 1. - night); vec3 deep = mix(c0, vec3(.10, .30, .38), .4) * mix(.6, 1., light);
-  // three carp under the surface, round and round, once in some minutes
-  if (into > .08) for (int i = 0; i < 3; i++) { float k = float(i), turn = t * (.050 + .012 * k) + k * 2.3; vec2 at = vec2(.62 + .24 * k + .24 * sin(turn) * (1. + .2 * k), .845 + .022 * k + .040 * cos(turn * 1.3 + k)), go = normalize(vec2(.24 * (1. + .2 * k) * cos(turn), -.052 * sin(turn * 1.3 + k)) + .0001); vec2 d = p - at; d.y *= 1.55; vec2 dir = normalize(go * vec2(1., 1.55)), e = vec2(dot(d, dir), dot(d, vec2(-dir.y, dir.x))) / .027; vec4 f = carp(e, k, t * 2.2 + k * 2.), s = carp(e - vec2(.22, .5), k, t * 2.2 + k * 2.); w = mix(w, deep * .5, s.a * .30); w = mix(w, f.rgb * mix(vec3(.62, .56, .80), vec3(1.), light), f.a * .80); }
+vec3 afloat(vec3 w, vec2 p, float into, float ice){ float light = max(day, 1. - night);
   // petals that lie on the water: single ones everywhere, and long rafts of them that the wind has brought together
   float raft = smoothstep(.56, .74, tn(vec2(p.x * 1.9 - t * .006, into * 15.)) * .7 + tn(vec2(p.x * 5.3 - t * .008, into * 41.)) * .3);
   for (int i = 0; i < 3; i++) { float k = float(i), g = 20. + 9. * k; vec2 s = vec2(p.x - t * (.008 + .003 * k), p.y * 2.3) * g + k * 5.1, id = floor(s); float z = h(id + k * 17.); if (z > .075 + .68 * raft) continue; vec2 to = .5 + .34 * (vec2(h(id + 3.), h(id + 5.)) - .5), e = fract(s) - to; float a_ = z * 40. + t * .08, d = length(vec2(e.x * cos(a_) - e.y * sin(a_), (e.x * sin(a_) + e.y * cos(a_)) * 1.6)); w = mix(w, mix(c2, vec3(1.), .20 + .5 * h(id + 8.)) * mix(.70, 1., light), smoothstep(.19, .12, d) * smoothstep(.015, .10, into)); }
@@ -31578,6 +31625,7 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ float light = max(day, 1. - 
   // ---------- Rainy town (3.7.0, painted anew in 3.7.1) ----------
   // Rainy town: wet cobbles that mirror the street, rings in the puddles, and the rain itself, which stops in the light theme.
   const TOWN_BODY = `const vec2 END = vec2(.900, .560);
+const vec4 CAR = vec4(1.143, 1.203, .7682, .056); // where the car stands: left, right, its wheels, how high it is
 float footOf(float x){ float d = x - END.x; return END.y + .460 * (d < 0. ? -d / 1.02 : d); }
 vec3 scene(){ vec4 what = still(); vec2 at = artAt(v), p = vec2(at.x * ART, at.y); vec3 c = what.rgb; float a = what.a, light = 1. - night * .70, wet = 1. - smoothstep(.03, .24, abs(a - .4)), into = p.y - footOf(p.x);
   if (wet > 0. && into > -.002) { into = max(into, 0.); float q = max((p.y - END.y) / .460, .02), dx = (p.x - END.x) / q, street = smoothstep(.70, .67, abs(dx + .005)), deep = 1.6 / q;
@@ -31585,10 +31633,13 @@ vec3 scene(){ vec4 what = still(); vec2 at = artAt(v), p = vec2(at.x * ART, at.y
     float hollow = tn(vec2(dx * 2.3 + 3., deep * .80 + 1.7)) * .7 + .3 * tn(vec2(dx * 6. + 9., deep * 2.3)), gutter = smoothstep(.42, .66, abs(dx + .005)) * street, puddle = mix(smoothstep(.57, .66, hollow) * mix(.55, 1., street), smoothstep(.680, .692, tn(vec2(dx * 6.8 + 1.3, deep * 2.6 + 4.2)) * .74 + .26 * hollow + .060 * gutter - .12 * (1. - street) - .055 * smoothstep(.72, 1., q)), day); puddle = max(puddle, smoothstep(.046, .034, abs(dx + .664 + .012 * (tn(vec2(deep * 2.6, 7.)) - .5))) * smoothstep(.06, .12, q)); float damp = smoothstep(.50, .68, hollow + .07 * gutter), small = tn(vec2(p.x * 26. + t * .05, p.y * 120. + t * .16)) - .5, stone = tn(vec2(dx * 19., deep * 9.)) - .5; vec2 bump = vec2(0.); float ring = 0.;
     // rings where drops fall
     for (int i = 0; i < 3; i++) { float k = float(i); vec2 s = vec2(dx * (5. + 2.2 * k), deep * (1.9 + .8 * k)) + k * 4.3, id = floor(s); float w = h(id + k * 19.), go = t * mix(.85, .12, day) + w * 9., n_ = floor(go), f = go - n_; if (h(id + n_ * 1.7 + 5.) > mix(.60, .10, day)) continue; vec2 to = .5 + .36 * (vec2(h(id + n_ + 3.), h(id + n_ + 7.)) - .5), e = fract(s) - to; float d = length(e), R_ = .32 * f, l_ = smoothstep(.050, .0, abs(d - R_)) * (1. - f) * smoothstep(.0, .08, f) * smoothstep(.5, .36, d) * smoothstep(.10, .25, q); ring += l_; bump += e / (d + .01) * l_; }
-    float rough = mix(.028, .006, puddle) * smoothstep(0., .05, into); vec2 u = vec2((p.x + (small * .010 + stone * .012 * (1. - puddle)) * smoothstep(0., .06, into) + bump.x * .008) / ART, footOf(p.x) - .001 - into * 1.04 + small * .014 * smoothstep(0., .06, into) + stone * .020 * (1. - puddle) + bump.y * .012); vec3 r = vec3(0.), g_ = vec3(0.);
-    vec3 above_ = mix(texture2D(back, vec2(.53, .012)).rgb, texture2D(back, vec2(.468, .400)).rgb, smoothstep(.44, .02, p.y - END.y)); for (int i = 0; i < 6; i++) { float o = (float(i) - 2.5) * rough; vec2 y_ = clamp(u + vec2(0., o), .003, .997); r += mix(texture2D(back, y_).rgb, above_, smoothstep(.75, .97, texture2D(mask, y_).r)) / 6.; g_ += texture2D(lback, clamp(u + vec2(small * .004, o * 2.4), .003, .997)).rgb / 6.; }
+    // One rule for all that is wet: a point of the ground mirrors what stands straight above it, as high over its own foot as the point lies below
+    // that foot. For the houses the foot is the edge of the street, for the car and the lamps where they stand; over the middle it is the sky, with its clouds
+    float rough = mix(.028, .0035, puddle) * smoothstep(0., .05, into), calm_ = mix(1., .30, puddle); vec2 u = vec2((p.x + (small * .010 * calm_ + stone * .012 * (1. - puddle)) * smoothstep(0., .06, into) + bump.x * .008) / ART, footOf(p.x) - .001 - into * 1.04 + (small * .014 * calm_) * smoothstep(0., .06, into) + stone * .020 * (1. - puddle) + bump.y * .012); vec3 r = vec3(0.), g_ = vec3(0.);
+    float own_ = smoothstep(CAR.x - .002, CAR.x + .002, u.x * ART) * smoothstep(CAR.y + .002, CAR.y - .002, u.x * ART) * step(CAR.z, p.y) * smoothstep(CAR.z + CAR.w, CAR.z + CAR.w - .004, p.y), feet = 2. * CAR.z - p.y; for (int i = 0; i < 4; i++) { vec2 L = i == 0 ? vec2(.800, -.77) : i == 1 ? vec2(.520, .75) : i == 2 ? vec2(.350, -.76) : vec2(.236, .75); float y0 = END.y + L.x * .460, d = p.y - y0, tall = L.x * .392, half_ = L.x * (d < tall * .06 ? .013 : d > tall * .79 ? .019 : .0044); if (d < 0. || d > tall || abs(u.x * ART - END.x - L.x * L.y) > half_) continue; own_ = 1.; feet = y0 - d; } if (own_ > .0) u.y = mix(u.y, feet + small * .006 * calm_, step(.5, own_));
+    vec2 up_ = vec2(u.x, clamp(END.y - .06 - (p.y - END.y) * 1.02 + small * .008, .01, .50)); vec3 above_ = mix(mix(texture2D(back, vec2(.53, .012)).rgb, texture2D(back, vec2(.468, .400)).rgb, smoothstep(.44, .02, p.y - END.y)), texture2D(back, up_).rgb, .92 * day); above_ = mix(above_, vec3(dot(above_, vec3(.30, .55, .15))), .22 * day); for (int i = 0; i < 6; i++) { float o = (float(i) - 2.5) * rough; vec2 y_ = clamp(u + vec2(0., o), .003, .997); r += mix(texture2D(back, y_).rgb, above_, smoothstep(.75, .97, texture2D(mask, y_).r)) / 6.; g_ += texture2D(lback, clamp(u + vec2(small * .004, o * 2.4), .003, .997)).rgb / 6.; }
     float lum = dot(c, vec3(.333)), around = dot(texture2D(base, vec2(v.x - .008, 1. - v.y)).rgb + texture2D(base, vec2(v.x + .008, 1. - v.y)).rgb + texture2D(base, vec2(v.x, 1. - v.y - .010)).rgb + texture2D(base, vec2(v.x, 1. - v.y + .010)).rgb, vec3(.08333)), stones = clamp(lum / max(around, .02), .55, 1.45); // the stones show through the wet
-    float shine_ = mix(mix(.34, .24, 1. - street), .72, puddle) * (1. - .35 * smoothstep(.25, .6, into) * (1. - puddle)); shine_ = mix(shine_, mix(.05 + .10 * damp, .62, puddle), day); vec3 w = mix(c * mix(.80, mix(1., .70, damp * (1. - puddle)), day), r * mix(1., stones, mix(.90, mix(.55, .30, day), puddle)) * mix(vec3(.86, .90, 1.02), vec3(.96, .98, 1.), day), shine_); w += g_ * (1. - .6 * day) * mix(.55, .95, puddle) * exp(-into * 1.6); w += mix(c1, vec3(1.), .4) * ring * mix(1., puddle, day) * (.10 + .14 * light); c = mix(c, w, wet); }
+    float shine_ = mix(mix(.34, .24, 1. - street), .72, puddle) * (1. - .35 * smoothstep(.25, .6, into) * (1. - puddle)); shine_ = mix(shine_, mix(.05 + .10 * damp, mix(.74, .50, smoothstep(.10, .85, q)), puddle), day); float rim_ = puddle * (1. - puddle) * 4. * day; vec3 w = mix(c * mix(.80, mix(1., .70, damp * (1. - puddle)), day), r * mix(1., stones, mix(.90, mix(.55, .72, day), puddle)) * mix(vec3(.86, .90, 1.02), vec3(.96, .98, 1.), day), shine_) * (1. - .20 * rim_); w += g_ * (1. - .6 * day) * mix(.55, .95, puddle) * exp(-into * 1.6); w += mix(c1, vec3(1.), .4) * ring * mix(1., puddle, day) * (.10 + .14 * light); c = mix(c, w, wet); }
   // wet air, thicker towards the end of the street
   float mist = tn(vec2(p.x * 1.6 - t * .014, p.y * 6. + 2.)) * .6 + tn(vec2(p.x * 4. - t * .024, p.y * 14.)) * .4; c = mix(c, mix(c1, vec3(1.), .10 * light), smoothstep(.30, .85, mist) * exp(-pow((p.y - .56) / .13, 2.)) * exp(-pow((p.x - END.x) / .42, 2.)) * mix(.42, .14, day) * smoothstep(.02, .2, a));
   c += texture2D(lamps, at).rgb * (.40 + .12 * night) * (1. - .5 * day) * smoothstep(-.1, .3, a + .1); c = pass(c, p, a);
@@ -31709,7 +31760,7 @@ vec3 scene(){ vec4 what = still(); vec2 at = artAt(v), p = vec2(at.x * ART, at.y
   // Drammen, New York and Damascus: web/cities.js paints one, by day, at sunset or at night, as wide as the screen is (up to 3840), in a
   // worker of its own, so that nothing stops meanwhile. From then on the shader does what moves: the water with all that lies in it upside
   // down, thin ice, smoke from the roofs, haze, snow, and over Drammen the northern lights. The lights themselves stand still.
-  // In each city something passes slowly: boats, swans, an airship, cars, birds, a flag, a kite. They are on one sheet of small
+  // In each city something passes slowly: boats, an airship, cars, birds, a flag, a kite. They are on one sheet of small
   // pictures; where each is comes from Cities.passers, once a drawing, and back again after Cities.ROUND seconds.
   // mask (and the a of `base`): 1 sky, .7 things on land, .4 water, 0 what stands in front.
   const CITY_W = 3840, CITY_LEAST_W = 1280, CITY_SMALL_W = 960; // the widest, the narrowest, and what is enough behind glass
@@ -31738,6 +31789,8 @@ vec3 scene(){ vec4 what = still(); vec2 at = artAt(v), p = vec2(at.x * ART, at.y
     both: `uniform sampler2D city, mask, lamps, back, lback, pieces, flow; uniform vec4 put[8], cut[8], birds[24], flock; uniform vec3 smokes[10], sunc; uniform vec2 sun;
 const float ART = 1.77778;
 vec2 artAt(vec2 s){ float k = asp / ART; return k > 1. ? vec2(s.x, 1. - (1. - s.y) / k) : vec2(clamp(.5 - k * .5, 0., 1. - k) + s.x * k, s.y); }
+// and back: where on the screen a point of the picture is (x and y in window heights of the picture)
+vec2 onScreen(vec2 q){ float k = asp / ART; return k > 1. ? vec2(q.x / ART, 1. - (1. - q.y) * k) : vec2((q.x / ART - clamp(.5 - k * .5, 0., 1. - k)) / k, q.y); }
 `,
     still: `vec4 scene(){ vec2 a = artAt(v); return vec4(texture2D(city, a).rgb, texture2D(mask, a).r); }
 `,
@@ -31747,8 +31800,11 @@ ${falls}
 ${own}
 float smoke(vec2 q, float s){ if (q.y < -.002 || q.y > 5. * s) return 0.; float u = q.y / s, bend = s * (.12 * u + .085 * u * u * (.7 + .4 * sin(t * .12))) + .05 * s * sin(u * 2.4 - t * .7) * smoothstep(0., 1.4, u), wide = s * (.11 + .150 * u), off = (q.x - bend) / wide; float puff_ = tn(vec2(q.x / s * 2.1, u * 1.8 - t * .50)) * .62 + tn(vec2(q.x / s * 4.3, u * 3.8 - t * .85)) * .38;
   return exp(-off * off * 1.5) * smoothstep(.16, .72, puff_ + .30 * exp(-off * off)) * smoothstep(5., .8, u) * smoothstep(-.01, .15, u); }
+// a tail that moves by itself (Cities.tail): u is how far out, 0 at the root; the tip follows the root and curls a little more or less
+float tail_(float s){ return (.20 * sin(s * .785398) + .07 * sin(s * 1.256637 + 1.)) * (.62 + .38 * sin(s * .157080 - 1.)); }
 // one small picture of the sheet at p, as if it lay there: rgb is already times a
 vec4 piece(vec4 b, vec4 r, vec2 p){ float s = abs(b.z); if (s == 0.) return vec4(0.); vec2 e = (p - b.xy) / s;
+  if (b.w > 13.5 && b.w < 14.5) { float u = clamp(e.y / r.w, 0., 1.2), w = tail_(t - 1.5 * u) * (.10 + 1.45 * u) + .55 * tail_(t - 2.6) * smoothstep(.62, 1., u) * u; e = vec2(e.x * cos(w) + e.y * sin(w), e.y * cos(w) - e.x * sin(w)); if (abs(e.x) > r.z * .5 || e.y < 0. || e.y > r.w) return vec4(0.); return texture2D(pieces, vec2(r.x + r.z * .5 + e.x, r.y + e.y) * vec2(1., 2.)); }
   if (b.w > 3.5 && b.w < 9.5) { float w = b.w > 6.5 ? (b.w - 8.) * (.25 + 1.15 * clamp(e.y / r.w, 0., 1.)) : b.w - 5.; e = vec2(e.x * cos(w) + e.y * sin(w), e.y * cos(w) - e.x * sin(w)); if (abs(e.x) > r.z * .5 || e.y < 0. || e.y > r.w) return vec4(0.); return texture2D(pieces, vec2(r.x + r.z * .5 + e.x, r.y + e.y) * vec2(1., 2.)); }
   if (b.w > 19.) { float w = b.w - 20., half_ = r.z * .5; e = vec2(e.x * cos(w) + e.y * sin(w), e.y * cos(w) - e.x * sin(w)); if (max(abs(e.x), abs(e.y)) > half_) return vec4(0.); return texture2D(pieces, vec2(r.x + half_ + e.x, r.y + half_ + e.y) * vec2(1., 2.)); }
   if (b.w > 2.5 && b.w < 9.5) { float u = e.x / .132 + .5; e.y -= .0075 * sin(u * 7. - t * 1.88496) * u + .010 * u * u; e.x /= 1. - .03 * sin(t * .785398); }
@@ -31759,13 +31815,15 @@ vec4 piece(vec4 b, vec4 r, vec2 p){ float s = abs(b.z); if (s == 0.) return vec4
 // a bird with its wings out. e: from its middle, in half spans; one: a pixel in them; f: how the wings stand, -1 to 1
 float bird(vec2 e, float f, float one){ float x = abs(e.x); if (x > 1.2 || abs(e.y) > 1.2) return 0.; float w = .13 * (1. - x) + .02 - abs(e.y + f * .62 * x - .30 * x * x + .08), m = .17 - length(vec2(e.x * .55, e.y + .02) * vec2(1., 1.25)); return smoothstep(-one, one, max(x > 1.02 ? -1. : w, m)); }
 // is a point of the picture free, so that what passes can be seen there? 0 where something stands in front of it (a pillar)
-float open_(vec2 q){ float k = asp / ART; vec2 s = k > 1. ? vec2(q.x / ART, 1. - (1. - q.y) * k) : vec2((q.x / ART - clamp(.5 - k * .5, 0., 1. - k)) / k, q.y); return smoothstep(.02, .22, texture2D(base, vec2(s.x, 1. - s.y)).a); }
+float open_(vec2 q){ vec2 s = onScreen(q); return smoothstep(.02, .22, texture2D(base, vec2(s.x, 1. - s.y)).a); }
+// in a painted place a mirror image is laid on in flat strokes too, as the water is
+float brush_(vec2 p){ return .16 + .98 * smoothstep(.34, .58, tn(vec2(p.x * 26. + t * .05, p.y * 170.)) * .72 + tn(vec2(p.x * 61., p.y * 95. + 7.)) * .28); }
 // all that passes: over the picture and the water, under what stands in front
 vec3 pass(vec3 c, vec2 p, float a){ c = traffic(c, p, a); float seen = smoothstep(.02, .22, a), wet = 1. - smoothstep(.03, .24, abs(a - .4));
   if (p.x > flock.x && p.x < flock.z && p.y > flock.y && p.y < flock.w) for (int i = 0; i < 24; i++) { vec4 b = birds[i]; if (b.z <= 0.) continue; vec2 e = (p - b.xy) / b.z; if (abs(e.x) > 1.2 || abs(e.y) > 1.2) continue; vec3 q = day > .5 ? mix(vec3(.98), vec3(.50, .53, .60), step(.62, h(vec2(float(i), 3.)))) : mix(vec3(.24, .16, .26), vec3(.66, .73, .93), step(.5, night)); c = mix(c, q, bird(e, b.w, px / b.z) * seen); }
-  for (int i = 0; i < 8; i++) { vec4 b = put[i], r = cut[i]; if (b.z == 0.) continue; float on_ = b.w > 11.5 ? seen : b.w > 9.5 ? max(smoothstep(.78, .84, a), b.w > 10.5 ? wet : 0.) : b.w > 3.5 ? 1. : seen;
+  for (int i = 0; i < 8; i++) { vec4 b = put[i], r = cut[i]; if (b.z == 0.) continue; float on_ = b.w > 13.5 && b.w < 14.5 ? 1. : b.w > 15.5 && b.w < 16.5 ? wet * .62 * brush_(p) * exp(-max(0., p.y - b.y + r.w * b.z) * 3.) : b.w > 11.5 ? seen : b.w > 9.5 ? max(smoothstep(.78, .84, a), b.w > 10.5 ? wet : 0.) : b.w > 3.5 ? 1. : seen;
     if ((b.w > .5 && b.w < 1.5 || b.w > 10.5 && b.w < 12.5) && p.y > b.y - .004 && wet > 0.) { float s = abs(b.z), way = sign(b.z), d = p.y - b.y, half_ = r.z * .5 * s, dx = (b.x - p.x) * way, free_ = open_(vec2(p.x, b.y - .003)); // the ship upside down in the water, and its wake
-      float wob = tn(vec2(p.x * 34. + t * .22, p.y * 90. - t * .5)) - .5, slow = tn(vec2(p.x * 9., p.y * 30. - t * .25)) - .5; if (abs(dx) < half_ * 1.1 && d > 0.) { vec2 up = vec2(p.x + (wob * .010 + slow * .012) * smoothstep(0., .05, d), b.y - d * 1.06 - wob * .006); vec4 m = piece(b, r, up); c = mix(c, m.rgb * mix(vec3(.74, .82, .95), vec3(.86, .93, 1.), day) + c * (1. - m.a), .66 * wet * exp(-d * 5.) * open_(up)); } // no mirror image of what a pillar hides
+      float wob = tn(vec2(p.x * 34. + t * .22, p.y * 90. - t * .5)) - .5, slow = tn(vec2(p.x * 9., p.y * 30. - t * .25)) - .5; if (abs(dx) < half_ * 1.1 && d > 0.) { vec2 up = vec2(p.x + (wob * .010 + slow * .012) * smoothstep(0., .05, d), b.y - d * 1.06 - wob * .006); vec4 m = piece(b, r, up); c = mix(c, m.rgb * mix(vec3(.74, .82, .95), vec3(.86, .93, 1.), day) + c * (1. - m.a), .66 * wet * exp(-d * 5.) * open_(up) * (BRUSH > .5 ? brush_(p) : 1.)); } // no mirror image of what a pillar hides
       float back_ = dx + half_ * .80, wide = .003 + half_ * .62 * smoothstep(0., half_ * 6., back_); if (back_ > 0. && back_ < half_ * 9.) { float edge = exp(-pow((abs(d - .001) - wide * .72) / (.0010 + half_ * .014 + .010 * back_ * s), 2.)), foam = smoothstep(.02, .30, wob + .22 + slow * .4); c = mix(c, mix(c2, vec3(1.), .4), (edge * .34 + .15 * smoothstep(wide, 0., abs(d - .001)) * foam) * foam * smoothstep(0., half_ * .5, back_) * exp(-back_ / (half_ * 3.4)) * step(b.w, 1.5) * wet * free_ * step(-.002, d)); }
       float foot = smoothstep(half_ * .80, half_ * .66, abs(dx + half_ * .02)) * smoothstep(.0030 * s, .0006 * s, abs(d - .0004)); c = mix(c, mix(c2, vec3(1.), .4), foot * free_ * (.30 + .9 * max(wob, 0.))); }
     vec4 m = piece(b, r, p); c = c * (1. - m.a * on_) + m.rgb * on_; }
@@ -31776,12 +31834,12 @@ ${body}`
     float ray = tn(vec2(fold * 19. + t * .10, k)) * .52 + tn(vec2(fold * 53. - t * .08, k + 3.)) * .30 + tn(vec2(fold * 7. - t * .05, k + 7.)) * .30, some = smoothstep(.22, .66, tn(vec2(fold * .7 - t * .012, 11. + k * 5.))); float reach = 3.6 + 5.6 * (1. - ray);
     vec3 hue = mix(vec3(.16, .95, .62), vec3(.24, .62, .92), smoothstep(.02, .20, up)); hue = mix(hue, vec3(.68, .36, .92), smoothstep(.09, .28, up + .08 * ray)); c += hue * (smoothstep(-.014, .020, up) * exp(-max(up, 0.) * reach) * (.16 + 1.25 * ray * ray) + .26 * exp(-abs(up - .008) * 60.) * ray) * some * (.80 - .17 * k); }
   return c * night; }`;
-  const CITY_SNOW = `const float AIR = 1.;
+  const CITY_SNOW = `const float AIR = 1., BRUSH = 0.;
 vec3 falls(vec3 c, vec2 p){ for (int i = 0; i < 6; i++) { float k = float(i), near_ = step(4.5, k), g = near_ > .5 ? 4.0 : 27. - 4.6 * k, fall = .018 + .011 * k + .026 * near_; vec2 s = p; s.x += (.016 + .012 * k) * sin(t * .19 + k * 1.3) + t * .005 * (1. + k) + .012 * sin(p.y * 7. + t * .45 + k * 2.); s.y -= t * fall; s = s * g + k * 7.7; vec2 id = floor(s); float z = h(id + k * 13.); if (z > mix(.36, .28, near_)) continue;
     vec2 to = .5 + .30 * (vec2(h(id + 3.), h(id + 9.)) - .5) + .08 * vec2(sin(t * (.6 + z) + z * 60.), cos(t * .5 + z * 40.)); float d = length(fract(s) - to), in_ = inside(to, d), size = near_ > .5 ? .055 + .045 * h(id + 15.) : (.0013 + .00058 * k + .0011 * h(id + 15.) * (.4 + .2 * k)) * g;
     float f = (near_ > .5 ? .24 * smoothstep(size, .0, d) : exp(-d * d / (size * size) * 1.1) * (.46 + .09 * k)) * in_; c = mix(c, mix(c2, vec3(1.), .72), f); }
   return c; }
-vec3 afloat(vec3 w, vec2 p, float into, float ice){ return mix(w, c2, smoothstep(.660, .70, ice) * .40 * smoothstep(.03, .12, into)); } // thin ice`, CITY_PETALS = `const float AIR = .30;
+vec3 afloat(vec3 w, vec2 p, float into, float ice){ return mix(w, c2, smoothstep(.660, .70, ice) * .40 * smoothstep(.03, .12, into)); } // thin ice`, CITY_PETALS = `const float AIR = .30, BRUSH = 0.;
 vec3 falls(vec3 c, vec2 p){ // petals of jasmine on the evening air
   for (int i = 0; i < 4; i++) { float k = float(i), g = 9. - 1.9 * k; vec2 s = p; s.x += .05 * sin(t * .21 + k * 1.7 + p.y * 3.) - t * (.007 + .003 * k); s.y -= t * (.008 + .0045 * k); s = s * g + k * 5.3; vec2 id = floor(s); float z = h(id + k * 11.); if (z > .30) continue;
     vec2 to = .5 + .24 * (vec2(h(id + 3.), h(id + 9.)) - .5) + .12 * vec2(sin(t * (.5 + z) + z * 60.), cos(t * .4 + z * 40.)), e = fract(s) - to; float w = t * (.5 + z * 2.) + z * 90., turn = .35 + .65 * abs(sin(t * (.7 + z) + z * 31.)); e = vec2(e.x * cos(w) + e.y * sin(w), e.y * cos(w) - e.x * sin(w)) / g; float size = .0021 + .0008 * k, d = length(e / vec2(size, size * .55 * turn)); c = mix(c, mix(c2, vec3(1.), .4) * mix(.80, 1., day), smoothstep(1.15, .75, d) * .92); }
@@ -31865,20 +31923,29 @@ vec3 traffic(vec3 c, vec2 p, float a){ if (a < .1 || p.x < .74 || p.x > 1.50 || 
   // Painted night and River lights: web/places.js draws them and web/brushes.js turns them into strokes, once, in the worker of the cities.
   // Here the paint itself moves: along its strokes in the sky and on the water (`flow`: rg where to, b in the wind, a how much it glitters),
   // stars and lamps glow a little brighter and darker, slowly, and what passes by goes over it (pass, as in the cities).
+  // Only the sky and the water run (1 and .4 in the mask): what is built, and the land, stand still, whatever the map says there.
   // A place never takes paint from something else: a sample from behind another part of the mask is left out.
   const PLACE_FLOWS = `vec4 from(vec2 s){ return texture2D(base, vec2(s.x, 1. - s.y)); }
 vec3 paint(vec2 s, float a, vec3 own){ vec4 c = from(s); return mix(own, c.rgb, smoothstep(.12, .05, abs(c.a - a))); }
-vec3 scene(){ vec4 what = still(); vec2 at = artAt(v), p = vec2(at.x * ART, at.y); vec3 c = what.rgb; float a = what.a; vec4 m = texture2D(flow, at); vec2 run = (m.rg * 255. - 128.) / 127., one = max(asp / ART, 1.) * vec2(1. / asp, 1.);
-  float gust = tn(vec2(p.x * 1.6 - t * .42, 3.5)) - .5, wind = m.b * (.55 * sin(t * 1.15 + p.x * 5. + p.y * 3.) + 1.5 * gust); vec2 s = v + vec2(wind, .22 * abs(wind)) * .012 * one;
+vec3 scene(){ vec4 what = still(); vec2 at = artAt(v), p = vec2(at.x * ART, at.y); vec3 c = what.rgb; float a = what.a, water = step(abs(a - .4), .06); vec4 m = texture2D(flow, at); vec2 run = (m.rg * 255. - 128.) / 127. * max(step(.94, a), water), one = max(asp / ART, 1.) * vec2(1. / asp, 1.);
+  float gust = tn(vec2(p.x * 1.6 - t * .30, 3.5)) - .5, wind = m.b * (.55 * sin(t * .785398 + p.x * 5. + p.y * 3.) + 1.5 * gust); vec2 s = v + vec2(wind, .22 * abs(wind)) * .012 * one;
   if (dot(run, run) > .0004) { // the paint runs a little way and starts again; two that take turns, each unseen when it jumps back
-    float k = t / 9. + .35 * tn(p * 5.), x = fract(k), y = fract(k + .5); vec2 d = run * .060 * one; c = mix(paint(s - d * (x - .5), a, c), paint(s - d * (y - .5), a, c), smoothstep(.15, .85, abs(x * 2. - 1.))); } else if (m.b > .01) c = paint(s, a, c);
+    float k = t / (water > .5 ? 9. : 24.) + .35 * tn(p * 5.), x = fract(k), y = fract(k + .5); vec2 d = run * .060 * one; c = mix(paint(s - d * (x - .5), a, c), paint(s - d * (y - .5), a, c), smoothstep(.15, .85, abs(x * 2. - 1.))); } else if (m.b > .01) c = paint(s, a, c);
   float spark = tn(p * 26. + vec2(t * .5, -t * .32)) * .7 + .3 * sin(t * .9 + p.x * 61. + p.y * 37.); c *= 1. + m.a * (.30 * spark - .04); c += texture2D(lamps, at).rgb * (.34 + .05 * sin(t * .55 + p.x * 9.)) * smoothstep(.98, .72, a);
   c = pass(c, p, a); return falls(c, p); }
 `;
-  const PLACE_CLEAR = `const float AIR = 0.;
+  const PLACE_CLEAR = `const float AIR = 0., BRUSH = 1.;
 vec3 falls(vec3 c, vec2 p){ return c; }
 vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
-  const SCENE_PNIGHT = sceneCity('pnight', '.668', CITY_NO_LIGHTS, PLACE_CLEAR, CITY_STILL, PLACE_FLOWS);
+  // The cat of Painted night breathes, turns her head a very little, and now and then an ear twitches. She is moved by a point or two within her
+  // own outline (0 in the mask); the wall under her and all behind her stay where they are. CAT: the middle of her body, and of her head.
+  const PNIGHT_CAT = `const vec4 CAT = vec4(.496, .800, .506, .696);
+vec3 cat_(vec3 c, vec2 p, float a){ if (abs(p.x - CAT.x) > .10 || p.y < .615 || p.y > .862) return c; float breath = sin(t * 1.256637), head = smoothstep(CAT.w + .045, CAT.w + .010, p.y), u = fract(t / 16.) * 16.; vec2 d = vec2(0.);
+  d.x += (p.x - CAT.x) / .050 * .0019 * breath * exp(-pow((p.y - CAT.y) / .036, 2.)) * smoothstep(.100, .062, abs(p.x - CAT.x)); d.y -= .0011 * breath * smoothstep(CAT.y + .03, CAT.y - .05, p.y); d.x += (.0028 * sin(t * .314159) + .0014 * sin(t * .785398 + 1.)) * head;
+  float ear = smoothstep(CAT.w - .012, CAT.w - .056, p.y) * smoothstep(.004, .022, p.x - CAT.z), flick = smoothstep(9., 9.10, u) * smoothstep(9.42, 9.16, u) + .7 * smoothstep(9.62, 9.72, u) * smoothstep(10.1, 9.78, u); d += vec2(.0085, .0050) * ear * flick;
+  vec2 s = onScreen(p - d); vec4 q = texture2D(base, vec2(s.x, 1. - s.y)); return mix(c, q.rgb, max(smoothstep(.2, .05, a), smoothstep(.2, .05, q.a))); }`;
+  const SCENE_PNIGHT = sceneCity('pnight', '.668', CITY_NO_LIGHTS, PLACE_CLEAR, `${CITY_STILL}
+${PNIGHT_CAT}`, PLACE_FLOWS.replace('c = pass(c, p, a);', 'c = pass(cat_(c, p, a), p, a);'));
   const SCENE_PRIVER = sceneCity('priver', '(x > .600 ? .590 + (x - .600) * .3229 : .608 + .030 * smoothstep(.56, -.05, x))', CITY_NO_LIGHTS, PLACE_CLEAR, CITY_STILL, PLACE_FLOWS);
   const SCENE_VALLEY = sceneCity('valley', '.9', CITY_NO_LIGHTS, PLACE_CLEAR, CITY_STILL, VALLEY_BODY);
   const SCENE_OASIS = sceneCity('oasis', '.722', CITY_NO_LIGHTS, PLACE_CLEAR, CITY_STILL, OASIS_BODY);
@@ -31886,7 +31953,7 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
   const SCENE_RAIN = sceneCity('rain', '.6', CITY_NO_LIGHTS, PLACE_CLEAR, CITY_STILL, TOWN_BODY);
   // Firefly meadow: seeds in the air by day, and slow shadows of clouds; at night the fireflies, each on a small round of its own, which light
   // up and go out again over some seconds, never all at once
-  const MEADOW_AIR = `const float AIR = 0.;
+  const MEADOW_AIR = `const float AIR = 0., BRUSH = 0.;
 vec3 falls(vec3 c, vec2 p){ float a = still().a, ground = smoothstep(.80, .74, a), cloud = tn(vec2(p.x * 1.5 - t * .010, p.y * 4.4)) * .68 + tn(vec2(p.x * 4.1 - t * .019, p.y * 11.)) * .32; c *= 1. - .17 * day * smoothstep(.46, .70, cloud) * ground;
   float mist = tn(vec2(p.x * 2.1 - t * .011, p.y * 18. + 2.)) * .62 + tn(vec2(p.x * 5.4 - t * .018, p.y * 40.)) * .38; c = mix(c, mix(c1, vec3(1.), .10 + .30 * day), smoothstep(.36, .80, mist) * exp(-pow((p.y - .598) / .022, 2.)) * mix(.55, .42, day) * smoothstep(.3, .6, a));
   for (int i = 0; i < 5; i++) { float k = float(i), z = k / 4., w = mix(.062, .21, z * z + .1 * z); vec2 q = vec2(p.x + k * 3.7, p.y - .5) / w; q.y += h(vec2(floor(q.x), k + 60.)); vec2 id = floor(q); float u = h(id + k * 17.), e = h(id + k * 31. + 5.), o = h(id + k * 47. + 9.); float base = .5 + (id.y + .5 - h(vec2(id.x, k + 60.))) * w, here = step(mix(.575, .60, z), base) * step(base, mix(.640, .96, z)) * step(day > .5 ? .66 : .24 + .16 * z, e); if (here < .5) continue;
@@ -31963,10 +32030,21 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
   // the spring is drawn towards, so nothing ever starts again from nought or jumps. It is worked out
   // on every frame the screen shows, whatever its rate.
   const rubber = (pull, most, soft) => Math.sign(pull) * most * (1 - Math.exp(-Math.abs(pull) / soft)); // stiffer the further it is pulled
+  // A box that is cut off by clip-path takes the blur away from everything in it that is see-through: the browser then
+  // blurs only what is inside the box. So where the page holds such parts it is not cut off (3.7.2), and slides under the
+  // title bar instead. (In the Control Centre only the sheet behind the scrolled tiles is blurred.)
+  const BOUNCE_SOFT = '.hd-card, .hd-hero, .dt-panel, .hd-find, .web-bar, .hd-act, .pj-strip';
+  function bounceClip(n) {
+    if (n.id !== 'view') return true;
+    const some = n.querySelector(BOUNCE_SOFT), s = some && getComputedStyle(some);
+    return !s || (s.backdropFilter || s.webkitBackdropFilter || 'none') === 'none';
+  }
   function bounceOn(n) {
     if (feel.bounce && feel.bounce.n === n) return feel.bounce;
     bounceEnd();
     const b = (feel.bounce = { n, x: 0, v: 0, pull: 0, held: false, wheel: 0, last: 0, raf: 0 });
+    b.clip = bounceClip(n);
+    if (!b.clip && n.id === 'view') document.body.classList.add('view-bounce');
     n.style.willChange = 'transform'; // a layer of its own meanwhile: moving it paints nothing
     return b;
   }
@@ -31975,7 +32053,7 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
     if (!b) return;
     cancelAnimationFrame(b.raf);
     feel.bounce = null;
-    b.n.style.transform = ''; b.n.style.willChange = ''; b.n.style.clipPath = '';
+    b.n.style.transform = ''; b.n.style.willChange = ''; b.n.style.clipPath = ''; document.body.classList.remove('view-bounce');
   }
   function bounceRun(b) {
     if (b.raf) return;
@@ -32000,7 +32078,7 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
       }
       b.n.style.transform = `translate3d(0, ${b.x.toFixed(2)}px, 0)`;
       // cut off where the box really ends, or it would slide over the bar above it or the one below
-      b.n.style.clipPath = b.x < 0 ? `inset(${(-b.x).toFixed(2)}px 0 0 0)` : `inset(0 0 ${b.x.toFixed(2)}px 0)`;
+      if (b.clip) b.n.style.clipPath = b.x < 0 ? `inset(${(-b.x).toFixed(2)}px 0 0 0)` : `inset(0 0 ${b.x.toFixed(2)}px 0)`;
       if (!b.held) b.raf = requestAnimationFrame(step);
     };
     b.raf = requestAnimationFrame(step);
@@ -32666,8 +32744,12 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
     act('clock', 'clock', 'Alarms', () => openAlarms(true, 'alarms'));
     act('task', 'task', taskManagerName(), () => openTaskManager());
     act('lock', 'lock', 'Lock Helium', () => lockNowAction());
-    pop.replaceChildren(...sysTiles(tile), switches, focus, music, looks, acts);
-    pop.classList.toggle('tall', pop.scrollHeight > window.innerHeight - 74); // then it scrolls
+    // the sheet behind the tiles (#cc-pop::before) does not scroll: only .cc-scroll does. So the blur stays as it is while
+    // the tiles move (3.7.2)
+    let box = pop.querySelector('.cc-scroll');
+    if (!box) { box = el('div', 'cc-scroll'); pop.replaceChildren(box); }
+    box.replaceChildren(...sysTiles(tile), switches, focus, music, looks, acts);
+    pop.classList.toggle('tall', box.scrollHeight > window.innerHeight - 74); // then it scrolls
     const back = key && pop.querySelector(`[data-cc="${key}"]`);
     if (back) back.focus();
   }
@@ -33025,7 +33107,7 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
   async function qlPdf(it, body, still) {
     const pdfjs = await pdfLoadLib();
     if (!still()) return;
-    const task = pdfjs.getDocument({ url: api.libraryUrl(it.file), cMapUrl: `${PDF_DIR}cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDF_DIR}standard_fonts/`, wasmUrl: `${PDF_DIR}wasm/`, isEvalSupported: false });
+    const task = pdfjs.getDocument({ url: api.libraryUrl(it.file), ...pdfParts() });
     task.onPassword = () => { task.destroy().catch(() => {}); };
     ql.task = task;
     let doc;

@@ -28,6 +28,9 @@
     habits: ['Habits', '#4ccfc6', '#168f92', 'M19 8a8 8 0 1 0 1 4M20 4v4.500h-4.500M8.500 12l2.500 2.500 4.500-5'],
     news: ['News', '#ff8f9f', '#d83a5b', 'M5 5h11v14H6.500A1.500 1.500 0 0 1 5 17.500zM16 9h3v8.500a1.500 1.500 0 0 1-3 0M8 9h5M8 12.500h5M8 16h3'],
     status: ['At a glance', '#8aa0c4', '#4d6187', 'M5 16a7 7 0 1 1 14 0M12 16l3.500-4.500M8 19h8'],
+    clock: ['Clock', '#8f9bff', '#4a55c8', 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 7.500V12l3 2'],
+    controls: ['Controls', '#a6adba', '#626b7c', 'M4 8h9M17 8h3M4 16h3M11 16h9M15 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM9 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z'],
+    mixer: ['Sound mixer', '#58c7f3', '#1f7fd1', 'M4 10v4h3.500L12 18V6L7.500 10zM15.500 9.500a3.500 3.500 0 0 1 0 5M17.800 7a7 7 0 0 1 0 10'],
   };
   function appIcon(id, cls = '') {
     const [, a, b, d] = APP_ICONS[id] || APP_ICONS.desktop;

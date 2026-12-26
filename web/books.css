@@ -6,6 +6,7 @@
 .lit-switch button:focus-visible, .bw:focus-visible .bw-cover, .bw-sub:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .bw-body { padding: 10px 22px 48px; }
 .bw-h { margin: 14px 0 10px; font-size: 15px; }
+.bw-head { flex-wrap: wrap; }
 .bw-head strong { font-size: 15px; margin-right: auto; }
 .bw-note { max-width: 70ch; margin-top: 26px; }
 .bw-what { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.35; margin-top: 1px; }
@@ -46,3 +47,5 @@ body:not(.calm) .bw-ghost { animation: bw-wait 1.3s ease-in-out infinite alterna
 .bw-about { margin: 12px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); max-height: 9em; overflow: auto; user-select: text; overflow-wrap: anywhere; }
 .bw-why { margin: 10px 0 0; font-size: 12.5px; color: #f0a35a; }
 .bw-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.bw-kind button { font-size: 12px; padding: 3px 10px; font-variant-numeric: tabular-nums; }
+.bw-only { margin: 2px 0 8px; }

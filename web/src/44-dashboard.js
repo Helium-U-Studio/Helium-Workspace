@@ -24,7 +24,7 @@
   }
 
   function hdCard(id, title, icon, open, ...body) {
-    const c = el('section', `hd-card hd-${id}`);
+    const c = el('section', `hd-card hd-${id === 'clock' ? 'faces-card' : id}`); // .hd-clock is the large time at the top: its see-through letters are not for this card
     c.dataset.card = id;
     const head = el('div', 'hd-head');
     head.append(APP_ICONS[id] ? appIcon(id, 'hd-ic') : el('span', 'hd-ic', icon), el('h3', null, title));
@@ -41,7 +41,7 @@
   }
   // the clock from Widgets, and the places of the world clock beside it
   function hdClockCard() {
-    const row = el('div', 'hd-faces'); row.append(clockWidget());
+    const row = el('div', 'hd-faces'), here = el('span', 'wg-city'); here.append(clockWidget(), el('b', null, 'Here')); row.append(here); // built like the others, so that all stand in one line
     for (const [name, , tz] of savedCities().slice(0, 3)) { const c = el('span', 'wg-city'); c.append(clockFace('lines', tz), el('b', null, name)); row.append(c); }
     return hdCard('clock', 'Clock', '◷', null, row);
   }

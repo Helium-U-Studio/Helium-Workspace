@@ -12,6 +12,8 @@
 //! - `oapen`: the OAPEN Library: scholarly books that are open access. PDF or EPUB.
 //! - `wikisource`: books typed out by volunteers, made into EPUB by Wikimedia's own exporter.
 //!
+//! Six more collections, three of them only to read online, are in `bookmore.rs` (3.7.2).
+//!
 //! Threads: every function blocks on the network; the command runs it off the window's thread.
 
 use crate::online::{
@@ -488,7 +490,8 @@ pub fn find(ask: &Ask) -> Result<Value, String> {
             let more = reply.pointer("/continue/sroffset").is_some();
             (parse_wikisource(&reply), more)
         }
-        _ => return Err("That source is not known.".into()),
+        other => crate::bookmore::find(other, &words, &subject, page)
+            .unwrap_or_else(|| Err("That source is not known.".into()))?,
     };
     Ok(json!({ "source": ask.source, "items": items, "more": more }))
 }

@@ -5,6 +5,14 @@
     for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
     return e;
   };
+  // The face of a button that makes something larger and brings it back (3.7.2): arrows outwards while it is
+  // small, inwards while it is large, with a name that says what a press does.
+  const SIZE_ARROWS = { out: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7', in: 'M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7' };
+  function sizeArrows(b, large, name) {
+    const svg = svgEl('svg', { viewBox: '0 0 24 24', width: '15', height: '15', 'aria-hidden': 'true' });
+    svg.append(svgEl('path', { d: SIZE_ARROWS[large ? 'in' : 'out'], fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    b.replaceChildren(svg); b.title = name; b.setAttribute('aria-label', name); b.dataset.size = large ? 'in' : 'out';
+  }
   // A smooth curve from the edge of one note to the edge of another, like a node graph
   function linkPath(a, b, toPoint) {
     const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 };

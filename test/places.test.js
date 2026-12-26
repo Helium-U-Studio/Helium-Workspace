@@ -32,14 +32,14 @@ test('nobody is in them: no person in what is drawn, nor in the names of what pa
   for (const f of files) fs.readFileSync(path.join(web, f), 'utf8').split('\n').forEach((line, i) => { const m = word.exec(line.replace(fine, '')); assert.ok(!m, `${f}:${i + 1}: ${m && m[0]}`); });
   for (const name of Object.keys(C.CELLS)) assert.ok(!word.test(name.replace(/_/g, ' ')), name);
 });
-// at night nothing passes by in these two: the river and the mist move, and the fireflies, which are in their shaders
-const SHADERS = { 'valley night': ['76h-scene-ocean.js', 'VALLEY_BODY'], 'meadow night': ['76k-scene-places.js', 'MEADOW_AIR'] };
+// nothing passes by in these: the river and the mist move, the fireflies, and the painted sky, which are in their shaders
+const SHADERS = { 'valley night': ['76h-scene-ocean.js', 'VALLEY_BODY'], 'meadow night': ['76k-scene-places.js', 'MEADOW_AIR'], 'plavender day': ['76k-scene-places.js', 'PLACE_FLOWS'], 'plavender evening': ['76k-scene-places.js', 'PLACE_FLOWS'], 'plavender night': ['76k-scene-places.js', 'PLACE_FLOWS'] };
 test('something moves in each, and slowly: 0.015 window heights a second at the most, birds 0.06', () => {
   for (const id of C.IDS) for (const mode of C.MODES) {
     let far = 0, turns = 0, swings = 0;
     for (let t = 0; t < C.ROUND * 4; t += 0.5) {
       const a = things(id, mode, t), b = things(id, mode, t + 0.5);
-      for (const p of a) { const q = b.filter((o) => o.name.replace(/\d$/, '') === p.name.replace(/\d$/, '') && Math.hypot(o.x - p.x, o.y - p.y) < 0.02).sort((o, w) => Math.hypot(o.x - p.x, o.y - p.y) - Math.hypot(w.x - p.x, w.y - p.y))[0]; if (!q) continue; const d = Math.hypot(q.x - p.x, q.y - p.y) * 2; if (p.how >= 4 && p.how < 7) swings = Math.max(swings, Math.abs(q.how - p.how)); assert.ok(d <= 0.0155, `${id} ${mode} ${p.name} at ${t}: ${d}`); far = Math.max(far, d); if (p.how >= 20) { const w = Math.abs(q.how - p.how); if (w < 3) { turns = Math.max(turns, w * 2 * p.tall / 2); assert.ok(w * 2 * p.tall / 2 <= 0.0155, `${id}: the ends of ${p.name}`); } } }
+      for (const p of a) { const q = b.filter((o) => o.name.replace(/\d+$/, '') === p.name.replace(/\d+$/, '') && Math.hypot(o.x - p.x, o.y - p.y) < 0.02).sort((o, w) => Math.hypot(o.x - p.x, o.y - p.y) - Math.hypot(w.x - p.x, w.y - p.y))[0]; if (!q) continue; const d = Math.hypot(q.x - p.x, q.y - p.y) * 2; if (p.how >= 4 && p.how < 7) swings = Math.max(swings, Math.abs(q.how - p.how)); assert.ok(d <= 0.0155, `${id} ${mode} ${p.name} at ${t}: ${d}`); far = Math.max(far, d); if (p.how >= 20) { const w = Math.abs(q.how - p.how); if (w < 3) { turns = Math.max(turns, w * 2 * p.tall / 2); assert.ok(w * 2 * p.tall / 2 <= 0.0155, `${id}: the ends of ${p.name}`); } } }
       const u = C.passers(id, mode, t).birds, v = C.passers(id, mode, t + 0.5).birds; for (let i = 0; i < 96; i += 4) if (u[i + 2]) assert.ok(Math.hypot(u[i] - v[i], u[i + 1] - v[i + 1]) * 2 <= 0.06, `${id} ${mode}: a bird at ${t}`);
     }
     const own = SHADERS[`${id} ${mode}`]; if (own) { const src = fs.readFileSync(path.join(__dirname, '..', 'web', 'src', own[0]), 'utf8'), i = src.indexOf(`const ${own[1]} = \``); assert.ok(i > 0 && /\bt \* \(?\./.test(src.slice(i, src.indexOf('`;', i))), `${id} ${mode}: its shader stands still`); continue; }
@@ -50,10 +50,21 @@ test('nothing appears or disappears in view: it comes and goes at an edge, behin
   const hidden = { oa: (p) => p.x < 0.27 || p.x > 1.40, pr: (p) => p.wide < 0.02, ra: (p) => p.wide < 0.02, pw: (p) => p.x < -.09 || p.x > 1.85 };
   for (const id of C.IDS) for (const mode of C.MODES) { let was = null; for (let t = 0; t < C.ROUND * 4; t += 0.25) {
     const now = things(id, mode, t), out = (p) => p.x + p.wide / 2 < 0.004 || p.x - p.wide / 2 > C.WIDE - 0.004 || p.y - p.tall > 0.99 || (hidden[p.name.slice(0, 2)] || (() => false))(p);
-    if (was) for (const [one, two] of [[was, now], [now, was]]) for (const p of one) if (!two.some((q) => q.name.replace(/\d$/, '').slice(0, 5) === p.name.replace(/\d$/, '').slice(0, 5) && Math.hypot(q.x - p.x, q.y - p.y) < 0.012) && !out(p)) assert.fail(`${id} ${mode}: ${p.name} at ${t}: ${p.x.toFixed(3)}, ${p.y.toFixed(3)}`);
+    if (was) for (const [one, two] of [[was, now], [now, was]]) for (const p of one) if (!two.some((q) => q.name.replace(/\d+$/, '').slice(0, 5) === p.name.replace(/\d+$/, '').slice(0, 5) && Math.hypot(q.x - p.x, q.y - p.y) < 0.012) && !out(p)) assert.fail(`${id} ${mode}: ${p.name} at ${t}: ${p.x.toFixed(3)}, ${p.y.toFixed(3)}`);
     was = now;
   } }
 });
+test('buildings stand still (3.7.2): only a painted sky and water run, and nothing in front of them', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'web', 'src', '76k-scene-places.js'), 'utf8'), flows = src.slice(src.indexOf('const PLACE_FLOWS'), src.indexOf('const PLACE_CLEAR'));
+  assert.match(flows, /run[^;]*\* max\(step\(\.94, a\), water\)/); assert.match(flows, /water = step\(abs\(a - \.4\), \.06\)/);
+});
+test('a camel keeps its load for the whole way (3.7.2: they flashed), and no picture of a step is missing', () => {
+  const load = (t) => things('oasis', 'day', t).map((p) => p.name.replace(/\d+$/, '')).sort().join(); const seen = new Set();
+  for (let t = 40; t < 60; t += 0.05) { const line = load(t); assert.ok(line.split(',').length === 6, `${t}: ${line}`); seen.add(line); }
+  assert.deepEqual([...seen], ['oa_a,oa_a,oa_a,oa_a,oa_b,oa_c']);
+  for (const n of 'abc') for (let i = 0; i < 24; i++) assert.ok(C.CELLS[`oa_${n}${i}`], `oa_${n}${i}`);
+});
+test('no fish in the garden and no swans in Drammen', () => { for (const name of Object.keys(C.CELLS)) assert.ok(!/^(dr_sw|dr_cyg|bl_carp|bl_koi)/.test(name), name); for (const mode of C.MODES) for (let t = 0; t < 320; t += 5) assert.ok(!things('drammen', mode, t).some((p) => /swan|cygnet/.test(p.name))); });
 test('near hides far: camels only on the far ridge and small, the eagle only before the sky', () => {
   let most = 0; for (let t = 0; t < 320; t += 1) { const line = things('oasis', 'evening', t); most = Math.max(most, line.length); for (const p of line) { assert.equal(p.how, 10); assert.ok(p.tall < 0.03 && p.y > 0.49 && p.y < 0.56, `${p.x} ${p.y}`); } } assert.equal(most, 6);
   for (let t = 0; t < 320; t += 1) { const all = things('valley', 'day', t), eagle = all.find((p) => p.name === 'va_eagle'); assert.equal(eagle.how, 10); assert.ok(eagle.wide < 0.05); }

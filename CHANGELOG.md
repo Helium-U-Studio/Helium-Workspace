@@ -2,6 +2,27 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.7.2 — 2026-12-26
+### Added
+- **Six more book collections in Library › Online.** To download: OpenStax textbooks, the Wellcome Collection (medicine and its history) and the Library of Congress. To read online: NCBI Bookshelf (medicine and life sciences), Wikibooks and the National Library of Norway. Needs internet to search.
+- **Books you can only read online are marked “Read online”.** They open inside Helium, like papers do. Buttons above the results show all books, only those to download, or only those to read online.
+### Changed
+- **Eleven living backgrounds have more depth**: light and shade, real sizes, and shadows where things stand. Rainy town has a new church on its square, and its puddles show the same sky and houses everywhere. The great mountain in Blossom garden has a natural top. The rug in Desert oasis lies in folds.
+- **Calmer movement.** The painted skies flow more slowly, the boat in Painted night takes its time, and lanterns and ducks drift gently. Lavender hills no longer sways so much.
+- **The cat in Painted night is alive**: she breathes, turns her head a little and moves her tail softly.
+- **River lights, Lavender hills and Wheat field have a softer sky**, in the same strokes as the rest of the picture. Wheat field has a moon at night.
+- **New trees in Lantern lake.**
+### Fixed
+- **Scanned books were blank pages.** All of them open now, also ones you have already downloaded.
+- **Houses moved a little in the painted backgrounds.** Buildings stand still now.
+- **Camels flashed** in Desert oasis: each keeps its own load now.
+- **Reflections**: they belong to what stands above them, in Rainy town and River lights. The trees and street lamps of River lights stand on the ground.
+- **The Clock card on the Desktop**: every clock is round and in line, its symbol sits in the middle, and the names of the cities can be read.
+- **The Control Centre turned see-through while you scrolled it.** What is behind it stays blurred now, and in Water its eight round buttons have a surface of their own, so that they are easy to see.
+- **The arrows for larger and smaller**: they point inwards when a game, or a page on its own, is large already.
+### Removed
+- The swans in Drammen and the fish in Blossom garden.
+
 ## 3.7.1 — 2026-12-25
 ### Added
 - **Damascus, a new living background.** The old city from a roof terrace: the Umayyad Mosque, the citadel and Mount Qasioun, by day, at sunset and at night. The flag of Syria waves, lanterns sway, jasmine falls, and a cat moves her tail now and then. A kite is up until dark.

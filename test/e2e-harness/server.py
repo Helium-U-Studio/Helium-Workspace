@@ -307,6 +307,49 @@ def _wikisource(h, q):
     return h.send_json({"query": {"search": [{"title": "The Yellow Wallpaper", "pageid": 5, "snippet": "The Yellow Wallpaper (1892) by\u00a0Charlotte Gilman 5The story"}, {"title": "The Yellow Wallpaper/Part 1", "pageid": 6}]}})
 
 
+# the six collections of 3.7.2 (src-tauri/src/bookmore.rs)
+@get("/wellcome")
+def _wellcome(h, q):
+    scan = lambda lic: [{"locations": [{"url": "https://iiif.wellcomecollection.org/presentation/v2/b1", "license": {"id": lic}, "locationType": {"id": "iiif-presentation"}, "accessConditions": [{"status": {"id": "open"}}]}]}]
+    return h.send_json({"results": [{"id": "w1", "title": "The origin of herbs / by A. Grower", "contributors": [{"agent": {"label": "Ann Grower"}}], "production": [{"dates": [{"label": "[1701?]"}]}], "items": scan("pdm")},
+                                    {"id": "w2", "title": "Still in copyright", "items": scan("inc")}]})
+
+
+@get("/loc")
+def _loc(h, q):
+    if q["fa"][0] != "partof:selected digitized books":
+        return h.send(400, "only the books it scanned")
+    return h.send_json({"pagination": {"next": None}, "results": [{"url": "https://www.loc.gov/item/1/", "title": "A family physician", "date": "1869", "access_restricted": False, "contributor": ["goodman, j."], "resources": [{"pdf": "https://tile.loc.gov/a/b.pdf"}]}]})
+
+
+@get("/openstax")
+def _openstax(h, q):
+    return h.send_json({"meta": {"total_count": 1}, "items": [{"meta": {"slug": "microbiology"}, "title": "Microbiology", "book_state": "live", "publish_date": "2016-11-01", "authors": [{"value": {"name": "Nina Parker, Ph.D."}}], "high_resolution_pdf_url": "https://assets.openstax.org/m.pdf", "webview_rex_link": "https://openstax.org/books/microbiology/pages/1-introduction"}]})
+
+
+@get("/bookshelf")
+def _bookshelf(h, q):
+    return h.send_json({"esearchresult": {"count": "2", "idlist": ["1", "2"]}})
+
+
+@get("/bookshelf-books")
+def _bookshelf_books(h, q):
+    one = {"bookaccessionid": "NBK7627", "bookinfo": "<Info><Citation><MainRecord><Title>A chapter.</Title></MainRecord><ParentRecord><Title>Medical Microbiology.</Title><Contributors>Baron S, editor.</Contributors><PublicationStatement>Galveston; 1996.</PublicationStatement></ParentRecord></Citation></Info>"}
+    return h.send_json({"result": {"1": one, "2": one}})
+
+
+@get("/wikibooks")
+def _wikibooks(h, q):
+    return h.send_json({"query": {"search": [{"title": "Cell Biology", "pageid": 75}, {"title": "Cell Biology/Glossary", "pageid": 76}]}})
+
+
+@get("/norway")
+def _norway(h, q):
+    if "contentClasses:publicdomain" not in q["filter"]:
+        return h.send(400, "only books out of copyright")
+    return h.send_json({"_links": {}, "_embedded": {"items": [{"accessInfo": {"isPublicDomain": True, "accessAllowedFrom": "EVERYWHERE"}, "metadata": {"title": "Peer Gynt", "creators": ["Ibsen, Henrik"], "identifiers": {"urn": "URN:NBN:no-nb_digibok_1"}, "originInfo": {"issued": "1867"}}}]}})
+
+
 @get("/pubmed/esearch.fcgi")
 def _esearch(h, q):
     return h.send_json({"esearchresult": {"count": "2", "idlist": ["1001", "1002"]}})

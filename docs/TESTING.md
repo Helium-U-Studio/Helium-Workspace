@@ -502,3 +502,13 @@ with the panel closed, and Task Manager must show no growth. Do the same with a 
   4. Open a PDF, press Read aloud, go to another section: it stops.
 - **By hand, backgrounds**: Desktop › Background. Choose each one in the light and in the dark theme. The picture is sharp, moves evenly, and nobody is in it. The computer's Task Manager shows the fast graphics card at work with Moving background on Smooth.
 - **Leaks**: choose all 22 backgrounds four times over. `heliumDiagnostics.city()` holds one painting at most, and memory settles after the second round.
+
+## 3.7.2: scanned books, more collections, depth
+- **Unit**: `test/pdf.test.js` (every reader hands pdf.js the same parts by full address; the decoders are in the app), `test/places.test.js` (buildings stand still, a camel keeps its load), `cargo test --bin calendar bookmore` (samples cut from real answers of 26 December 2026).
+- **In the app**: "PDF reader: scanned books show their pages (3.7.2)" (one page each as JPEG 2000, JBIG2 and fax), "Books (3.7.2)", "Games (3.7.0)" (which way the arrows point).
+- **By hand**:
+  1. Open a scanned book you downloaded earlier: its pages show.
+  2. Library › Online › Books: search for microbiology. Books come from OpenStax and NCBI Bookshelf among others. Press To read online, press one, press Read online: it opens inside Helium.
+  3. Desktop › Customise: turn the Clock card on and add a city. All clocks are round, in one line, and named.
+  4. Watch each painted background for a minute: no house moves.
+- **Leaks**: open and close a scanned book 50 times. `heliumDiagnostics.pdf()` is null after each, and memory settles after the first few.

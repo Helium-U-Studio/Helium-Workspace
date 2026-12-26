@@ -8,6 +8,7 @@
 mod aloud;
 mod audio;
 mod backup;
+mod bookmore;
 mod books;
 mod bytecode;
 mod code;

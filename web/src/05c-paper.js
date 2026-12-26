@@ -145,15 +145,17 @@
     aa.setAttribute('aria-haspopup', 'dialog');
     const side = paperBtn('btn ghost paper-sideb', '☰', 'Show or hide what is beside the page', () => { setDocLook({ side: !docLook().side }); mark(); });
     const mark = () => side.setAttribute('aria-pressed', String(docLook().side));
-    const focus = paperBtn('btn ghost paper-focusb', '⛶', 'Only the page (press again, or Esc, to come back)', () => paperFocus());
+    const focus = paperBtn('btn ghost paper-focusb', '', 'Only the page', () => paperFocus()); arrowsFor(focus, document.body.classList.contains('doc-focus'));
     focus.setAttribute('aria-pressed', String(document.body.classList.contains('doc-focus')));
     mark();
     return [...(ribbon ? [paperBtn('btn ghost paper-markb', '🔖', 'Put a bookmark where you are reading', ribbon)] : []), aa, side, focus];
   }
   // styles.css hides the rest only while there is a sheet (:has), so nothing can stay hidden without one
+  // the button's arrows point outwards while it makes the page larger, inwards while it brings the rest back
+  const arrowsFor = (b, on) => sizeArrows(b, on, on ? 'Show everything again (Esc)' : 'Only the page');
   function paperFocus(on = !document.body.classList.contains('doc-focus')) {
     document.body.classList.toggle('doc-focus', on);
-    const b = $('.paper-focusb'); if (b) b.setAttribute('aria-pressed', String(on));
+    const b = $('.paper-focusb'); if (b) { b.setAttribute('aria-pressed', String(on)); arrowsFor(b, on); }
     if (wall.gl) wallLater();
   }
   // Follows the reading: the line at the top, the heading you are under, and how long is left. One frame at

@@ -1,1 +1,1 @@
-pdf.js 6.5.438 (pdfjs-dist), Apache-2.0, from npm. Copied unchanged: build/pdf.min.mjs, build/pdf.worker.min.mjs, standard_fonts/, cmaps/, and the no-WebAssembly fallbacks for JPEG 2000 and JBIG2 images. See LICENSE.
+pdf.js 6.5.438 (pdfjs-dist), Apache-2.0, from npm. Copied unchanged: build/pdf.min.mjs, build/pdf.worker.min.mjs, standard_fonts/, cmaps/, and wasm/: the decoders for JPEG 2000, JBIG2 and fax images (scanned books), as WebAssembly and as the plain JavaScript that pdf.js falls back to. See LICENSE.

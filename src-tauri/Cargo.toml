@@ -1,6 +1,6 @@
 [package]
 name = "calendar"
-version = "3.7.1"
+version = "3.7.2"
 edition = "2021"
 description = "Helium Workspace by Helium U Studios"
 authors = ["Helium U Studios"]

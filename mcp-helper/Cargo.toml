@@ -3,7 +3,7 @@
 # Helium wrote to mcp.json in the data folder and passes MCP tool calls to 127.0.0.1.
 [package]
 name = "helium-mcp"
-version = "3.7.1"
+version = "3.7.2"
 edition = "2021"
 publish = false
 license = "MIT"

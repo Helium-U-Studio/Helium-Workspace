@@ -60,10 +60,21 @@
   // the spring is drawn towards, so nothing ever starts again from nought or jumps. It is worked out
   // on every frame the screen shows, whatever its rate.
   const rubber = (pull, most, soft) => Math.sign(pull) * most * (1 - Math.exp(-Math.abs(pull) / soft)); // stiffer the further it is pulled
+  // A box that is cut off by clip-path takes the blur away from everything in it that is see-through: the browser then
+  // blurs only what is inside the box. So where the page holds such parts it is not cut off (3.7.2), and slides under the
+  // title bar instead. (In the Control Centre only the sheet behind the scrolled tiles is blurred.)
+  const BOUNCE_SOFT = '.hd-card, .hd-hero, .dt-panel, .hd-find, .web-bar, .hd-act, .pj-strip';
+  function bounceClip(n) {
+    if (n.id !== 'view') return true;
+    const some = n.querySelector(BOUNCE_SOFT), s = some && getComputedStyle(some);
+    return !s || (s.backdropFilter || s.webkitBackdropFilter || 'none') === 'none';
+  }
   function bounceOn(n) {
     if (feel.bounce && feel.bounce.n === n) return feel.bounce;
     bounceEnd();
     const b = (feel.bounce = { n, x: 0, v: 0, pull: 0, held: false, wheel: 0, last: 0, raf: 0 });
+    b.clip = bounceClip(n);
+    if (!b.clip && n.id === 'view') document.body.classList.add('view-bounce');
     n.style.willChange = 'transform'; // a layer of its own meanwhile: moving it paints nothing
     return b;
   }
@@ -72,7 +83,7 @@
     if (!b) return;
     cancelAnimationFrame(b.raf);
     feel.bounce = null;
-    b.n.style.transform = ''; b.n.style.willChange = ''; b.n.style.clipPath = '';
+    b.n.style.transform = ''; b.n.style.willChange = ''; b.n.style.clipPath = ''; document.body.classList.remove('view-bounce');
   }
   function bounceRun(b) {
     if (b.raf) return;
@@ -97,7 +108,7 @@
       }
       b.n.style.transform = `translate3d(0, ${b.x.toFixed(2)}px, 0)`;
       // cut off where the box really ends, or it would slide over the bar above it or the one below
-      b.n.style.clipPath = b.x < 0 ? `inset(${(-b.x).toFixed(2)}px 0 0 0)` : `inset(0 0 ${b.x.toFixed(2)}px 0)`;
+      if (b.clip) b.n.style.clipPath = b.x < 0 ? `inset(${(-b.x).toFixed(2)}px 0 0 0)` : `inset(0 0 ${b.x.toFixed(2)}px 0)`;
       if (!b.held) b.raf = requestAnimationFrame(step);
     };
     b.raf = requestAnimationFrame(step);

@@ -57,7 +57,8 @@ flowchart LR
 | `synth.rs` | sample generation; pure, no I/O | allocate per sample |
 | `hangprobe.rs` | Windows-only stack snapshot of the window thread | run unless the window is frozen |
 | `search.rs` | the full-text index (`index.sqlite`), its one writer thread, queries | be treated as a source of truth |
-| `books.rs` | free books (3.7.0): one page of results from one of five collections, reduced to the same shape as `online.rs` | ask while the online library is off (the page does not call it); download: that is `online.rs` |
+| `books.rs` | free books (3.7.0): one page of results from one collection, reduced to the same shape as `online.rs`; five of them itself | ask while the online library is off (the page does not call it); download: that is `online.rs` |
+| `bookmore.rs` | six more collections (3.7.2, decision 074): three with files, three only to read on their page (`access: "online"`, no file) | give a file link unless its licence or its library lets anyone keep it |
 | `online.rs` | the online library: one search per source, replies reduced to one result shape with an access label, downloads checked and saved through `library.rs` | run unless the page asks; send anything but the search words; pass a non-https address on |
 | `player.rs` | the separate YouTube player process: claiming the start request, the local token-checked connection, the player window | let anything but YouTube's embed address load, or listen beyond 127.0.0.1 |
 | `stt.rs` | offline speech-to-text: finds the model, the checked one-time download, whisper.cpp jobs with a stop flag, the CPU check (docs/SPEECH.md) | keep the model loaded between jobs |
@@ -454,28 +455,32 @@ The terminal launcher (`open_terminal`) spawns PowerShell by its full system pat
 command line and waits for the launcher on a short-lived thread. No text from the page or the
 data file reaches a shell.
 
-### Free books (3.7.0, decision 068)
-`28c-books.js` is the page (`bookUI` holds what was asked and found; nothing of it is saved), `books.rs` asks. Results go through `litClean`
+### Free books (3.7.0, decisions 068 and 074)
+`28c-books.js` is the page (`bookUI` holds what was asked and found; nothing of it is saved), `books.rs` asks, and for the six of 3.7.2 `bookmore.rs`. Results go through `litClean`
 like those of papers, downloads through the one Downloads list, so a book in the Library is an ordinary item with an `origin`.
 
 ```mermaid
 sequenceDiagram
   participant P as 28c-books.js
-  participant B as books.rs (async pool)
-  participant S as five collections
+  participant B as books.rs, bookmore.rs (async pool)
+  participant S as eleven collections
   participant D as 28b-downloads.js / online.rs
   P->>B: online_books(source, words or subject, page), once for each collection
   B->>S: one request each, at least 400 ms apart for the same one
   alt it answers
     S-->>B: JSON or a feed
-    B-->>P: items (only free ones), more?
-    P->>P: put up at once; the same book twice becomes one with a second link
+    B-->>P: items (with a file, or only a page), more?
+    P->>P: put up at once; the same book twice becomes one, and one with a file wins
   else no answer, an error, or no internet
     B-->>P: a sentence
     P->>P: shown by the collection's name; the others go on
   end
-  P->>D: Download (link, second links)
-  D->>D: checked to be a real PDF, EPUB or text, then into the Library
+  alt it has a file
+    P->>D: Download (link, second links)
+    D->>D: checked to be a real PDF, EPUB or text, then into the Library
+  else only to read online
+    P->>P: its page opens in Library › Browser
+  end
 ```
 
 A newer question raises `bookUI.seq`; answers to an older one are dropped.
@@ -1190,6 +1195,12 @@ the open document. After the text is read, the page sends it to `library_set_tex
 of the search index's fingerprint, so the index picks the text up. Leaving the Library, or
 opening another item, calls `pdfClose()`: the observer is disconnected, the pdf.js document and
 its worker are destroyed.
+
+**What pdf.js loads by itself** (`pdfParts()`, used by the reader and by Quick Look): letters of other alphabets (`cmaps/`), the standard fonts, and
+the decoders for scanned pages (`wasm/`: JPEG 2000, and JBIG2 with fax images). They are asked for by the worker, which reads a relative address from
+its own folder; until 3.7.2 the addresses were relative, nothing was found, and every scanned book was blank pages. They are full addresses
+now, and `test/pdf.test.js` holds that. Each decoder is there as WebAssembly (about six times faster on a large page) and as plain JavaScript, which pdf.js
+takes when WebAssembly is not allowed. A page that cannot be drawn says so.
 
 ## Speech to text
 
@@ -2033,7 +2044,7 @@ The colours come from `Cities.look`, not from `wall.js`, since painting and wate
 River lights, Hidden valley, Desert oasis, Sunflower mill, Firefly meadow, Lavender hills, Blossom garden, Rainy town and Wheat field. The worker loads
 it together with `brushes.js` (strokes along a direction, cut off where the colour changes; `flow`, the map the shader moves the paint by). Their
 shaders are put together in `76k-scene-places.js` by `sceneCity(id, shore, lights, falls, own, body)` from the cities' parts; what is their own
-lies in `76e` (petals and carp), `76f` (rain and puddles), `76h` (the river of the valley: the file keeps the name of the ocean it held in 3.7.0) and `76i`
+lies in `76e` (petals), `76f` (rain and puddles), `76h` (the river of the valley: the file keeps the name of the ocean it held in 3.7.0) and `76i`
 (the oasis). Their plan and rules: `docs/LIVING-BACKGROUNDS.md`.
 
 ```mermaid
@@ -2054,12 +2065,18 @@ flowchart LR
 
 A picture somebody likes must not change because something was added to it: what was added later throws dice of its own (`ownDice`).
 
-**What passes by (3.7.1, decision 070).** Boats, swans, an airship, a flag, a kite, lanterns and a cat's tail are small pictures on one sheet (`CELLS`, painted
+**What passes by (3.7.1, decision 070).** Boats, an airship, a flag, a kite, lanterns and a cat's tail are small pictures on one sheet (`CELLS`, painted
 with the city, sent with colours already times their alpha). `Cities.passers(id, mode, t)` works out once a drawing where each is: up to 8 pictures
 and 24 birds, as uniforms. The shader's `pass()` looks a point up in the pictures it lies in, draws a ship's mirror image and wake on the water, bends
 the flag and the kite's tail, and hides all of it behind what stands in front (mask 0). Cars on a bridge are a formula of their own city
 (`traffic`). Everything is back where it was after `ROUND` (80) seconds. All waves come round an even number of times, so that a film of 40
 seconds in which only boats and the airship go twice as fast (`haste`) has no visible end.
+
+**Rules of the painted places (3.7.2).** Paint flows only in the sky (mask .94 and up) and in water (.4), so nothing that is built can move; the sky
+takes 24 seconds for what the water does in 9. `calmSky` is the soft sky of River lights, Lavender hills and Wheat field; sun, moon and stars are
+left out of the flow. How a thing passes by has two new kinds: 14, a tail that bends in one wave from its root (`tail_`, and `Cities.tail` for the outline
+that is tested), and 16, a mirror image that lies on the water by itself in brush strokes. A line of animals keeps one picture per load and per step.
+The cat of Painted night breathes in the shader (`cat_`), within her own outline.
 
 **The voice of Read aloud on Windows (3.7.1, decision 073).** The page asks for one sentence at a time (`aloud_say`), gets a WAV from Windows' own newer
 speech engine and plays it like any other sound. The sentence being read and the next one are kept, never more. Pause and Stop act on that
@@ -2222,6 +2239,9 @@ sequenceDiagram
 
 - `Kept` (in `AppState`) is all that lasts: the keep-awake thread, and which radios airplane mode turned off. Dropping it with
   the app ends keep awake. Radios stay as they are.
+- **Blur and scrolling (3.7.2)**: `clip-path`, `mask`, `filter` or `opacity` on a box takes away the blur of what is see-through in it, since the browser then blurs only
+  what is inside the box. The bounce (`77-feel.js`) cuts its box off with `clip-path`, so the tiles of the Control Centre lost theirs while it bounced. Now one
+  sheet that does not scroll (`#cc-pop`, in Water its `::before`) has the blur, and `.cc-scroll` with the tiles moves over it. `#view` is not cut off while it holds blurred cards (`bounceClip`).
 - `83-widget-faces.js` holds the list of widgets (`WIDGETS`) and which show (`widgetIds`). A clock's hands are CSS animations
   with a negative delay, so a clock has no timer.
 - `web/quotes.js` (pure, tested) picks the line of the day. Each has a source, or none, which shows as "attributed".

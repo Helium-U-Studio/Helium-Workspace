@@ -185,10 +185,11 @@ body.look-g .wg-head h3 { text-transform: none; letter-spacing: 0; font-size: 13
 /* ----- the Control Centre ----- */
 body.look-glass .cc-tile { border-radius: 14px; background: var(--c-fill); box-shadow: var(--c-edge); }
 /* Water: no box round them all. Every tile is a drop of its own */
-body.look-water #cc-pop { background: none; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0; gap: 12px; }
-body.look-water .cc-tile { border-radius: 28px; padding: 15px; background: color-mix(in srgb, var(--panel) var(--g-fill), transparent); box-shadow: var(--g-rim), 0 0 0 .5px #0000005c, 0 16px 34px -14px #000000b3; -webkit-backdrop-filter: blur(calc(var(--g-blur) * .8)) saturate(1.9) brightness(1.08); backdrop-filter: blur(calc(var(--g-blur) * .8)) saturate(1.9) brightness(1.08); }
-body.look-water .cc-act { color: #fff; text-shadow: 0 1px 4px #000000b3; } body.look-water.light .cc-act { color: var(--text); text-shadow: 0 1px 4px #fff; }
-body.look-water .cc-act .cc-dot { width: 52px; height: 52px; text-shadow: none; background: color-mix(in srgb, var(--panel) var(--g-fill), transparent); box-shadow: var(--g-rim), 0 0 0 .5px #0000005c, 0 10px 22px -10px #000000a6; }
+body.look-water #cc-pop { background: none; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: visible; } body.look-water .cc-scroll { padding: 2px; gap: 12px; }
+body.look-water #cc-pop.tall .cc-scroll { padding: 2px 14px 18px; margin: 0 -14px; -webkit-mask-image: linear-gradient(#000 calc(100% - 18px), transparent); mask-image: linear-gradient(#000 calc(100% - 18px), transparent); }
+body.look-water .cc-tile { border-radius: 28px; padding: 15px; background: color-mix(in srgb, var(--panel) var(--g-fill), transparent); box-shadow: var(--g-rim), 0 0 0 .5px #0000005c, 0 16px 34px -14px #000000b3; } /* what is behind them is blurred by the one sheet under them all */
+body.look-water .cc-acts { border-radius: 28px; padding: 13px 10px; background: color-mix(in srgb, var(--panel) var(--g-fill), transparent); box-shadow: var(--g-rim), 0 0 0 .5px #0000005c, 0 16px 34px -14px #000000b3; } body.look-water .cc-act { color: var(--text); }
+body.look-water .cc-act .cc-dot { width: 48px; height: 48px; background: color-mix(in srgb, var(--text) 17%, transparent); box-shadow: var(--c-edge); }
 body.look-water .cc-act .cc-dot svg { width: 22px; height: 22px; }
 body.look-water .cc-sw .cc-dot { width: 40px; height: 40px; box-shadow: var(--c-edge); background: var(--c-fill-2); } body.look-water .cc-sw.on .cc-dot, body.look-water .cc-round { background: linear-gradient(color-mix(in srgb, var(--accent) 80%, #fff), var(--accent)); box-shadow: inset 0 1.5px 1px #ffffffa6, inset 0 -1.5px 1px #ffffff4d; }
 
@@ -259,7 +260,7 @@ body.look-water #form :is(.pv-check, .row > .check):active input[type="checkbox"
 body.look-water #form .modal-foot { position: sticky; bottom: -20px; z-index: 3; margin: 0 -22px -20px; padding: 14px 22px 18px; background: linear-gradient(transparent, color-mix(in srgb, var(--panel) 97%, transparent) 34%); }
 body.look-water #form .modal-foot .btn { -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 /* Water: the page behind the tiles of the Control Centre steps back */
-body.look-water #cc-pop::before { content: ""; position: absolute; inset: -34px -60px -46px -46px; z-index: -1; border-radius: 60px; pointer-events: none; background: color-mix(in srgb, var(--bg) 42%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); mask-image: linear-gradient(to right, transparent, #000 46px, #000 calc(100% - 46px), transparent), linear-gradient(transparent, #000 34px, #000 calc(100% - 46px), transparent); mask-composite: intersect; }
+body.look-water #cc-pop::before { content: ""; position: absolute; inset: -34px -60px -46px -46px; z-index: -1; border-radius: 60px; pointer-events: none; background: color-mix(in srgb, var(--bg) 46%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.7); backdrop-filter: blur(24px) saturate(1.7); mask-image: linear-gradient(to right, transparent, #000 46px, #000 calc(100% - 46px), transparent), linear-gradient(transparent, #000 34px, #000 calc(100% - 46px), transparent); mask-composite: intersect; }
 
 /* ----- the calendar's small month, lists, ticks on a light page ----- */
 body.look-water .mini-grid button { border-radius: 99px; } body.look-water .mini-grid button.selected { box-shadow: inset 0 1.5px 1px #ffffffa6, inset 0 -1.5px 1px #ffffff4d; }
@@ -271,8 +272,8 @@ body.look-water .bl { border-radius: 26px; padding: 10px; border-color: transpar
 body.look-g .bl-add { border-radius: var(--c-r); }
 body.look-g.light input:is([type="checkbox"]:not(.switch input), [type="radio"]):not(:checked, :indeterminate) { box-shadow: inset 0 0 0 1px #0000003d, inset 0 1px 2px #0000001a; }
 body.look-g.light { --g-pop: 84%; }
-@media (min-height: 700px) { body.look-water #cc-pop:not(.tall) { overflow: visible; } }
-body.look-water #cc-pop.tall::before { content: none; } body.look-water .cc-sw { border-radius: 99px; }
+@media (min-height: 700px) { body.look-water #cc-pop:not(.tall) .cc-scroll { overflow: visible; } }
+body.look-water .cc-sw { border-radius: 99px; }
 body.look-g .widgets { top: 58px; right: 10px; bottom: 10px; border: 1px solid var(--g-line); border-radius: 20px; overflow: hidden; } body.look-water .widgets { border-radius: 40px; } body.look-water .widgets-head { padding: 18px 22px 8px; }
 
 /* ==================================================================================================
@@ -388,11 +389,11 @@ button.wg:hover { filter: brightness(1.07); } button.wg:focus-visible { outline:
 body:not(.calm) .editing .wg-slot:not(.lifted):not(.sizing) > .wg-sq { animation: wg-wobble .34s ease-in-out infinite alternate; } .editing .wg-slot:nth-child(odd) > .wg-sq { animation-delay: -.17s !important; } @keyframes wg-wobble { from { transform: rotate(-.7deg); } to { transform: rotate(.7deg); } }
 
 /* clock faces */
-.wg-clock { padding: 9px; justify-content: center; align-items: center; } .face { width: 100%; height: 100%; display: block; overflow: visible; }
+.wg-clock { padding: 9px; justify-content: center; align-items: center; } .face { width: 100%; height: 100%; display: block; overflow: visible; } .face:not(.face-clear) { border-radius: 50%; box-shadow: 0 2px 5px #00000040; }
 .face { --d: #fff; --i: #1c1c1e; --m: #8e8e93; --s: #ff9500; }
 .face-black { --d: #1c1c1e; --i: #fff; --m: #7d7d83; } .face-numbers { --d: #f2f2f7; } .face-lines { --d: #000; --i: #fff; --m: #6d6d72; --s: #ff453a; }
 .face-clear { --d: transparent; --i: var(--text); --m: color-mix(in srgb, var(--text) 45%, transparent); --s: var(--accent); }
-.f-dial { fill: var(--d); filter: drop-shadow(0 2px 5px #00000040); } .face-clear .f-dial { stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-width: 1.5; filter: none; }
+.f-dial { fill: var(--d); } .face-clear .f-dial { stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-width: 1.5; filter: none; }
 .f-hour { stroke: var(--i); stroke-width: 3.4; stroke-linecap: round; } .f-min { stroke: var(--m); stroke-width: 1.3; stroke-linecap: round; } .face-lines .f-hour { stroke-width: 5; }
 .f-num { fill: var(--i); font: 600 21px var(--font); font-variant-numeric: tabular-nums; } .face-numbers .f-num { font: 700 27px ui-rounded, "Segoe UI Variable Display", var(--font); }
 .f-hand line { stroke: var(--i); stroke-linecap: round; } .f-h line { stroke-width: 7.5; } .f-m line { stroke-width: 5.5; } .f-s line { stroke: var(--s); stroke-width: 2; } .f-hub { fill: var(--i); } .f-pin { fill: var(--s); stroke: var(--d); stroke-width: 1; }
@@ -410,7 +411,7 @@ body.calm .f-s { animation-timing-function: steps(60); }
 .sys-dial small { font-size: 11px; color: var(--muted); } .wg-next .sys-dial b { font-size: 25px; font-weight: 600; line-height: 1; }
 .wg-rings { padding: 12px; cursor: default; } .wg-rings .sys-box { flex: 1; display: grid; } .sys-rings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; place-items: center; --dial: 54px; } .sys-rings.one { grid-template-columns: 1fr; --dial: 96px; } .sys-ring { display: grid; justify-items: center; gap: 2px; } .sys-ring .set-hint { margin: 0; font-size: 10.5px; } .sys-ring b { font-size: 13px; font-weight: 600; } .sys-rings.one b { font-size: 24px; }
 .wg-world { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; text-align: center; color: var(--text); font: inherit; cursor: pointer; } .wg-city { display: grid; justify-items: center; gap: 4px; min-width: 0; } .wg-city .face { height: auto; aspect-ratio: 1; } .wg-city b { font-size: 12.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wg-city .set-hint { margin: 0; font-size: 11px; }
-.hd-faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 12px; align-items: center; } .hd-faces .wg-clock { aspect-ratio: 1; padding: 0; background: none !important; border: 0; box-shadow: none !important; }
+.hd-faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 12px; align-items: start; } .hd-faces .wg-clock { width: 100%; min-width: 0; min-height: 0; aspect-ratio: 1; padding: 0; margin: 0; overflow: visible; background: none !important; border: 0; border-radius: 50%; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 
 /* the rings turn to a new value */
 @property --p { syntax: "<number>"; inherits: true; initial-value: 0; } body:not(.calm) .sys-ring { transition: --p .7s cubic-bezier(.3, .8, .3, 1); }
@@ -429,7 +430,7 @@ body.look-water .cc-sw[data-sk="airplane"].on .cc-dot { background: linear-gradi
 /* iPhone: the two main sliders are thick bars */
 body.look-water .cc-tile > .sys-slide input[type="range"], body.look-water .sys-ctl > .sys-slide input[type="range"] { --s-line: 10px; }
 body.look-glass .wg-sq { border-radius: 18px; } body.look-water .widgets .wg-sq { border-radius: 34px; padding: 17px; } body.look-water .widgets .wg-clock { padding: 11px; } body.look-water .wg-day-ev { border-radius: 99px; border-left: 0; padding: 4px 11px; }
-body.look-water .face:not(.face-clear) .f-dial { filter: drop-shadow(0 3px 7px #00000059); }
+body.look-water .face:not(.face-clear) { border-radius: 50%; box-shadow: 0 3px 7px #00000059; }
 
 /* leftovers of the round over every screen */
 body.look-water .pal-box { border-radius: 28px; } body.look-water .pal-box .pal-input { padding: 16px 22px; }

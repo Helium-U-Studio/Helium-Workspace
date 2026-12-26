@@ -241,7 +241,7 @@ Tick Rain, Wind, Waves, Fire crackle, or a noise, set each one's volume, and pre
 The same for pages of Documentation, documents of the Library, Markdown and text files, and books.
 - **Cover and icon**: press *Change cover* or the icon. There are 12 drawn covers and 8 paintings, or a picture of yours on a page. *By itself* lets Helium choose, *None* takes it off.
 - **Aa**: letters (Plain, Book, Soft, Code), size, width, line spacing and paper (as Helium, white, cream, grey, black). It is one choice for all documents.
-- **☰** shows or hides what is beside the page: the contents, with the part you are in marked, and your bookmarks. **⛶** leaves only the page; press it again or Esc to come back.
+- **☰** shows or hides what is beside the page: the contents, with the part you are in marked, and your bookmarks. **The arrows** (pointing outwards) leave only the page; press it again or Esc to come back.
 - Under the title: how many words, how long it takes to read, and how much is left as you go down.
 - **/** at the start of an empty line opens a list of what can be put there: headings, lists, a table, code, a picture, today's date and boxes. Type to narrow it, Enter to take it.
 - **Callout ▾**, or /, makes a coloured box: Tip, Note, Important, Careful or Danger. Enter on its empty last line leaves it. In Markdown they are written the way GitHub writes them.
@@ -306,21 +306,33 @@ They work in sticky notes, Life Notes, documents, notes beside a PDF, text in th
 - Only your search words and topic names are sent. No account or key is needed. Downloads are checked to be real PDF, EPUB or text files before they are kept, and are limited to 200 MB.
 - The app does not get round paywalls.
 
-### Free books (3.7.0)
+### Free books (3.7.0, more collections in 3.7.2)
 Library › Online › **Books**. Type a title or an author, or press a subject. Books appear as each collection answers. If one does not answer, the line at the top says so and the others are shown.
 
-| Collection | What it has | File |
+| Collection, to download | What it has | File |
 |---|---|---|
 | Project Gutenberg | books out of copyright, typed and proofread | EPUB |
 | Internet Archive | scans that libraries made of books printed before 1930. Books that can only be borrowed are left out | PDF, often large |
 | Open Library | its records that have a scan anyone may keep | PDF |
 | OAPEN Library | university books their publishers have made free | PDF or EPUB |
 | Wikisource | books typed by volunteers, in English. Found by words in the title; not in subjects | EPUB, made when you ask for it, which can take a minute |
+| OpenStax | university textbooks, free for everyone | PDF, often large |
+| Wellcome Collection | medicine and its history, scanned. A few are still in copyright and can only be read online | PDF |
+| Library of Congress | old books it has scanned | PDF, often large |
 
-- Press a book to see what it is about. **Download** puts it in your Library, on the shelf Books, and from then on it opens without internet. **Save for later** keeps only the title and link.
+| Collection, to read online | What it has |
+|---|---|
+| NCBI Bookshelf | medicine and the life sciences: textbooks, guidelines, StatPearls |
+| Wikibooks | textbooks and manuals written by volunteers. Found by words in the title |
+| National Library of Norway | books out of copyright, mostly in Norwegian. Off until you tick it; not in subjects |
+
+- A book marked **Read online** opens on its own page inside Helium (Library › Browser). It needs internet, and there is no file to keep. **Save for later** keeps its title and link.
+- **All**, **To download** and **To read online** above the results show the ones you want. The tick boxes at the side switch whole collections on and off.
+
+- Press a book to see what it is about. **Download**, where there is a file, puts it in your Library, on the shelf Books, and from then on it opens without internet. **Save for later** keeps only the title and link.
 - **More books** fetches the next page. The same book from two collections is shown once.
 - The covers are drawn by Helium from the title. No pictures are fetched.
-- Every book offered is out of copyright in the USA or made free by its publisher. In another country an old book may still be in copyright; **See its page** shows what the collection says about it.
+- Every book offered to download is out of copyright in the USA or made free by its publisher. In another country an old book may still be in copyright; **See its page** shows what the collection says about it.
 
 ## Music that Helium makes (offline)
 The music button at the top has stations that Helium plays by itself, without internet and without an end. Six are lo-fi: Lo-fi beats, late night, with rain, a jazz café, the seaside and, since 3.7.0, **Lo-fi hip hop** (dusty drums, chopped keys, a deep bass). The others are nature: rain, a storm, a forest by day, **Night forest** (3.7.0: owls that call to each other, crickets, a soft wind), wind and a fire.
@@ -733,7 +745,7 @@ Every download is checked: one that was not made by Helium U Studios, or was cha
 | Feature | When |
 |---|---|
 | Weather | only after you turn it on; asks open-meteo.com |
-| Online library | only after you turn it on; for books asks gutendex.com (or gutenberg.org when that does not answer), archive.org, openlibrary.org, library.oapen.org and en.wikisource.org; for papers asks ebi.ac.uk (Europe PMC), export.arxiv.org, gutendex.com, eutils.ncbi.nlm.nih.gov, api.crossref.org, doaj.org, openlibrary.org, and, if ticked, inspirehep.net, api.stackexchange.com and devforum.roblox.com; the site holding a file you download, and api.unpaywall.org when you press Find a free copy |
+| Online library | only after you turn it on; for books asks gutendex.com (or gutenberg.org when that does not answer), archive.org, openlibrary.org, library.oapen.org, en.wikisource.org, openstax.org, api.wellcomecollection.org, loc.gov, eutils.ncbi.nlm.nih.gov, en.wikibooks.org and, if ticked, api.nb.no; for papers asks ebi.ac.uk (Europe PMC), export.arxiv.org, gutendex.com, eutils.ncbi.nlm.nih.gov, api.crossref.org, doaj.org, openlibrary.org, and, if ticked, inspirehep.net, api.stackexchange.com and devforum.roblox.com; the site holding a file you download, and api.unpaywall.org when you press Find a free copy |
 | Web searches (Ctrl+K, Widgets, the Desktop) | only when you pick one; opens your browser, or a tab in Internet with Show results here |
 | Web apps (Desktop) | only when you open one; the site you added |
 | NASA ADS, MDN Web Docs (Online library) | only if ticked; api.adsabs.harvard.edu with your token, developer.mozilla.org |

@@ -186,8 +186,8 @@ Added in 3.4.1 (all optional; schema stays 9):
 | `settings.prefs.docsView` | `"gallery"` | missing: columns |
 | `<blockquote data-kind>` in written HTML | `tip`, `note`, `idea`, `warn` or `danger` | a coloured box; an older Helium shows a quote. Exported to Markdown as `> [!TIP]` and so on |
 | `settings.prefs.onlineView` | `"books"` | missing: papers |
-| `settings.prefs.bookSources` | `{ gutenberg, archive, openlibrary, oapen, wikisource }` | only `false` matters: that collection is off |
-| `library.items[].origin.source` | may be `"archive"`, `"oapen"` or `"wikisource"` | a book from there |
+| `settings.prefs.bookSources` | `{ gutenberg, archive, openlibrary, oapen, wikisource }`, and from 3.7.2 `openstax, wellcome, loc, bookshelf, wikibooks, norway` | `false`: that collection is off. `norway` is off unless it is `true` |
+| `library.items[].origin.source` | may be `"archive"`, `"oapen"`, `"wikisource"` or one of the six of 3.7.2 | a book from there |
 | `settings.games` | `xoLevel` and `fourLevel` may be `"two"`; `xo2` and `four2` hold the score of two people | |
 | music station | may be `"lofi-hiphop"` or `"night-forest"` | an older Helium cannot play it |
 

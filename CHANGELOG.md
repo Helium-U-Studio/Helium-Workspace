@@ -2,6 +2,16 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.8.1 — 2026-12-28
+### Changed
+- **Office is smoother again, documents above all.** Scrolling a document takes about half the work it did. A letter in the text or in a table no longer lays the whole document out again when its lines stay as they are, and pressing Enter in a long document is lighter too.
+- **Files open sooner.** While you look at the list of files, Office gets ready for the kind you point at.
+- **The cursor glides along the line** as you type, as it does in Word. With less motion (Settings › Motion) it jumps as before.
+- **Dragging on a slide** no longer makes the editor look through all its panels with each move.
+### Fixed
+- **A paragraph could stand on two pages at once.** With a page break inside a paragraph, some later changes showed that paragraph again after the break. The file itself was always right.
+- **Fonts inside presentations are unpacked by the same code as everything else.** Before, a small file of the program did only this, and a virus scanner could take it for something harmful.
+
 ## 3.8.0 — 2026-12-28
 ### Added
 - **Lock one thing with a password of its own**: a calendar category, a project, a board, a page, a paper or any other file of the Library, a document, a sheet, a deck of flashcards, a note, a Life Note, a notebook entry or a portfolio. Right-click it › Lock with a password. While it is locked it is encrypted on this computer and nowhere to be found in Helium: not in the search, the backups, shares, undo or for assistants.

@@ -1,6 +1,7 @@
 // Only in a build made with HELIUM_OFFICE_CHECK=1 (test/office-pages): after each patch the page is drawn in full
 // as well, and both must be the same, down to where a click in each line puts the cursor.
 import { patchPage, decorateNow } from './calm.mjs';
+import { shaped } from './shape.mjs';
 export { decorateNow };
 
 const seen = (globalThis.heliumPages = { patched: 0, full: 0, wrong: [] });
@@ -24,3 +25,17 @@ export function checkedPatch(pages, index, now, tools, draw) {
   if (i >= 0 || got.length !== want.length) seen.wrong.push({ index, why: `part ${i} of ${want.length} (${got.length})`, want: String(want[i]).slice(0, 3000), got: String(got[i]).slice(0, 3000) });
   return ok;
 }
+
+/** Every layout made by the shortcut, and by the editor's own incremental way, is made in full as well. */
+export function checkedShape(input, memory, tools) {
+  const like = (why) => (got) => {
+    const want = tools.anew(), a = JSON.stringify(want.pages), b = JSON.stringify(got.pages);
+    if (a !== b && plainPages(want) !== plainPages(got)) { let i = 0; while (a[i] === b[i]) i++; seen.wrong.push({ index: 0, why, want: a.slice(Math.max(0, i - 300), i + 300), got: b.slice(Math.max(0, i - 300), i + 300) }); }
+  };
+  const own = like("layout, the editor's own"), mine = like('layout by shape');
+  if (globalThis.heliumNoShape) { const r = tools.full(); own(r); return r; }
+  let byShape = false; const r = shaped(input, memory, { ...tools, checked: (got) => { byShape = true; seen.shaped = (seen.shaped || 0) + 1; mine(got); } });
+  if (!byShape) own(r); return r;
+}
+/** The order in which a line got its properties does not matter. */
+const plainPages = (r) => JSON.stringify(r.pages, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v));

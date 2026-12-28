@@ -574,3 +574,26 @@ with the panel closed, and Task Manager must show no growth. Do the same with a 
 - **By hand, iPhone** (never tried with a real one while it was made): follow the steps of the panel; turn the phone; play a video; close the panel, and look in the Task Manager that uxplay-windows is gone; open it by itself: your own options are back.
 - **By hand, Office**: in the dark look the cursor in a document is black. 🔊 reads from the cursor. Alt + ` and a sentence: it is written there. Focus, and back.
 - **Leaks**: open and close the iPhone panel 20 times: no `uxplay` process stays, `heliumDiagnostics.phone().open` is false, the handle count of Helium goes back. Lock and open a project 30 times: memory settles, `heliumDiagnostics.boxes().open` is as long as what is open.
+
+## 3.8.1: Office, smoother again
+- **Unit**: `test/shape.test.js` (when a letter is no new layout, in the text and in a table; when it is one; that the pages before are not changed; a footer that took more room) and two more in `test/calm.test.js`.
+- **In the app**: "Office (3.8.1)" (the frame made ready, used and put away; the Motion setting reaches the caret; letters show in the text and in a table), and everything named "Office".
+- **Office pages**: the check build now also lays out in full after every change. On 28 December 2026: 120 documents, 30 to 100 random edits each, 10,590 pages brought up to date in place and 2,622 layouts by shape. Two differences came up, both in the editor's own layout, and both are mended (decision 081).
+- **Measured** (Chrome on Linux, two slow cores without a graphics card; milliseconds of work on the page's thread, 3.8.0 → 3.8.1, one after the other):
+
+| | 3.8.0 | 3.8.1 |
+|---|---|---|
+| each step of scrolling, three papers | 17 to 20 | 8 to 9 |
+| each letter, paper of ten pages, in a table | 71 | 49 |
+| each letter, long document / short document | 37 / 43 | 32 / 32 |
+| each Enter, long document | 88 | 72 |
+| each arrow key | 17 to 21 | 14 to 15 |
+| each step of dragging a box on a slide | 19 | 13 |
+| opening a small document / presentation / workbook, frame ready | 1,200 / 1,377 / 1,098 | 674 / 955 / 646 |
+
+  The next slide, typing on a slide and workbooks are as they were.
+- **By hand**:
+  1. Type fast in the middle of a long document and inside a table: the cursor glides along and letters keep up. Settings › Motion › Less motion: the cursor jumps.
+  2. Write a word, press Ctrl+Enter inside a paragraph, then delete paragraphs after it: no paragraph stands there twice.
+  3. Press Office, point at a file for a second, open it. Then press Notes and come back: nothing is left open.
+- **Leaks**: `heliumDiagnostics.office().spare` is `null` two minutes after the list was last pointed at, and at once after leaving the section.

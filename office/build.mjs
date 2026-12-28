@@ -54,7 +54,7 @@ const MENDS = [
   [/ooxml-ui\/dist\/chunk-UYILDS5N\.js$/, "import { pictureElement } from './chunk-AMJYQBNV.js';", "import { pictureElement } from './chunk-AMJYQBNV.js';\nimport { patchPage, decorateNow } from '../../../src/calm.mjs';"],
   [/ooxml-ui\/dist\/chunk-UYILDS5N\.js$/, 'existing ? window.update(pageIndex, draw) : window.add(sheet, draw);', `const heliumView = { page, of: result2.pages.length, media, labels, borders: options2.pageBorders?.[page.sectionIndex], decorate: (into, i) => options2.onPageRender?.(into, i) };
       if (!existing) { window.add(sheet, draw); window.pages[pageIndex].view = heliumView; }
-      else if (patchPage(window, pageIndex, heliumView, { hits, block: renderBlock, footnotes: footnoteArea, revised: revisedFloatAnchors, float: (float, m) => {
+      else if (patchPage(window, pageIndex, heliumView, { hits, block: renderBlock, line: renderLine, footnotes: footnoteArea, revised: revisedFloatAnchors, float: (float, m) => {
         const picture = printPicture(float, m, float.xPx, float.yPx);
         picture.classList.add('dve-print-float'), picture.dataset.blockId = float.blockId, picture.dataset.floatIndex = String(float.index), picture.dataset.originX = String(float.originXPx), picture.dataset.originY = String(float.originYPx), float.behindText && picture.classList.add('dve-print-float-behind'), float.revision && markRevisedDrawing(picture, float.revision.style), picture.style.left = \`\${float.xPx}px\`, picture.style.top = \`\${float.yPx}px\`;
         return picture;
@@ -89,6 +89,35 @@ const MENDS = [
   [/pptx-vanilla-viewer\/dist\/index\.js$/, 'let h=oc({store:o,getChrome:e.getChrome,', 'let h=((a)=>heliumCalm(oc(a),()=>a.store.get().interactionActive,300))({store:o,getChrome:e.getChrome,'],
   // …and so did the ribbon of a workbook for each cell the cursor went over.
   [/ooxml-ui\/dist\/xlsx\.js$/, 'ribbon.refresh(), titleBar.refresh(), ribbonActions.refresh()', '(core.heliumRibbon ??= heliumCalm(() => element.isConnected && ribbon.refresh()))(), titleBar.refresh(), ribbonActions.refresh()'],
+  // --- 3.8.1 ---
+  // A letter that leaves its paragraph in shape does not lay the document out again (src/shape.mjs).
+  [/ooxml-core\/dist\/docx\/layout\/index\.mjs$/, '(input, sessionMeasure) => layoutDocumentIncremental(input, sessionMeasure, memory)', `(input, sessionMeasure) => heliumShaped(input, memory, {
+    full: () => layoutDocumentIncremental(input, sessionMeasure, memory), anew: () => layoutDocument(input, sessionMeasure), same: sameBlock,
+    paragraph: (p, width, note) => layoutParagraph(p, width, sessionMeasure, note),
+    table: (t, width) => resolveTableAutofit(t, width, sessionMeasure),
+    keys: () => { const out = []; for (let i = 0; i < input.sections.length; i++) { const s = input.sections[i], info = input.storyMargins ? getStoryMarginsInfo(input.storyMargins, i, s.page) : void 0; if (input.storyMargins && !info) return null; out.push(sectionContextKey(s, input, info)); } return out; }
+  })`],
+  // The page after a page break inside a paragraph was taken for the paragraph's first page: after some changes the paragraph stood there twice.
+  [/ooxml-core\/dist\/docx\/layout\/index\.mjs$/, 'line.sourceStart === 0)', 'line.sourceStart === 0 && !seenTables.has(first4.blockId))'],
+  [/ooxml-core\/dist\/docx\/layout\/index\.mjs$/, 'if (box.kind === "table") seenTables.add(box.blockId);', 'seenTables.add(box.blockId);'],
+  // Without a footnote on these lines there is nothing to look for in them (it was done for each line of each paragraph after an Enter).
+  [/ooxml-core\/dist\/docx\/layout\/index\.mjs$/, 'const notes = notesFor(lines);\n', 'const notes = notesFor(lines);\n    if (placement.footnotes && !notes.length) return cursor.holdFootnotes(paragraph.id, notes, bodyMinimum), notes;\n'],
+  // Scrolling within a page changes nothing the bars, the caret or the page list show.
+  [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, 'printLayout?.refreshCurrentPage(), printEditing?.refresh();\n    let status = printLayout?.pageStatus();', `printLayout?.refreshCurrentPage();
+    let status = printLayout?.pageStatus();
+    const heliumSeen = status && \`\${status.current} \${status.total} \${printLayout.layoutVersion()} \${this.locale}\`;
+    if (heliumSeen && heliumSeen === this.heliumSeen) return;
+    this.heliumSeen = heliumSeen, printEditing?.refresh();`],
+  [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, 'relabelChrome(locale, active, ready) {\n', 'relabelChrome(locale, active, ready) {\n    const heliumLabels = `${locale} ${active} ${ready}`; if (heliumLabels === this.heliumLabels) return; this.heliumLabels = heliumLabels;\n'],
+  // The caret glides along the line.
+  [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, 'previousDoc = view.state.doc, previousHead = head, !view.composing)', 'previousDoc = view.state.doc, previousHead = head, empty && !dragging && heliumGlide(overlay, marker2), !view.composing)'],
+  [/ooxml-ui\/dist\/pptx\/chunk-L5HF2MGK\.mjs$/, 'let binary = atob(payload), bytes = new Uint8Array(binary.length);\n      for (let i = 0; i < binary.length; i++)\n        bytes[i] = binary.charCodeAt(i);\n      return new Blob([bytes], { type: mime });', 'return new Blob([heliumBytes(dataUrl)], { type: mime });'],
+  // Dragging wrote the same words and roles again with every move, and each time all panels were looked at anew.
+  [/ooxml-ui\/dist\/pptx\/chunk-CWE7MXGZ\.mjs$/, 'records.every(insideStage) || syncEditorChromeState(root, writer);', 'records.every((r) => insideStage(r) || heliumMoot(r, CHROME_INSPECTOR)) || syncEditorChromeState(root, writer);'],
+  [/ooxml-ui\/dist\/pptx\/chunk-CWE7MXGZ\.mjs$/, 'attributeFilter: WATCHED_ATTRIBUTES', 'attributeOldValue: true,\n    attributeFilter: WATCHED_ATTRIBUTES'],
+  // Fonts inside a presentation were unpacked and made into files in one small part of the bundle, which is also what some
+  // malware does: Windows Defender took that part for it. The unpacking is in src/calm.mjs now, with everything else.
+  [/ooxml-ui\/dist\/pptx\/chunk-Q5IXLOH6\.mjs$/, 'let binary = atob(dataUrl.slice(commaIndex + 1)), bytes = new Uint8Array(binary.length);\n      for (let i = 0; i < binary.length; i++)\n        bytes[i] = binary.charCodeAt(i);\n      return bytes;', 'return heliumBytes(dataUrl);'],
   // A workbook is packed in small steps by the web view (src/pack.mjs), not in one go that stops everything.
   [/ooxml-core\/dist\/xlsx\/chunks\/chunk-OWPCTFNA\.mjs$/, 'return writeZipIncrementalSync(base, updates, deletes, {\n        level: 3,\n        ...this.compressedParts ? { compressedParts: this.compressedParts } : {}\n      });', 'return heliumPack(updates, { level: 3, ...this.compressedParts ? { compressedParts: this.compressedParts } : {} }).then((o) => writeZipIncrementalSync(base, updates, deletes, o));'],
   [/ooxml-core\/dist\/xlsx\/chunks\/chunk-OWPCTFNA\.mjs$/, 'return writeZipIncrementalSync(null, updates, void 0, {\n      level: 3,\n      ...this.compressedParts ? { compressedParts: this.compressedParts } : {}\n    });', 'return heliumPack(updates, { level: 3, ...this.compressedParts ? { compressedParts: this.compressedParts } : {} }).then((o) => writeZipIncrementalSync(null, updates, void 0, o));'],
@@ -102,8 +131,9 @@ const mends = {
     for (const re of new Map(MENDS.map((m) => [String(m[0]), m[0]])).values()) b.onLoad({ filter: re }, (a) => {
       let text = readFileSync(a.path, 'utf8');
       for (const [file, from, to] of MENDS) { if (!file.test(a.path)) continue; if (text.split(from).length !== 2) throw new Error(`office: a mend does not fit ${a.path} any more`); text = text.replace(from, () => to); mended.add(from); }
-      if (/helium(Calm|Lazy|Wait|Anew)\(/.test(text)) text = `import { calm as heliumCalm, lazy as heliumLazy, layoutWait as heliumWait, drawAnew as heliumAnew } from ${JSON.stringify(join(here, 'src', 'calm.mjs'))};\n${text}`;
+      if (/helium(Calm|Lazy|Wait|Anew|Glide|Bytes|Moot)\(/.test(text)) text = `import { calm as heliumCalm, lazy as heliumLazy, layoutWait as heliumWait, drawAnew as heliumAnew, glide as heliumGlide, dataBytes as heliumBytes, moot as heliumMoot } from ${JSON.stringify(join(here, 'src', 'calm.mjs'))};\n${text}`;
       if (text.includes('heliumPack(')) text = `import { pack as heliumPack } from ${JSON.stringify(join(here, 'src', 'pack.mjs'))};\n${text}`;
+      if (text.includes('heliumShaped(')) text = `import { ${CHECK ? 'checkedShape' : 'shaped'} as heliumShaped } from ${JSON.stringify(join(here, 'src', CHECK ? 'check.mjs' : 'shape.mjs'))};\n${text}`;
       if (CHECK) text = text.replace("{ patchPage, decorateNow } from '../../../src/calm.mjs'", "{ checkedPatch as patchPage, decorateNow } from '../../../src/check.mjs'");
       return { contents: text, loader: 'js' };
     });

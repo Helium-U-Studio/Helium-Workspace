@@ -59,3 +59,13 @@ test('pack: a packer that is missing or fails leaves the work to the editor', as
     console.warn = () => {}; globalThis.CompressionStream = class { constructor() { throw new Error('no'); } }; assert.equal((await pack(parts, { level: 3 })).ready.size, 0);
   } finally { globalThis.CompressionStream = was; console.warn = say; }
 });
+
+test('moot: a role written again as it was, or other words on a button, call for nothing', async () => {
+  const { moot } = await load('calm'), at = (inside, value) => ({ closest: () => (inside ? {} : null), getAttribute: () => value }), text = { nodeType: 3 }, box = { nodeType: 1 };
+  const words = (target, addedNodes, removedNodes = []) => moot({ type: 'childList', target, addedNodes, removedNodes }, 'x');
+  assert.ok(moot({ type: 'attributes', attributeName: 'role', oldValue: 'group', target: at(false, 'group') }, 'x')); assert.ok(!moot({ type: 'attributes', attributeName: 'role', oldValue: null, target: at(false, 'group') }, 'x'));
+  assert.ok(words(at(false), [text], [text])); assert.ok(!words(at(true), [text]), 'words in a panel of fields count'); assert.ok(!words(at(false), [box])); assert.ok(!words(at(false), [text], [box]));
+});
+test('dataBytes: the bytes in a data address', async () => {
+  const { dataBytes } = await load('calm'), raw = Uint8Array.from({ length: 256 }, (_, i) => i); assert.deepEqual(dataBytes(`data:font/ttf;base64,${Buffer.from(raw).toString('base64')}`), raw);
+});

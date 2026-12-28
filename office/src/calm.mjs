@@ -34,6 +34,33 @@ let drawing = 0;
 /** After a header or a note was written on the page itself, what stands there is no longer what was drawn: all pages anew, once. */
 export function drawAnew() { drawing++; }
 
+const TEXT_AT = ['yPx', 'sourceStart', 'sourceEnd', 'nextToken', 'nextTokenOffset', 'firstToken', 'fragments'], AT = ['sourceStart', 'sourceEnd', 'runIndex'];
+/** Whether two lines look the same: they may stand elsewhere, on the page or in the text of their paragraph. */
+const sameLine = (a, b) => a === b || (sameBut(a, b, TEXT_AT) && a.fragments.length === b.fragments.length && a.fragments.every((f, i) => f === b.fragments[i] || (!f.object && !b.fragments[i].object && sameBut(f, b.fragments[i], AT))));
+const put = (el, line) => { const a = String(line.sourceStart ?? 0), b = String(line.sourceEnd ?? 0); if (el.dataset.sourceStart !== a) el.dataset.sourceStart = a; if (el.dataset.sourceEnd !== b) el.dataset.sourceEnd = b; };
+/**
+ * A paragraph that changed: only its lines that look different are drawn (3.8.1). Lines before and after the change stay
+ * and learn where they stand now. False when the paragraph has to be drawn whole.
+ */
+function patchLines(el, was, box, draw, hits) {
+  if (was.kind !== 'paragraph' || box.kind !== 'paragraph' || was.frame || box.frame || was.turnedText || box.turnedText || !sameBut(was, box, ['yPx', 'heightPx', 'lines'])) return false;
+  const a = was.lines, b = box.lines, els = [...el.children]; if (els.length !== a.length || !els.every((n) => hits.has(n))) return false;
+  let from = 0, end = 0; const least = Math.min(a.length, b.length);
+  while (from < least && sameLine(a[from], b[from])) from++;
+  while (end < least - from && sameLine(a[a.length - 1 - end], b[b.length - 1 - end])) end++;
+  const keep = (n, line) => {
+    const hit = hits.get(n), shown = line.fragments.filter((f) => f.object || f.leader || f.text || f.widthPx !== 0), top = `${line.yPx}px`;
+    if (n.style.top !== top) n.style.top = top; put(n, line); shown.forEach((f, i) => put(hit.fragments[i].element, f));
+    hits.set(n, { ...hit, sourceStart: line.sourceStart, sourceEnd: line.sourceEnd, fragments: shown.map((fragment, i) => ({ element: hit.fragments[i].element, fragment })) });
+  };
+  for (let i = 0; i < from; i++) keep(els[i], b[i]);
+  for (let i = 1; i <= end; i++) keep(els[els.length - i], b[b.length - i]);
+  for (const n of els.slice(from, els.length - end)) { hits.delete(n); n.remove(); }
+  el.insertBefore(((f) => { for (const l of b.slice(from, b.length - end)) f.append(draw(l)); return f; })(document.createDocumentFragment()), end ? els[els.length - end] : null);
+  const h = `${box.heightPx}px`; if (el.style.height !== h) el.style.height = h;
+  return true;
+}
+
 export function patchPage(pages, index, now, tools) {
   now.drawing = drawing;
   const slot = pages.pages[index], was = slot && slot.view; if (slot) slot.view = now;
@@ -52,6 +79,8 @@ export function patchPage(pages, index, now, tools) {
       if (k >= at && old[k].kind === box.kind && els[k].style.top !== '' && sameBut(old[k], box, ['yPx'])) {
         while (at < k) drop(els[at++]);
         const top = `${box.yPx}px`; if (els[k].style.top !== top) els[k].style.top = top; at = k + 1;
+      } else if (at < old.length && old[at].blockId === box.blockId && els[at].style.top !== '' && patchLines(els[at], old[at], box, (line) => { const boxes = [], n = tools.line(line, box.blockId, boxes, now.media, now.page.marginLeftPx + column.xPx + (box.xPx ?? 0)); keep(boxes); return n; }, hits)) {
+        els[at++].style.top = `${box.yPx}px`;
       } else { const boxes = [], next = at < els.length ? els[at] : null; cols[i].insertBefore(tools.block(box, boxes, now.media, column.widthPx, now.page.marginLeftPx + column.xPx), next); keep(boxes); }
     }
     while (at < old.length) drop(els[at++]);
@@ -100,3 +129,22 @@ export function calm(run, held = () => false, ms = CALM_MS) {
 export const layoutWait = (tookMs) => (tookMs < 12 ? 0 : Math.min(48, tookMs * 0.6));
 /** A function that is only made when it is first called. */
 export function lazy(make) { let f; return (...a) => (f ||= make())(...a); }
+
+/** The bytes in a data address. One way for all the editors, so that no other part unpacks files by itself. */
+export function dataBytes(url) { const t = atob(url.slice(url.indexOf(',') + 1)), out = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i); return out; }
+
+/**
+ * The slide editor looks at all its panels again after each change in them. A role that is written again as it was, or
+ * other words on a button, need no such look; words within `inside` do. True when the change means nothing.
+ */
+export const moot = (r, inside) => (r.type === 'attributes' ? r.oldValue === r.target.getAttribute(r.attributeName) : [...r.addedNodes, ...r.removedNodes].every((n) => n.nodeType === 3) && !r.target.closest(inside));
+
+const GLIDE_MS = 80, GLIDE_PX = 220;
+const glides = new WeakMap(), still = () => document.documentElement.dataset.still === 'true' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** The caret runs to its next place in the line instead of jumping there. From where it is seen, if it is still on its way. */
+export function glide(layer, caret) {
+  const x = parseFloat(caret.style.left), y = parseFloat(caret.style.top), h = parseFloat(caret.style.height), was = glides.get(layer), t = performance.now(); let from = x;
+  if (was && was.y === y && was.h === h) { const part = Math.min(1, (t - was.t) / GLIDE_MS); from = was.from + (was.x - was.from) * (1 - (1 - part) ** 3); }
+  if (from !== x && Math.abs(from - x) < GLIDE_PX && caret.animate && !still()) caret.animate([{ transform: `translateX(${from - x}px)` }, { transform: 'none' }], { duration: GLIDE_MS, easing: 'cubic-bezier(.22,.61,.36,1)' }); else from = x;
+  glides.set(layer, { x, y, h, from, t });
+}

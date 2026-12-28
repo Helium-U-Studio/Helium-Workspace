@@ -58,7 +58,7 @@ with sync_playwright() as p:
                 if pg.evaluate(f'{SEEN} ? {SEEN}.wrong.length : 0'): first = i; break
             if os.environ.get('SHOT'): pg.screenshot(path=os.environ['SHOT'])
             pg.wait_for_timeout(500); s = pg.evaluate(SEEN) or {'patched': 0, 'full': 0, 'wrong': []}
-            print(f"{'WRONG' if s['wrong'] else 'ok   '} {name[:44]:44} patched {s['patched']:5}  in full {s['full']:4}" + (f"  errors {errors[:2]}" if errors else ''), flush=True)
+            print(f"{'WRONG' if s['wrong'] else 'ok   '} {name[:44]:44} patched {s['patched']:5}  in full {s['full']:4}  by shape {s.get('shaped', 0):4}" + (f"  errors {errors[:2]}" if errors else ''), flush=True)
             if s['wrong']:
                 bad += 1; x = s['wrong'][0]; a, c = x.get('want', ''), x.get('got', ''); j = next((j for j, (m, n) in enumerate(zip(a, c)) if m != n), min(len(a), len(c)))
                 print(f"      after {done[-4:]} (edit {first}), page {x['index'] + 1}: {x['why']}\n      in full  …{a[max(0, j - 160):j + 160]}\n      in place …{c[max(0, j - 160):j + 160]}")

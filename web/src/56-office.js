@@ -9,8 +9,8 @@
   // Ownership: ofUI.open holds the sessions; ofClose ends one: timers, then the editor, then the frame.
   const OF_WORD = ['docx', 'dotx', 'docm'], OF_DECK = ['pptx', 'potx', 'pptm'], OF_BOOK = ['xlsx', 'xltx', 'xlsm', 'xls']; // .xls is made into an .xlsx first (ofOldBook)
   const OF_KINDS = { word: ['Document', 'Documents'], slides: ['Presentation', 'Presentations'], cells: ['Spreadsheet', 'Spreadsheets'] };
-  const OF_MAX_OPEN = 4, OF_QUIET_MS = 1500, OF_LATEST_MS = 5000, OF_PAUSE_MS = 350, OF_MOST_MS = 10000, OF_NOTE_MS = 20000, OF_RETRY_MS = 15000, OF_READY_MS = 30000;
-  const ofUI = { id: null, open: new Map(), q: '', kind: 'all', use: 0, missing: new Set(), note: 0 };
+  const OF_MAX_OPEN = 4, OF_QUIET_MS = 1500, OF_LATEST_MS = 5000, OF_PAUSE_MS = 350, OF_MOST_MS = 10000, OF_NOTE_MS = 20000, OF_RETRY_MS = 15000, OF_READY_MS = 30000, OF_SPARE_MS = 120000, OF_SPARE_WAIT_MS = 400;
+  const ofUI = { id: null, open: new Map(), q: '', kind: 'all', use: 0, missing: new Set(), note: 0, spare: null };
   const ofKind = (it) => { const x = String((it && it.ext) || '').toLowerCase(); return it && !it.written && it.file ? (OF_WORD.includes(x) ? 'word' : OF_DECK.includes(x) ? 'slides' : OF_BOOK.includes(x) ? 'cells' : '') : ''; };
   const ofItems = () => LIB().items.filter((it) => ofKind(it) && !(PV.on && it.hide));
   const ofNow = () => ofUI.open.get(ofUI.id) || null;
@@ -33,12 +33,13 @@
     ofHost();
     if (s) { if (view.childElementCount) view.replaceChildren(); return; }
     ofSide(); view.replaceChildren(ofHome());
+    const next = ofItems().filter((x) => !x.template && !ofUI.open.has(x.id)).sort((a, b) => String(b.opened || '').localeCompare(String(a.opened || '')))[0]; if (next) setTimeout(() => { if (state.mode === 'office' && !ofNow() && !ofUI.spare) ofSpare(ofKind(next)); }, OF_SPARE_WAIT_MS);
   }
   /** Which frame is seen. Called from renderPage too, so that leaving the section puts them away. */
   function ofHost() {
     const host = $('#office-host'); if (!host) return;
     const s = state.mode === 'office' ? ofNow() : null;
-    host.hidden = !s; if (state.mode !== 'office') document.body.classList.remove('of-open');
+    host.hidden = !s; if (state.mode !== 'office') { document.body.classList.remove('of-open'); ofSpareGone(); }
     if (!s && document.body.classList.contains('of-focus')) ofFocus(false);
     wallRun(); // the moving background rests under an open file (76-looks.js), and goes on after it
     for (const x of ofUI.open.values()) x.box.hidden = x !== s;
@@ -75,7 +76,7 @@
   function ofHome() {
     const w = el('div', 'of-home'), top = el('div', 'of-new');
     const pick = (kind, id, label, look) => {
-      const b = ofBtn(`of-pick ${kind}`, '', kind === 'slides' ? `New presentation in the look “${label}”` : `New: ${label.toLowerCase()}`, () => ofNew(kind, id)); b.dataset.new = id;
+      const b = ofBtn(`of-pick ${kind}`, '', kind === 'slides' ? `New presentation in the look “${label}”` : `New: ${label.toLowerCase()}`, () => ofNew(kind, id)); b.dataset.new = id; b.onpointerenter = b.onfocus = () => ofSpare(kind);
       const p = el('span', `of-sheet ${look || ''}`); if (kind === 'slides') { const t = Ooxml.THEMES[id]; p.style.background = `#${t.lt1}`; p.style.color = `#${t.dk1}`; p.style.setProperty('--a', `#${t.accents[0]}`); p.append(el('b', null, 'Aa')); } else if (kind === 'cells') for (let i = 0; i < 20; i++) p.append(el('i', id !== 'blank' && (i < 4 || i % 4 === 0) ? 'on' : null)); else for (let i = 0; i < 6; i++) p.append(el('i'));
       b.append(p, el('span', null, label)); return b;
     };
@@ -95,7 +96,7 @@
       for (const it of all) {
         const b = ofBtn('of-file', '', '', () => ofOpen(it.id)), t = el('span', 'of-ftext'); b.dataset.office = it.id;
         t.append(el('b', null, pvItem(it, it.title)), el('small', null, `${OF_KINDS[ofKind(it)][0]} · ${ofWhen(it)} · ${fmtSize(it.size || 0)}`)); const hit = ask && inside.get(it.file); if (hit && hit.snippet && !pvItemHidden(it)) t.append(el('small', 'of-hit', hit.snippet));
-        b.append(ofIcon(ofKind(it)), t); if (ofUI.open.has(it.id)) b.append(el('em', null, 'open')); b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, ofMenu(it)); }; box.append(b);
+        b.append(ofIcon(ofKind(it)), t); b.onpointerenter = b.onfocus = () => { if (!ofUI.open.has(it.id)) ofSpare(ofKind(it)); }; if (ofUI.open.has(it.id)) b.append(el('em', null, 'open')); b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, ofMenu(it)); }; box.append(b);
       }
     }
     list(); return w;
@@ -118,6 +119,28 @@
       { label: 'Delete', danger: true, fn: async () => { if (s) await ofClose(s); deleteLibrary([it.id]); if (state.mode === 'office') render(); } }];
   }
 
+  // ----- a frame made ready -----
+  // Most of the time it takes to open a small file goes into reading the editor's program. One empty frame reads it
+  // while the list of files is looked at, for the kind the pointer is on, and the next file opens in it. It holds
+  // nothing of anybody's, and goes away when it was not needed for a while (3.8.1).
+  function ofFrame() {
+    const box = el('div', 'of-doc'), f = el('iframe', 'of-frame'); f.src = 'office.html'; f.allow = 'fullscreen; clipboard-read; clipboard-write'; box.append(f);
+    const up = new Promise((ok, bad) => { f.onload = ok; f.onerror = () => bad(new Error('The editor did not start.')); }).then(async () => {
+      for (let t = 0; f.contentWindow && !f.contentWindow.Office; t += 15) { if (t > OF_READY_MS) throw new Error('The editor did not start.'); await new Promise((r) => setTimeout(r, 15)); }
+      if (!f.contentWindow) throw new Error('The editor did not start.'); return f.contentWindow;
+    });
+    up.catch(() => {}); $('#office-frames').append(box); return { box, frame: f, up, kinds: new Set() };
+  }
+  const ofReads = (x, kind) => { if (x.kinds.has(kind)) return; x.kinds.add(kind); x.up.then((w) => w.Office.ready(kind)).catch(() => x.kinds.delete(kind)); };
+  function ofSpare(kind) {
+    if (!kind || !api || !api.officeRead || state.mode !== 'office' || ofUI.open.size >= OF_MAX_OPEN) return;
+    let x = ofUI.spare; if (!x) { x = ofUI.spare = ofFrame(); x.box.hidden = true; x.box.classList.add('of-spare'); x.frame.tabIndex = -1; x.frame.title = 'Office'; }
+    clearTimeout(x.timer); x.timer = setTimeout(ofSpareGone, OF_SPARE_MS); ofReads(x, kind);
+  }
+  function ofSpareGone() { const x = ofUI.spare; if (!x) return; ofUI.spare = null; clearTimeout(x.timer); x.box.remove(); }
+  /** The frame the next file opens in. */
+  function ofTakeFrame(kind) { const x = ofUI.spare || ofFrame(); ofUI.spare = null; clearTimeout(x.timer); x.box.hidden = false; x.box.classList.remove('of-spare'); x.frame.removeAttribute('tabindex'); ofReads(x, kind); return x; }
+
   // ----- opening -----
   /** Opens a file of the Library here (from anywhere in Helium). Resolves with its session, or null. */
   async function ofOpen(id) {
@@ -129,8 +152,8 @@
     let s = ofUI.open.get(id);
     if (!s) {
       if (ofUI.open.size >= OF_MAX_OPEN) await ofClose([...ofUI.open.values()].sort((a, b) => a.use - b.use)[0], { stay: true }); // the one not looked at for longest
-      const box = el('div', 'of-doc'), wait = el('p', 'of-wait', 'Opening…'); wait.setAttribute('role', 'status'); box.append(wait); $('#office-frames').append(box);
-      s = { id, kind: ofKind(it), box, frame: null, ed: null, base: '', dirty: false, rev: 0, since: 0, last: 0, timer: 0, poll: 0, saving: null, state: 'opening', use: 0, closed: false };
+      const { box, frame, up } = ofTakeFrame(ofKind(it)), wait = el('p', 'of-wait', 'Opening…'); wait.setAttribute('role', 'status'); box.append(wait);
+      s = { id, kind: ofKind(it), box, frame, up, ed: null, base: '', dirty: false, rev: 0, since: 0, last: 0, timer: 0, poll: 0, saving: null, state: 'opening', use: 0, closed: false };
       ofUI.open.set(id, s); s.ready = ofStart(s, it);
     }
     s.use = ++ofUI.use; ofUI.id = id;
@@ -152,11 +175,9 @@
   }
   async function ofStart(s, it) {
     try {
-      const { print, bytes } = await api.officeRead(it.file, false); if (s.closed) return false;
+      const f = s.frame; f.title = `“${it.title}”`;
+      const [{ print, bytes }, w] = await Promise.all([api.officeRead(it.file, false), s.up]); if (s.closed) return false;
       s.base = print;
-      const f = el('iframe', 'of-frame'); f.title = `“${it.title}”`; f.src = 'office.html'; f.allow = 'fullscreen; clipboard-read; clipboard-write'; s.frame = f; s.box.append(f);
-      await new Promise((ok, bad) => { f.onload = ok; f.onerror = () => bad(new Error('The editor did not start.')); }); if (s.closed) return false;
-      const w = f.contentWindow; for (let t = 0; !w.Office; t += 30) { if (t > OF_READY_MS) throw new Error('The editor did not start.'); await new Promise((r) => setTimeout(r, 30)); if (s.closed) return false; }
       ofWire(s, w); ofLook(s); await ofIconsReady(); if (s.closed) return false;
       s.ed = await w.Office.open(s.kind, bytes, {
         name: `${ofName(it)}.${it.ext}`, author: state.settings.officeName || 'You', dark: ofDark(), addIns: ofRibbon(s),
@@ -179,7 +200,7 @@
   const ofDark = () => !document.body.classList.contains('light');
   function ofLook(s) {
     const w = s.frame && s.frame.contentWindow; if (!w || !w.Office) return;
-    const c = getComputedStyle(document.body); w.Office.look(ofDark() ? 'dark' : 'light', c.getPropertyValue('--accent').trim(), c.getPropertyValue('--accent-ink').trim());
+    const c = getComputedStyle(document.body); w.Office.look(ofDark() ? 'dark' : 'light', c.getPropertyValue('--accent').trim(), c.getPropertyValue('--accent-ink').trim(), calmMotion());
     if (s.ed && s.ed.setDark) s.ed.setDark(ofDark());
   }
   const ofLooks = () => { for (const s of ofUI.open.values()) ofLook(s); };
@@ -295,7 +316,7 @@
     return true;
   }
   /** Everything saved and put away (locking Helium, closing it, a restore). */
-  async function ofEnd() { for (const s of [...ofUI.open.values()]) { await ofSave(s); await ofClose(s, { drop: true, stay: true }); } }
+  async function ofEnd() { ofSpareGone(); for (const s of [...ofUI.open.values()]) { await ofSave(s); await ofClose(s, { drop: true, stay: true }); } }
 
   // ----- new files, copies -----
   async function ofAdd(title, ext, bytes, { open = true, made = true } = {}) {
@@ -426,5 +447,5 @@
     window.addEventListener('pagehide', () => ofLeave());
     new MutationObserver(ofLooks).observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
   }
-  window.heliumDiagnostics.office = () => ({ id: ofUI.id, open: [...ofUI.open.values()].map((s) => ({ id: s.id, kind: s.kind, state: s.state, dirty: s.dirty, errors: s.frame && s.frame.contentWindow.Office ? s.frame.contentWindow.Office.errors() : [] })), frames: document.querySelectorAll('#office-host iframe').length });
+  window.heliumDiagnostics.office = () => ({ id: ofUI.id, open: [...ofUI.open.values()].map((s) => ({ id: s.id, kind: s.kind, state: s.state, dirty: s.dirty, errors: s.frame && s.frame.contentWindow.Office ? s.frame.contentWindow.Office.errors() : [] })), frames: document.querySelectorAll('#office-host .of-doc:not(.of-spare) iframe').length, spare: ofUI.spare ? [...ofUI.spare.kinds] : null });
   window.heliumDiagnostics.officeEd = (id) => (ofUI.open.get(id || ofUI.id) || {}).ed;

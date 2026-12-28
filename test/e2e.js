@@ -3945,7 +3945,7 @@
     const drop = (at, W, name) => { const dt = new W.DataTransfer(); dt.items.add(new W.File([new W.Uint8Array(bytes)], name)); const e = new W.DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }); at.dispatchEvent(e); return e.defaultPrevented; };
     drop(q('#view'), window, 'dropped one.docx'); o.one = await F.until(() => F.clean(1)); o.words = /Dropped words/.test(F.d.officeEd().plain());
     const w = q('#office-frames iframe').contentWindow; o.stopped = drop(w.document.body, w, 'dropped two.docx'); o.beside = await F.until(() => F.clean(2)); o.shown = /dropped two/.test(q('.of-tab.on').textContent);
-    const v = [...document.querySelectorAll('#office-frames iframe')].pop().contentWindow; o.other = drop(v.document.body, v, 'notes.xyz'); await wait(300); o.still = F.clean(2) && !!v.document.body;
+    const v = [...document.querySelectorAll('#office-frames .of-doc:not(.of-spare) iframe')].pop().contentWindow; o.other = drop(v.document.body, v, 'notes.xyz'); await wait(300); o.still = F.clean(2) && !!v.document.body;
     await F.closeAll(); q('[data-mode=notes]').click(); await wait(300); drop(document.body, window, 'dropped three.docx'); const act = () => [...document.querySelectorAll('.toast button, #toast button')].find((b) => b.textContent === 'Open'); o.offer = await F.until(() => !!act()); o.stays = q('#mode .on')?.dataset.mode !== 'office';
     act().click(); o.opened = await F.until(() => F.clean(1)); await F.closeAll();
     await check('Office (3.7.3): a Word file dropped on Office opens, on an open document it opens beside it, elsewhere it is kept with a button to open it', Object.values(o).every((x) => x === true), JSON.stringify(o));
@@ -3969,7 +3969,7 @@
     const before = (await inv('load_data')).sheets.length; ed.editor.element.ribbonAddIns[0].groups[0].commands[0].run(); await F.until(async () => (await inv('load_data')).sheets.length > before, 8000); const sh = (await inv('load_data')).sheets.pop(); o.sheets = sh.cells.B2 === '2' && /^=/.test(sh.cells.G2) && !!q('.sh-grid') && Sheet.evaluate(sh.cells).E2 === 4;
     F.btn('Excel file').click(); o.back = await F.until(() => F.clean(2)); o.same = F.d.officeEd().sheet().cells.B2.value === '2' && F.d.officeEd().sheet().cells.E2.value === '4';
     q('.of-tab').click(); await wait(300); q('.of-pick.slides').click(); o.third = await F.until(() => F.clean(3)); o.kinds = F.d.office().open.map((x) => x.kind).join() === 'cells,cells,slides'; o.errors = F.d.office().open.every((x) => !(x.errors || []).length) || JSON.stringify(F.d.office().open.map((x) => x.errors));
-    await F.closeAll(); o.gone = document.querySelectorAll('#office-frames iframe').length === 0; await check('Office (3.7.3): a sheet goes from Excel to Sheets and back; a new spreadsheet from a template; printing makes pages; a presentation and a workbook side by side', Object.values(o).every((x) => x === true), JSON.stringify(o));
+    await F.closeAll(); o.gone = F.d.office().frames === 0; await check('Office (3.7.3): a sheet goes from Excel to Sheets and back; a new spreadsheet from a template; printing makes pages; a presentation and a workbook side by side', Object.values(o).every((x) => x === true), JSON.stringify(o));
   });
   // ---------- 3.8: locks for one thing at a time ----------
   const box38 = {
@@ -4074,6 +4074,19 @@
     await F.closeAll(); await F.go(); o.again = await F.until(() => W().moving, 4000); await wait(900); o.noted = (await F.lib()).find((x) => x.id === id).size === (await F.api.officeRead(it.file, false)).bytes.length;
     q('#mode [data-mode=desktop]').click(); await wait(300); F.btn('Background').click(); await wait(200); [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === 'Default').click(); await wait(200); [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await at332.look('current'); await F.go();
     await check('Office (3.7.4): nothing is saved between two keys, a pause saves; the page and the caret follow each key, the ribbon a moment later; the background rests under an open file', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Office (3.8.1): a frame is made ready while the list is looked at, the next file opens in it, and it goes with the section; Motion reaches the caret; letters show in the text and in a table', async () => {
+    const o = {}, F = of373; await F.closeAll(); q('#mode [data-mode=notes]').click(); await wait(300); o.none = F.d.office().spare === null && !q('.of-spare');
+    await F.go(); q('.of-pick.word').dispatchEvent(new PointerEvent('pointerenter')); q('.of-pick.word').dispatchEvent(new PointerEvent('pointerenter')); o.ready = await F.until(() => (F.d.office().spare || []).includes('word'), 4000) && document.querySelectorAll('.of-spare').length === 1 && F.d.office().frames === 0;
+    const spare = q('.of-spare iframe'); await F.until(() => spare.contentWindow.Office, 8000); o.unseen = spare.closest('.of-doc').hidden && spare.tabIndex === -1;
+    q('.of-pick[data-new=report]').click(); await F.until(() => F.clean(1)); o.used = q('.of-doc:not([hidden]) iframe') === spare && !spare.closest('.of-spare') && F.d.office().spare === null && spare.tabIndex === 0;
+    const html = spare.contentDocument.documentElement; o.still = html.dataset.still === String(document.body.classList.contains('calm'));
+    const ed = F.d.officeEd(), core = ed.editor.element.core, V = core.view, deep = (sel) => { const out = [], go = (r) => { for (const n of r.querySelectorAll('*')) { if (n.matches(sel)) out.push(n); if (n.shadowRoot) go(n.shadowRoot); } }; go(spare.contentDocument); return out; };
+    const shown = () => deep('.dve-print-page').map((p) => p.textContent).join(' '); F.at(ed, 'What was asked'); for (const c of ' quick letters') { ed.text(c); await wait(30); } o.follows = await F.until(() => shown().includes('What was asked quick letters'), 4000);
+    let cell = -1; V.state.doc.descendants((n, a, up) => { if (cell < 0 && n.isTextblock && up.type.name.includes('cell')) cell = a + 1; });
+    if (cell > 0) { V.dispatch(V.state.tr.setSelection(V.state.selection.constructor.create(V.state.doc, cell))); for (const c of 'cellword') { ed.text(c); await wait(30); } o.cell = await F.until(() => shown().includes('cellword'), 4000); }
+    await F.closeAll(); await F.go(); o.again = await F.until(() => (F.d.office().spare || []).length === 1, 5000); q('#mode [data-mode=notes]').click(); await wait(300); o.gone = !q('.of-spare') && F.d.office().spare === null && !q('#office-frames iframe');
+    await check('Office (3.8.1): a frame is made ready while the list is looked at, the next file opens in it, and it goes with the section; Motion reaches the caret; letters show in the text and in a table', Object.values(o).every((x) => x === true), JSON.stringify(o));
   });
   await safe('Office (3.7.3): a written document becomes a Word document with its headings, lists, tables and links; Private hides one that is open', async () => {
     const o = {}, F = of373; await F.closeAll(); q('#mode [data-mode=library]').click(); await wait(250); q('[data-lib-tab=shelves]').click(); await wait(250); F.btn('+ New document').click(); await wait(200); F.ctx(/^Blank document$/).click(); await wait(500); const t = q('.doc-title'); t.value = 'Turned'; t.dispatchEvent(new Event('input', { bubbles: true })); const b = q('.doc-body');

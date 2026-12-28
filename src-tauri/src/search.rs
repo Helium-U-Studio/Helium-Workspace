@@ -20,7 +20,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc::{sync_channel, Receiver, SyncSender},
         Arc, Mutex,
     },
@@ -66,6 +66,8 @@ struct Shared {
     /// The newest saved data waiting to be indexed (replaced, never queued).
     latest: Mutex<Option<Value>>,
     status: AtomicU8,
+    /// The index is to be made anew: what was removed from it can linger in the file otherwise.
+    anew: AtomicBool,
 }
 
 /// Handle kept in the app state. Dropping it stops the indexer thread.
@@ -93,6 +95,7 @@ pub fn start(data_dir: &Path) -> Search {
     let shared = Arc::new(Shared {
         latest: Mutex::new(None),
         status: AtomicU8::new(ST_OPENING),
+        anew: AtomicBool::new(false),
     });
     let db = index_path(data_dir);
     let (dir, shared2) = (data_dir.to_path_buf(), shared.clone());
@@ -115,6 +118,12 @@ impl Search {
         let _ = self.wake.try_send(());
     }
 
+    /// Throws the index away with the next save and makes it from that: for something that got a lock, whose words must
+    /// not stay behind in the file.
+    pub fn start_over(&self) {
+        self.shared.anew.store(true, Ordering::Relaxed);
+    }
+
     pub fn status(&self) -> &'static str {
         match self.shared.status.load(Ordering::Relaxed) {
             ST_READY => "ready",
@@ -133,6 +142,10 @@ impl Search {
             Ok(results) => json!({ "status": "ready", "results": results }),
             Err(e) => {
                 eprintln!("search: query failed: {e}");
+                // the file was taken away under us (the workspace lock does, or a cleaner): made anew with the next save
+                if self.db != Path::new(MEMORY_INDEX) && !self.db.exists() {
+                    self.start_over();
+                }
                 json!({ "status": "unavailable", "results": [] })
             }
         }
@@ -165,6 +178,19 @@ fn indexer(data_dir: &Path, shared: &Shared, rx: Receiver<()>) {
     }
     while rx.recv().is_ok() {
         if let Some(data) = take_latest(shared) {
+            if shared.anew.swap(false, Ordering::Relaxed) && db != Path::new(MEMORY_INDEX) {
+                shared.status.store(ST_REBUILDING, Ordering::Relaxed);
+                drop(conn);
+                remove_index_files(&db);
+                conn = match open_index(&db) {
+                    Ok((c, _)) => c,
+                    Err(e) => {
+                        eprintln!("search: index unavailable: {e}");
+                        shared.status.store(ST_UNAVAILABLE, Ordering::Relaxed);
+                        return;
+                    }
+                };
+            }
             run_sync(&mut conn, data_dir, &data, shared);
         }
     }

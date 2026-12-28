@@ -94,6 +94,7 @@
     seqRuns: [], // Lab › Sequence ID runs (39-seqid.js)
     lab: { timers: [], plates: [], notebook: [] }, // Lab bench tools (46-lab.js)
     habits: [], // habit tracker (49-habits.js)
+    boxes: [], // things with a lock of their own, sealed (41c-boxes.js); what is open is in the lists above
     folios: [], // portfolios (55-portfolio.js; web/folio.js says what is in one)
     templates: [], // your own templates for events, cards and Life Notes (52b-templates.js)
     sheets: [], // Library → Sheets: { id, name, cells { A1: text }, chart, updated }
@@ -226,6 +227,8 @@
     state.habits = cleanHabits(data.habits);
     state.templates = cleanTemplates(data.templates);
     state.folios = Folio.clean(data.folios);
+    state.boxes = window.Boxes.clean(data.boxes);
+    if (api && api.boxClose) api.boxClose(null).catch(() => {}); // a page that loads again starts with everything locked
     state.focusLog = Array.isArray(data.focusLog) ? data.focusLog.filter((x) => x && Srs.validDay(x.day) && x.minutes > 0 && x.minutes <= 600) : [];
     const fc = s.focus;
     if (fc && ['idle', 'work', 'break'].includes(fc.phase) && Number.isFinite(fc.endsAt) && Number.isFinite(fc.left)) state.focus = { phase: fc.phase, running: !!fc.running, endsAt: fc.endsAt, left: fc.left, task: typeof fc.task === 'string' ? fc.task : null, project: typeof fc.project === 'string' && /^p[0-9a-f]{12}$/.test(fc.project) ? fc.project : null };
@@ -258,13 +261,14 @@
     state.hideUncat = !!s.hideUncat;
   }
 
-  const SCHEMA_VERSION = 9; // must match SCHEMA_VERSION in src-tauri/src/storage.rs
+  const SCHEMA_VERSION = 10; // must match SCHEMA_VERSION in src-tauri/src/storage.rs
   const SAVE_DELAY = 120; // ms: changes close together become one write
   const PLACE_DELAY = 1500; // ms, for save({ place: true })
   let saveTimer = 0;
   let readOnly = false; // the data file is from a newer app version, or a restore is running: nothing is written
   // Everything that is written to disk. Also what "Export backup" saves, so a backup is complete.
-  const dataDoc = () => ({
+  // What belongs to an open lock is left out and written sealed (boxDoc, 41c-boxes.js).
+  const dataDoc = () => boxDoc({
     version: SCHEMA_VERSION,
     events: state.events,
     categories: state.categories,
@@ -297,6 +301,7 @@
   let writing = null, writeAgain = false;
   async function writeOnce() {
     try {
+      await boxSealAll();
       if (api) await api.save(slow('save: build the data', dataDoc));
       else localStorage.setItem('calendar-data', JSON.stringify(dataDoc()));
     } catch (e) {

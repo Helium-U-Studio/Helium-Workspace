@@ -14,11 +14,22 @@ test('sudoku: a full board is valid, every puzzle has one solution and the right
       const p = sudoku.make(level, seeded(seed * 7));
       assert.strictEqual(sudoku.count(p.puzzle, 2), 1, `seed ${seed} ${level}: unique`);
       const givens = p.puzzle.filter(Boolean).length;
-      assert.ok(givens >= { easy: 40, medium: 32, hard: 26 }[level], `${level}: ${givens} givens`);
+      assert.ok(givens >= ({ easy: 40, medium: 32, hard: 26 }[level] || 22), `${level}: ${givens} givens`);
       assert.ok(p.puzzle.every((v, i) => !v || v === p.solution[i]), 'givens match the solution');
+      assert.strictEqual(sudoku.grade(p.puzzle), { easy: 1, medium: 1, hard: 1, expert: 2, master: 3, extreme: 4 }[level], `seed ${seed} ${level}: the thinking it needs`);
       quick(t, 3000, level);
     }
   }
+});
+
+test('sudoku: grades known puzzles, and counts solutions right', () => {
+  const read = (s) => [...s].map(Number);
+  assert.strictEqual(sudoku.grade(read('530070000600195000098000060800060003400803001700020006060000280000419005000080079')), 1); // one step at a time
+  assert.strictEqual(sudoku.grade(read('100000569492056108056109240009640801064010000218035604040500016905061402621000005')), 3); // an X-wing
+  assert.strictEqual(sudoku.grade(read('005300000800000020070010500400005300010070006003200080060500009004000030000009700')), 4); // more than patterns
+  assert.strictEqual(sudoku.count(Array(81).fill(0), 5), 5); // an empty board has any number of them
+  const b = sudoku.fill(seeded(4)), two = [...b]; two[0] = two[1]; assert.strictEqual(sudoku.count(b, 2), 1); assert.strictEqual(sudoku.count(two, 2), 0);
+  assert.deepStrictEqual(sudoku.LEVELS, ['easy', 'medium', 'hard', 'expert', 'master', 'extreme']); assert.strictEqual(sudoku.make('nonsense', seeded(2)).level, 'easy');
 });
 
 test('sudoku: clashes find repeats in rows, columns and boxes', () => {

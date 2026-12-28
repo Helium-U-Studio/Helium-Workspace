@@ -117,7 +117,11 @@ pub fn tidy(data: &Path, keep: &[String], now: SystemTime) -> Tidied {
         }
     }
     for (name, path) in names_in(&dir) {
-        if keep.contains(name.as_str()) || fs::create_dir_all(&unused).is_err() {
+        // the page does not know the files of what is locked (boxes.rs)
+        if keep.contains(name.as_str())
+            || lockfiles::box_of(&path).is_some()
+            || fs::create_dir_all(&unused).is_err()
+        {
             continue;
         }
         // the clock for the 60 days starts now, not when the picture was added; set before the

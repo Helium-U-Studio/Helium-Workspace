@@ -22,7 +22,7 @@ const MAX_UNPACKED: u64 = 1 << 30;
 const MAX_PARTS: usize = 20_000;
 /// Characters of a hash (SHA-256 as hex), sent in front of the bytes of a file.
 pub const PRINT_LEN: usize = 64;
-const ORIGINAL: &str = "original-";
+pub(crate) const ORIGINAL: &str = "original-";
 const EXT: [&str; 10] = [
     "docx", "dotx", "docm", "pptx", "potx", "pptm", "xlsx", "xltx", "xlsm", "xls",
 ];
@@ -95,8 +95,13 @@ pub fn read(data: &Path, file: &str, original: bool) -> Result<Vec<u8>, String> 
     if original {
         path.set_file_name(format!("{ORIGINAL}{file}"));
     }
-    let size = crate::lockfiles::plain_len(&path)
-        .map_err(|_| "The file is no longer in the Library folder.".to_string())?;
+    let size = crate::lockfiles::plain_len(&path).map_err(|e| {
+        if e == crate::boxes::LOCKED {
+            e
+        } else {
+            "The file is no longer in the Library folder.".to_string()
+        }
+    })?;
     if size > MAX_FILE {
         return Err(format!(
             "This file is {} MB. Helium opens up to {} MB.",
@@ -143,7 +148,7 @@ pub fn write(
         }
         let old = path.with_file_name(format!("{ORIGINAL}{file}"));
         if keep && !old.exists() {
-            crate::lockfiles::write(&old, &now)?;
+            crate::lockfiles::write_beside(&path, &old, &now)?;
         }
     } else if !base.is_empty() {
         return Err("gone".into());

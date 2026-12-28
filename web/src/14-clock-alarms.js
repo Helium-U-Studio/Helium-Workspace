@@ -160,7 +160,9 @@
     list.append(mine);
     for (const c of savedCities()) {
       list.append(worldCard(c, { onRemove: () => {
-        state.settings.worldClocks = state.settings.worldClocks.filter((k) => k !== `${c[0]}|${c[2]}`);
+        const gone = `${c[0]}|${c[2]}`;
+        state.settings.worldClocks = state.settings.worldClocks.filter((k) => k !== gone);
+        if (state.settings.cityFaces) delete state.settings.cityFaces[gone]; // its clock face goes with it
         save(); renderAlarms();
       } }));
     }

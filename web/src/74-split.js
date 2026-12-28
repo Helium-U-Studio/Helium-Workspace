@@ -10,7 +10,7 @@
   const SPLIT_MODES = ['desktop', 'calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'watch', 'settings'];
   // the data every part shares with the host, by reference
   const SPLIT_SHARED = ['events', 'categories', 'workspaces', 'pages', 'notes', 'links', 'alarms', 'reminders', 'strokes', 'stopwatch', 'weather', 'online', 'library', 'life', 'flash', 'focus', 'focusLog',
-    'lit', 'downloads', 'seqRuns', 'lab', 'habits', 'templates', 'folios', 'sheets', 'desktop', 'settings', 'hideUncat'];
+    'lit', 'downloads', 'seqRuns', 'lab', 'habits', 'templates', 'folios', 'boxes', 'sheets', 'desktop', 'settings', 'hideUncat'];
   // where a section was, kept with the host so a part opens where you left that section
   const SPLIT_PLACE = { calendar: ['view', 'tab'], boards: ['boardId', 'projectId', 'projTab'], notes: ['notesView'] };
   const SPLIT_DRAG_PX = 7; // how far a press moves before it is a drag
@@ -445,8 +445,8 @@
   // part asks for them
   const SPLIT_RUN = {
     openWidgets, closeWidgets, openTaskManager, openMission, ccOpen, openAlarms, openMusic, musicToggle, openReminders, openCalc, openPalette, agendaOpen, openQuick, yrOpen, undo, redo, flushSave, lockNowAction, petReact, petApply,
-    labSchedule, labTimersStart, seqSchedule, gmailSchedule, applySettings, pvSet, pvToggle, appFullscreen, checkReminders, splitBack, splitMenu,
-    seen: () => { lockUI.last = Date.now(); },
+    labSchedule, labTimersStart, seqSchedule, gmailSchedule, applySettings, pvSet, pvToggle, appFullscreen, checkReminders, splitBack, splitMenu, boxNew, boxAsk, boxMenu, boxRekey, boxFace, boxShutAll, phOpen, nar, narSwitch,
+    seen: (ev) => { lockUI.last = Date.now(); if (ev === 'keydown') narUI.key = lockUI.last; },
     // a press inside a part is a press outside whatever this page has open: the clock, music, Widgets
     outside: () => { for (const type of ['pointerdown', 'mousedown']) $('#view').dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); },
   };
@@ -483,6 +483,7 @@
       take: (id, label) => { for (const p of splitUI.parts) if (p && p.pane && p.id !== id) p.pane.lost(label); },
       keepTabs: (t) => watchTakeOver(t),
       lock: () => lockUI.st,
+      boxes: () => boxUI,
       readOnly: () => readOnly,
     };
   }

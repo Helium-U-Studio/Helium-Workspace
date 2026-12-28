@@ -286,8 +286,16 @@ pub fn extract_text(path: &Path) -> Option<String> {
     })
 }
 
+/// Removes what is kept beside a Library file for the search. For a file that gets a lock of its own.
+pub fn forget_copies(data: &Path, file: &str) {
+    let _ = fs::remove_file(text_dir(data).join(format!("{file}.txt")));
+}
+
 pub fn index(data: &Path, file: &str) {
     let Ok(p) = file_path(data, file) else { return };
+    if crate::lockfiles::box_of(&p).is_some() {
+        return; // it has a lock of its own: its words are never kept beside it
+    }
     if let Some(t) = extract_text(&p) {
         let _ = fs::create_dir_all(text_dir(data));
         // sealed when the workspace lock is on (lock.rs)
@@ -337,6 +345,9 @@ pub fn set_text(data: &Path, file: &str, text: &str) -> Result<(), String> {
     let p = file_path(data, file)?;
     if ext_of(&p) != "pdf" {
         return Err("Only a PDF's text is kept this way.".into());
+    }
+    if crate::lockfiles::box_of(&p).is_some() {
+        return Ok(()); // it has a lock of its own: its words are never kept beside it
     }
     let mut t: String = text
         .chars()

@@ -17,6 +17,7 @@
 //! reads, and the next run finishes it. A file sealed whole in the older format (`HWENC1`,
 //! lock.rs, as 2.7 wrote media from share files) still reads: it is opened in memory.
 
+use crate::boxes;
 use crate::lock;
 use crate::vault::{self, PIECE, TAG};
 use std::fs::{self, File};
@@ -25,20 +26,67 @@ use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 pub const MAGIC: &[u8] = b"HWENC2\n";
+/// A file of a lock of its own (boxes.rs, 3.8): this, the 16 letters of the lock's id, then the prefix and the same
+/// pieces, sealed with that lock's key instead of the workspace's.
+pub const BOX_MAGIC: &[u8] = b"HWBOX1\n";
 const PREFIX_LEN: usize = vault::PREFIX_LEN;
 const HEAD: &[u8] = b"helium-lock v1 piece";
-const BODY_AT: u64 = (MAGIC.len() + PREFIX_LEN) as u64;
+const BOX_HEAD: &[u8] = b"helium-box v1 piece";
 /// The folders whose files are sealed.
 pub const FOLDERS: [&str; 4] = ["library", "media", "music", crate::docmedia::FOLDER];
 const DAMAGED: &str = "This file is damaged or was changed, so it was not opened.";
 
-/// Whether a file starts with the sealed header.
-pub fn is_sealed(path: &Path) -> bool {
-    let mut b = [0u8; MAGIC.len()];
+/// Which key a file is sealed with.
+enum With {
+    Workspace,
+    Box(String),
+}
+impl With {
+    fn key(&self) -> Result<lock::KeyCopy, String> {
+        match self {
+            With::Workspace => lock::key_copy().ok_or_else(|| "Helium is locked.".into()),
+            With::Box(id) => boxes::key(id).ok_or_else(|| boxes::LOCKED.into()),
+        }
+    }
+    fn head(&self) -> &'static [u8] {
+        match self {
+            With::Workspace => HEAD,
+            With::Box(_) => BOX_HEAD,
+        }
+    }
+    /// What the file starts with, before the prefix.
+    fn start(&self) -> Vec<u8> {
+        match self {
+            With::Workspace => MAGIC.to_vec(),
+            With::Box(id) => [BOX_MAGIC, id.as_bytes()].concat(),
+        }
+    }
+}
+/// How a file starts: None for a plain one.
+fn sealed_with(path: &Path) -> Option<With> {
+    let mut b = Vec::with_capacity(BOX_MAGIC.len() + boxes::ID_LEN);
     File::open(path)
-        .and_then(|mut f| f.read_exact(&mut b))
-        .map(|_| b == MAGIC)
-        .unwrap_or(false)
+        .and_then(|f| {
+            f.take((BOX_MAGIC.len() + boxes::ID_LEN) as u64)
+                .read_to_end(&mut b)
+        })
+        .ok()?;
+    if b.starts_with(MAGIC) {
+        return Some(With::Workspace);
+    }
+    let id = std::str::from_utf8(b.strip_prefix(BOX_MAGIC)?).ok()?;
+    boxes::is_id(id).then(|| With::Box(id.to_string()))
+}
+/// Whether a file starts with a sealed header, the workspace's or a lock's.
+pub fn is_sealed(path: &Path) -> bool {
+    sealed_with(path).is_some()
+}
+/// The lock a file belongs to.
+pub fn box_of(path: &Path) -> Option<String> {
+    match sealed_with(path)? {
+        With::Box(id) => Some(id),
+        With::Workspace => None,
+    }
 }
 
 /// Pieces and plain length of a sealed file whose body (after the header) is `body` bytes.
@@ -55,27 +103,30 @@ pub struct Sealed {
     pieces: u64,
     pub len: u64,
     key: lock::KeyCopy,
+    body_at: u64,
+    head: &'static [u8],
 }
 
 impl Sealed {
     pub fn open(path: &Path) -> Result<Sealed, String> {
-        let key = lock::key_copy().ok_or("Helium is locked.")?;
+        let with = sealed_with(path).ok_or(DAMAGED)?;
+        let key = with.key()?;
         let mut f = File::open(path).map_err(|e| format!("Could not open the file: {e}"))?;
-        let mut head = [0u8; MAGIC.len() + PREFIX_LEN];
-        f.read_exact(&mut head).map_err(|_| DAMAGED.to_string())?;
-        if &head[..MAGIC.len()] != MAGIC {
-            return Err(DAMAGED.into());
-        }
+        let start = with.start().len() as u64;
+        f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
         let mut prefix = [0u8; PREFIX_LEN];
-        prefix.copy_from_slice(&head[MAGIC.len()..]);
+        f.read_exact(&mut prefix).map_err(|_| DAMAGED.to_string())?;
+        let body_at = start + PREFIX_LEN as u64;
         let size = f.metadata().map_err(|e| e.to_string())?.len();
-        let (pieces, len) = layout(size.saturating_sub(BODY_AT));
+        let (pieces, len) = layout(size.saturating_sub(body_at));
         Ok(Sealed {
             f,
             prefix,
             pieces,
             len,
             key,
+            body_at,
+            head: with.head(),
         })
     }
     /// The plain bytes of piece `n`.
@@ -84,7 +135,7 @@ impl Sealed {
             return Err(DAMAGED.into());
         }
         let whole = (PIECE + TAG) as u64;
-        let at = BODY_AT + n * whole;
+        let at = self.body_at + n * whole;
         let size = self.f.metadata().map_err(|e| e.to_string())?.len();
         let len = (size - at).min(whole) as usize;
         let last = n + 1 == self.pieces;
@@ -99,7 +150,7 @@ impl Sealed {
             .read_exact(&mut buf)
             .map_err(|_| DAMAGED.to_string())?;
         let n32 = u32::try_from(n).map_err(|_| DAMAGED.to_string())?;
-        let plain = vault::open_piece(&self.key, &self.prefix, HEAD, n32, last, &mut buf)
+        let plain = vault::open_piece(&self.key, &self.prefix, self.head, n32, last, &mut buf)
             .map_err(|_| DAMAGED.to_string())?;
         Ok(Zeroizing::new(plain.to_vec()))
     }
@@ -200,17 +251,17 @@ fn temp_beside(path: &Path) -> PathBuf {
 }
 
 /// Seals everything `r` gives into `path` (atomically: a temporary file, then a rename).
-fn seal_to(path: &Path, r: &mut impl Read) -> Result<u64, String> {
-    let key = lock::key_copy().ok_or("Helium is locked.")?;
+fn seal_to(path: &Path, r: &mut impl Read, with: &With) -> Result<u64, String> {
+    let key = with.key()?;
     let prefix: [u8; PREFIX_LEN] = vault::random()?;
     let tmp = temp_beside(path);
     let result = (|| {
         let mut w =
             io::BufWriter::new(File::create(&tmp).map_err(|e| format!("Could not write: {e}"))?);
-        w.write_all(MAGIC)
+        w.write_all(&with.start())
             .and_then(|_| w.write_all(&prefix))
             .map_err(|e| e.to_string())?;
-        let n = vault::seal_pieces(&key, &prefix, HEAD, r, &mut w)?;
+        let n = vault::seal_pieces(&key, &prefix, with.head(), r, &mut w)?;
         let f = w.into_inner().map_err(|e| e.to_string())?;
         f.sync_all().map_err(|e| e.to_string())?;
         Ok(n)
@@ -225,21 +276,59 @@ fn seal_to(path: &Path, r: &mut impl Read) -> Result<u64, String> {
 }
 
 /// Writes a file into one of the sealed folders: sealed when the lock is on, plain otherwise.
+/// A file that belongs to a lock stays sealed with that lock's key.
 pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if lock::enabled() {
-        seal_to(path, &mut &bytes[..]).map(|_| ())
-    } else {
-        vault::write_atomic(path, bytes).map_err(|e| e.to_string())
+    match target(path) {
+        Some(with) => seal_to(path, &mut &bytes[..], &with).map(|_| ()),
+        None => vault::write_atomic(path, bytes).map_err(|e| e.to_string()),
+    }
+}
+/// Writes a copy kept beside `path` (the file as it came, before Helium changed it): sealed as `path` is.
+pub fn write_beside(path: &Path, copy: &Path, bytes: &[u8]) -> Result<(), String> {
+    match target(path) {
+        Some(with) => seal_to(copy, &mut &bytes[..], &with).map(|_| ()),
+        None => vault::write_atomic(copy, bytes).map_err(|e| e.to_string()),
+    }
+}
+/// What a file written to `path` is to be sealed with; None for not at all.
+fn target(path: &Path) -> Option<With> {
+    match box_of(path) {
+        Some(id) => Some(With::Box(id)),
+        None => lock::enabled().then_some(With::Workspace),
     }
 }
 /// Copies a file in (an import, a download): sealed while it is copied when the lock is on.
 pub fn copy_in(src: &Path, dst: &Path) -> Result<u64, String> {
-    if lock::enabled() {
-        let mut f = File::open(src).map_err(|e| format!("Could not read the file: {e}"))?;
-        seal_to(dst, &mut f)
-    } else {
-        fs::copy(src, dst).map_err(|e| e.to_string())
+    match target(dst) {
+        Some(with) => {
+            let mut f = File::open(src).map_err(|e| format!("Could not read the file: {e}"))?;
+            seal_to(dst, &mut f, &with)
+        }
+        None => fs::copy(src, dst).map_err(|e| e.to_string()),
     }
+}
+/// Seals `from`, however it is kept now, into `to` with the key of the open lock `id`. `from` stays.
+pub fn seal_into_box(from: &Path, to: &Path, id: &str) -> Result<(), String> {
+    let mut r = Reader::open(from)?;
+    seal_to(to, &mut r, &With::Box(id.to_string())).map(|_| ())
+}
+/// Writes a file of an open lock to `to` as the rest of Helium's files are kept: sealed with the workspace key when
+/// the workspace lock is on, else plain. `to` may be the same file.
+pub fn free_from_box(from: &Path, to: &Path) -> Result<(), String> {
+    let mut r = Reader::open(from)?;
+    if lock::enabled() {
+        return seal_to(to, &mut r, &With::Workspace).map(|_| ());
+    }
+    let tmp = temp_beside(to);
+    let done = File::create(&tmp).and_then(|mut w| {
+        io::copy(&mut r, &mut w)?;
+        w.sync_all()
+    });
+    drop(r); // Windows does not replace a file that is still open
+    done.and_then(|()| fs::rename(&tmp, to)).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Could not write the file: {e}")
+    })
 }
 /// Seals one plain file in place (turning the lock on). A sealed one is left as it is.
 pub fn seal_in_place(path: &Path) -> Result<bool, String> {
@@ -249,10 +338,10 @@ pub fn seal_in_place(path: &Path) -> Result<bool, String> {
     if is_whole_sealed(path) {
         // the older whole-file format: opened in memory and sealed again in pieces
         let plain = read_whole(path)?;
-        return seal_to(path, &mut &plain[..]).map(|_| true);
+        return seal_to(path, &mut &plain[..], &With::Workspace).map(|_| true);
     }
     let mut f = File::open(path).map_err(|e| format!("Could not read the file: {e}"))?;
-    seal_to(path, &mut f).map(|_| true)
+    seal_to(path, &mut f, &With::Workspace).map(|_| true)
 }
 /// Opens one sealed file in place (turning the lock off). A plain one is left as it is.
 pub fn open_in_place(path: &Path) -> Result<bool, String> {
@@ -262,7 +351,8 @@ pub fn open_in_place(path: &Path) -> Result<bool, String> {
             .map(|_| true)
             .map_err(|e| e.to_string());
     }
-    if !is_sealed(path) {
+    // one with a lock of its own stays locked, whatever happens to the workspace's
+    if !matches!(sealed_with(path), Some(With::Workspace)) {
         return Ok(false);
     }
     let mut s = Sealed::open(path)?;
@@ -545,7 +635,10 @@ pub fn serve(data: &Path, uri_path: &str, range: Option<&str>) -> Served {
     if !file.is_file() {
         return fail(404);
     }
-    if (is_sealed(&file) || is_whole_sealed(&file)) && lock::key_copy().is_none() {
+    let sealed = sealed_with(&file);
+    if sealed.as_ref().is_some_and(|w| w.key().is_err())
+        || (is_whole_sealed(&file) && lock::key_copy().is_none())
+    {
         return fail(403); // sealed and Helium is locked
     }
     let mime = mime_of(name);
@@ -748,7 +841,7 @@ mod tests {
         let plain = bytes(PIECE + 100);
         write(&p, &plain).unwrap();
         let mut raw = fs::read(&p).unwrap();
-        raw[BODY_AT as usize + 10] ^= 1;
+        raw[MAGIC.len() + PREFIX_LEN + 10] ^= 1;
         fs::write(&p, &raw).unwrap();
         assert!(read(&p).is_err(), "a changed byte");
         write(&p, &plain).unwrap();

@@ -63,6 +63,9 @@ flowchart LR
 | `online.rs` | the online library: one search per source, replies reduced to one result shape with an access label, downloads checked and saved through `library.rs` | run unless the page asks; send anything but the search words; pass a non-https address on |
 | `player.rs` | the separate YouTube player process: claiming the start request, the local token-checked connection, the player window | let anything but YouTube's embed address load, or listen beyond 127.0.0.1 |
 | `stt.rs` | offline speech-to-text: finds the model, the checked one-time download, whisper.cpp jobs with a stop flag, the CPU check (docs/SPEECH.md) | keep the model loaded between jobs |
+| `boxes.rs` | 3.8: the keys of locks for one thing (decision 077): make, open, seal, change the password; sealing, renaming and freeing their files; reading and writing backups with something taken out | give a key or a password to the page, or write one down |
+| `narrator.rs` | 3.8: the narrator's voices (decision 080): finds a line in the pack of a voice, turns it into a WAV | make speech, or decide when something is said |
+| `phone.rs` | 3.8: an iPhone's screen (decision 078): starts the AirPlay program you installed, receives its picture on 127.0.0.1, puts it together, hands it to the page | listen on the network, download the program, or start any other |
 | `vault.rs` | the open vault: its key, its list, copies open elsewhere, auto-lock; locked files (docs/VAULT.md) | let a key or password reach the page; take a path from the page |
 | `vaultdir.rs` | 3.4: the `.hwvault` file format and the vault's folder; every write read back before it counts | hold a password or remember anything |
 | `vaultold.rs` | 3.4: reads the vault's storage before 3.4 and moves it over | write that format, or delete it unasked |
@@ -91,6 +94,11 @@ flowchart LR
 | `web/habits.js` | habit days, streaks, best runs, the 30-day rate; pure, dates as strings | read the clock |
 | `main.rs` | Tauri setup, commands, tray, weather requests, watchdog | hold long locks |
 | `web/src/*.js` | all interface state and drawing | read or write files directly |
+| `web/arcade.js` | 3.8: Bricks, Rocks, Rally and Climb: state, one step by the time that passed, what happened; pure | draw, or read a clock |
+| `web/games4.js` | 3.8: Draughts, Reversi (with the computer's choice, also as a worker) and Picture logic (makes only pictures its lines can solve); pure | touch the page |
+| `web/boxes.js` | 3.8: what belongs to a locked thing; taking it out of the data and putting it back; its files; the times of its reminders; pure | know a key |
+| `web/narrator.js` | 3.8: the narrator's lines, voices, quiet times and which line comes next; pure | `whyNot`, `pick`, `remember` |
+| `web/phone.js` | 3.8: a message of `phone.rs`, the pieces of an H.264 picture, the codec's name, a clock that does not run over; pure | decode |
 | `web/remind.js` | reminder dates: next/previous occurrence, reading typed text; pure | touch the page or the clock |
 | `web/export.js` | CSV cells and rows; pure | touch the page |
 | `web/calc.js` | calculator: tokens, recursive-descent evaluation, number formatting; pure | use `eval` or `Function` |
@@ -157,7 +165,7 @@ sequenceDiagram
   P->>C: data_status
   C-->>P: note, readOnly
   Note over P: 120 ms after the last change
-  Note over P: one write in flight at a time; a change during it asks for one more write with the newest data
+  Note over P: one write in flight at a time, a change during it asks for one more write with the newest data
   P->>C: save_data(data)
   C->>S: save (under save_lock)
   S->>D: write .tmp, fsync, copy current to .bak, rename .tmp
@@ -190,7 +198,7 @@ sequenceDiagram
   participant C as search_query
   participant X as search-index thread
   participant D as index.sqlite
-  Note over X,D: on start: open, quick_check, schema check; rebuild if any fails
+  Note over X,D: on start: open, quick_check, schema check, rebuild if any fails
   P->>C: save_data(data)
   C->>X: submit(data) (try_send, never blocks)
   X->>D: one transaction: upsert changed hashes, delete missing ids
@@ -471,10 +479,10 @@ sequenceDiagram
   alt it answers
     S-->>B: JSON or a feed
     B-->>P: items (with a file, or only a page), more?
-    P->>P: put up at once; the same book twice becomes one, and one with a file wins
+    P->>P: put up at once, the same book twice becomes one, and one with a file wins
   else no answer, an error, or no internet
     B-->>P: a sentence
-    P->>P: shown by the collection's name; the others go on
+    P->>P: shown by the collection's name, the others go on
   end
   alt it has a file
     P->>D: Download (link, second links)
@@ -505,7 +513,7 @@ sequenceDiagram
   P->>R: youtube_titles(ids not yet named, at most 60)
   R->>Y: one small request per song (https, 120 ms apart)
   alt offline or refused
-    R-->>P: what it got so far; the list shows "Song N" until each one plays
+    R-->>P: what it got so far, the list shows "Song N" until each one plays
   else
     R-->>P: {id: title}
   end
@@ -623,7 +631,7 @@ sequenceDiagram
   G->>M: handler (Pressed only)
   M->>M: note whether the window was hidden or minimised, then show it
   M->>P: event quick-capture(restore)
-  P->>P: box opens; Enter -> reminder (a time was found) or undated task; save()
+  P->>P: box opens, Enter -> reminder (a time was found) or undated task, save()
   P->>M: quick_capture_done(restore) -> hide or minimise again
   Note over G,M: registering fails cleanly if another program holds the keys, and Settings shows why
 ```
@@ -688,7 +696,7 @@ sequenceDiagram
   H->>F: { port, token }
   H->>X: start this program
   X->>Q: starts it (the shell is its parent)
-  Q->>F: claim (rename; only one copy can), read, delete
+  Q->>F: claim (rename, only one copy can), read, delete
   Q->>H: connect, "HELLO <token>"
   alt wrong token
     H-->>Q: closed
@@ -742,7 +750,7 @@ sequenceDiagram
     P->>R: load_data
     R->>D: read calendar-data.json (sealed)
     R-->>P: { locked: true, reminders } (lock-reminders.json)
-    Note over P: lock screen; reminders ring from it
+    Note over P: lock screen, reminders ring from it
     P->>R: lock_unlock(password)
     R->>D: lock.json, unwrap the key (Argon2id)
     R-->>P: true
@@ -917,7 +925,7 @@ sequenceDiagram
   R->>K: ensure_keeper (hidden, about:blank, same profile)
   R->>W: remove WebView2 handlers (Windows), close()
   R-->>P: address or null
-  P->>P: Sleeping; toast with Wake
+  P->>P: Sleeping, toast with Wake
   P->>R: watch_open(id, address, box) when picked
   alt address refused
     P->>R: watch_open(id, the site's own address, box)
@@ -1038,7 +1046,7 @@ sequenceDiagram
   participant P as Page
   K->>R: Ctrl+Shift+H
   R->>R: on, written atomically
-  R->>R: hide Watch tabs, reader, web apps, Player; content protection
+  R->>R: hide Watch tabs, reader, web apps, Player, content protection
   R-->>P: privacy-on
   P->>P: veil, redraw every view through the helpers, veil off
   Note over R: notify() from now on: "Notification", or held
@@ -1056,7 +1064,7 @@ sequenceDiagram
   P->>S: GET /library/<file>, Range: bytes=a-b
   S->>S: webview is "main"? else 403
   S->>L: serve(data, path, range) on a thread
-  L->>L: plain name, one of three folders; locked? 403
+  L->>L: plain name, one of three folders, locked? 403
   L->>D: read only the pieces a..b touches
   L-->>S: 206, Content-Range, the bytes
   S-->>P: answer (Content-Range exposed)
@@ -1082,7 +1090,7 @@ sequenceDiagram
   S-->>R: result / publishDiagnostics (real addresses)
   R-->>C: lsp-msg (virtual addresses, plain path hidden)
   C->>E: markers, completions, hover, definition
-  Note over R,S: idle 10 min / lock / folder switch / exit: kill; reader sends msg null
+  Note over R,S: idle 10 min / lock / folder switch / exit: kill, reader sends msg null
 ```
 
 ```mermaid
@@ -1143,7 +1151,7 @@ sequenceDiagram
   T->>T: draft = copies of the parts these kinds may touch
   T->>A: plan(ctx, draft, changes)
   alt something is wrong
-    A-->>C: which change, why; nothing changed
+    A-->>C: which change, why, nothing changed
   else nothing would differ
     T-->>C: unchanged, no question
   else
@@ -1151,7 +1159,7 @@ sequenceDiagram
     opt another window is open
       T->>T: wait, at most 110 s
     end
-    T->>U: the list; Deny has the focus
+    T->>U: the list, Deny has the focus
     U->>T: Allow
     T->>A: plan again on a new draft
     alt the words differ
@@ -1414,6 +1422,189 @@ sequenceDiagram
 A dragged entry is one of the drags `19b-drag-end.js` watches. The browser does not always send `dragend` (the dragged card was
 redrawn, or Esc in WebView2): the next movement or press without a drag going on ends it, and every section's drag state with it.
 
+## Games that run by the clock (3.8.0, decision 079)
+
+```mermaid
+flowchart LR
+  K["keys, mouse"] --> G["arGame: one canvas for each game"]
+  G -- "frame of the screen, dt" --> R["rules: arcade.js, games.js, games2.js"]
+  R -- "what happened" --> F["sounds, sparks, best result"]
+  R --> D["draw: colours of the look, as sharp as it is large"]
+  L["body.gaming: no blur behind, background rests"] --> D
+```
+```mermaid
+stateDiagram-v2
+  [*] --> Waiting
+  Waiting --> Running : Space, a press or an arrow
+  Running --> Paused : P, another tab, panel closed, window left
+  Paused --> Running : Space or P
+  Running --> Over
+  Over --> Running : Space, begins anew
+```
+- **Ownership**: `arUI.on` is the one that runs; starting one pauses another. Its frame callback asks `gameSeen` each time and ends by itself. Nothing runs while no game does.
+- **Diagnostics**: `heliumDiagnostics.arcade()` gives the frames drawn and the work for one in milliseconds.
+
+## Locks for one thing (3.8.0, decision 077)
+
+```mermaid
+flowchart LR
+  subgraph Page["Helium's page"]
+    M["right-click menus, Ctrl+K, padlock"] --> B["41c-boxes.js: open locks, dialogs, auto-lock"]
+    B --> P["boxes.js: take, put, strip (pure)"]
+    S["00-core.js: dataDoc, writeOnce"] --> B
+    A["assistants, Private, reminders, workspace lock"] -- "boxHas(id)?" --> B
+  end
+  subgraph Rust
+    BR["boxes.rs: keys, sealing"] --> V["vault.rs: Argon2id, AES-256-GCM"]
+    BR --> L["lockfiles.rs: HWBOX1 files"]
+  end
+  B -- "text to seal, password once" --> BR
+  S --> D[("calendar-data.json: boxes: [sealed]")]
+  L --> F[("library/, media/, doc-media/")]
+```
+
+```mermaid
+classDiagram
+  class BoxOnDisk {
+    id
+    show: hidden or name
+    name, kind, parent (only with a name)
+    ring, rings
+    enc: sealed contents
+  }
+  class Head {
+    key wrapped by the password
+    key wrapped by the recovery key
+  }
+  class OpenBox {
+    key, kind, id
+    was: names of files before
+    text: what was sealed last
+  }
+  class Keys {
+    Rust only
+    id to 32 bytes, wiped when dropped
+  }
+  BoxOnDisk *-- Head
+  OpenBox --> BoxOnDisk : same id, in state.boxes
+  Keys ..> BoxOnDisk : opens enc
+  note for OpenBox "boxUI.open. Not the contents: those are in state, strip() finds them"
+```
+
+```mermaid
+sequenceDiagram
+  participant U as You
+  participant P as 41c-boxes.js
+  participant R as boxes.rs
+  participant D as Disk
+  U->>P: Lock with a password
+  P->>P: leave what is open of it, save everything
+  P->>R: box_make(id, password)
+  R-->>P: head, recovery key (shown once)
+  P->>R: box_seal_files: sealed, new names
+  P->>R: box_seal(contents)
+  P->>R: box_forget_search
+  P->>D: data file: without it, with its box
+  opt older backups
+    P->>R: read each, take it out, put the box in, write in one step
+  end
+  Note over P: any failure: names, files and data go back as they were, no lock
+  U->>P: Lock it now
+  P->>P: strip, historyReset
+  P->>R: box_close(id): key wiped
+  U->>P: password
+  P->>R: box_open(id, head, enc, secret)
+  R-->>P: contents, or null when it does not fit
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Ordinary
+  Ordinary --> Open : Lock with a password
+  Open --> Locked : Lock now, idle, Ctrl+Shift+L, closing Helium, workspace lock
+  Locked --> Open : password or recovery key
+  Open --> Ordinary : Take the lock off
+  Locked --> [*] : deleted, when both are lost
+  Open --> Locked : a crash (what was written was sealed all along)
+```
+
+- **One at a time.** `boxOnce` chains opening, locking and changing, so that two never work on the data at once. `boxSealAll` runs inside each write (`writeOnce`), before `dataDoc`; when sealing fails, the write fails and nothing is written in plain.
+- **Lock order in Rust**: `KEYS` is held only to copy a key out, never while a file is written or Argon2id runs.
+- **What belongs to it** is one list (`KINDS` in `boxes.js`): which arrays of the data, and by what they are tied. A new kind of thing that can belong to a project has to be added there; `test/boxes.test.js` fails when a project leaves anything behind.
+- **Files** used outside as well stay readable for that. Files that come in while it is open are sealed at the next write and renamed when it is locked.
+- **Asked everywhere that gives data away**: `boxHas(id)` in the assistants' snapshot and edits, Private (counts as Sensitive), and the readable reminder list of the workspace lock.
+- **After locking**, the last message and the menu are emptied: their words would stay in the page unseen.
+
+## An iPhone's screen (3.8.0, decision 078)
+
+```mermaid
+sequenceDiagram
+  participant I as iPhone
+  participant X as uxplay-windows (yours)
+  participant R as phone.rs, thread phone-screen
+  participant P as 57-phone.js
+  P->>R: phone_start(channel)
+  R->>R: UDP on 127.0.0.1, a free port
+  R->>X: arguments.txt (yours is kept), start
+  I->>X: Screen Mirroring, over Wi-Fi
+  X->>R: RTP, H.264
+  R->>P: [flags, time, whole picture]
+  P->>P: VideoDecoder, newest picture, next frame of the screen
+  alt it ends at once
+    R->>P: "soon": it was running already
+  else it is closed
+    R->>P: "ended"
+  end
+  P->>R: phone_stop
+  R->>X: ended, with its helpers, arguments.txt put back
+```
+
+- **Ownership**: `RUN` in `phone.rs` holds the one session; its thread owns the socket, the program and the channel, and looks every 0.25 s whether it should end. `phUI.run` holds the decoder and at most one picture waiting to be drawn, which is closed when a newer one comes. Reloading the page (locking, restoring) stops a session that was left.
+- **Missing packets**: `Depay` drops what cannot be whole and sets a flag. The decoder goes on with small faults; when it gives up, it waits for the next whole picture, and after five seconds the panel says what to do on the phone.
+- **Limits**: a picture of at most 12 MB; packets from this computer only; nothing is started but `uxplay-windows.exe` or `uxplay`.
+
+## The narrator (3.8.0, decision 080)
+
+```mermaid
+sequenceDiagram
+  participant H as somewhere in Helium
+  participant N as 58-narrator.js
+  participant L as narrator.js (pure)
+  participant R as narrator.rs
+  H->>N: nar("done")
+  N->>L: whyNot(settings, "done", now, what is in the way)
+  alt something is against it
+    L-->>N: "too soon", "typing", "private" …, forgotten
+  else nothing is
+    N->>N: 1.1 s, then the same question again
+    N->>R: narrator_call: is the microphone in use?
+    N->>L: pick a line not said yet
+    N->>R: narrator_line(voice, id)
+    R-->>N: WAV
+    N->>N: music softer, sound, words at the bottom
+    N->>N: every 0.25 s: has something come in the way? then silent at once
+  end
+```
+```mermaid
+stateDiagram-v2
+  [*] --> Off
+  Off --> Quiet : turned on (it introduces itself)
+  Quiet --> Ready : the gap has passed
+  Ready --> Breath : something happened, nothing in the way
+  Breath --> Ready : typing, a call, something in the way
+  Breath --> Speaking : a line is there
+  Speaking --> Quiet : over, Esc, or something in the way
+  Quiet --> Off : turned off
+  Ready --> Off : turned off
+  Speaking --> Off : turned off
+```
+
+- **The sounds** are made when Helium is written, not when it runs: `scripts/narrator.py` speaks the lines of `web/narrator.js` and packs them, one file for each voice in `src-tauri/narrator/`, which the program contains (about 29 MB for ten voices). Each sound carries a sum of its words; `test/narrator.test.js` fails when a line was changed and not spoken again.
+- **Why a WAV**: `rodio`, which plays Helium's music, reads the Ogg Vorbis; the page needs no codec of the computer for it.
+- **Ownership**: while a line is spoken `narUI` holds one `Audio`, one object URL and one timer; `narHush()` lets go of all three. One slow timer (20 s) runs only while the narrator is on; it sees what no other part reports: an hour in one place, a long pause, a title without a text, the time of day.
+- **In a split view** the parts pass what happened to the page around them; only that one speaks.
+- **Kept**: which lines were said and when the last one was, in the settings. Never what the remark was about.
+
 ## Office (3.7.3, decision 075; smoother in 3.7.4, decision 076)
 
 ```mermaid
@@ -1482,6 +1673,7 @@ stateDiagram-v2
 - **Packing a workbook (3.7.4).** `office/src/pack.mjs` packs the parts with the web view's `CompressionStream` in pieces of 256 KB and lets keys through between them; the editor's own writer then only puts the file together. Without `CompressionStream` everything is as before.
 - **Helium's own list (3.7.4).** The size and date of a file go into Helium's data 20 s after a save, and at once when the file is closed, another section is shown or the window is left (`ofNote`, `ofNoted`): writing them means writing all of Helium's data. The file itself is on the disk by then; only the size shown in a list could be old after a crash.
 - **The background (3.7.4).** `wallFront()` is false while `body.of-open` is set: under an open file a living background or film stands still.
+- **More in 3.8** (`56c-office-more.js`). Read aloud and Dictate use the same engines as the rest of Helium; the adapters say what to read (`aloud`) and take the words (`dictated`). Focus sets `data-calm` on the editors, which hide their own bars (slides: their `fullScreen` ribbon). `place`/`backTo` keep where you were in the Library item. A template is a Library item with `template: true`. The caret of documents has a colour of its own: before, it took the colour of the text around the page (two more mends, 27 in all).
 - **Second screen.** The editor calls `window.open`, which `ofWire` answers with a stand-in for a Tauri window. The window has no capability, only opens Helium's own page, and closes with the show.
 
 ## R (3.6.0, decisions 061 and 062)
@@ -1580,7 +1772,7 @@ sequenceDiagram
   else anywhere else
     P->>R: library_save (≤ 8 MB) or library_upload_begin / _part ×n / _end
     R-->>P: { file, name, ext, size }
-    P->>P: Library item on its shelf; on the Desktop, an icon too
+    P->>P: Library item on its shelf, on the Desktop, an icon too
   end
   U->>S: drop files on a site page
   S->>R: Tauri's drag-drop handler (paths)
@@ -1799,7 +1991,7 @@ sequenceDiagram
     P->>U: update_install
     U->>U: safety backup, then update-started.json
     U->>S: checked again, then installed
-    S-->>P: Helium opens; update_finished says how it went
+    S-->>P: Helium opens, update_finished says how it went
   end
 ```
 
@@ -1880,7 +2072,7 @@ sequenceDiagram
   E->>E: shrink if over 2400 px (not GIF)
   E->>D: bytes
   alt not a picture, over 25 MB, read-only, disk full
-    D-->>E: a plain sentence, shown as a toast; the page is unchanged
+    D-->>E: a plain sentence, shown as a toast, the page is unchanged
   else
     D->>D: ending from the first bytes, atomic write (sealed if the lock is on)
     D-->>E: "1797….png"
@@ -1950,7 +2142,7 @@ sequenceDiagram
   R-->>P: watch-popup {link: true}
   P->>P: a new open tab
   S->>R: window.open, or a link in a frame (on_new_window)
-  R-->>S: refused; the page stays where it is
+  R-->>S: refused, the page stays where it is
   R-->>P: watch-popup {link: false}
   alt the site may open pop-ups (settings.prefs.popupSites)
     P->>P: a new tab, behind, at most one per 1.5 s
@@ -2096,13 +2288,13 @@ sequenceDiagram
   alt this layer has it
     C-->>W: true, draw
   else painted already
-    C->>G: textures (cityPut); the soft layer gets the 960 px copy
+    C->>G: textures (cityPut), the soft layer gets the 960 px copy
     C-->>W: true, draw
   else not yet
-    C->>K: {id, mode, W, H}; one before it is stopped (terminate)
+    C->>K: {id, mode, W, H}, one before it is stopped (terminate)
     C-->>W: false: what was shown stays
     K-->>C: picture, mask, lamps, mirror pictures, where smoke rises (handed over, not copied)
-    C->>C: worker ends; the old painting is closed; a new drawing is asked for
+    C->>C: worker ends, the old painting is closed, a new drawing is asked for
   end
   Note over C,K: no OffscreenCanvas, or the worker fails: painted on the page, 7 ms at a time.<br/>If that fails too, Aurora is drawn (wallBad)
 ```
@@ -2159,13 +2351,13 @@ sequenceDiagram
   participant A as aloud.rs
   participant W as Windows.Media.SpeechSynthesis
   P->>A: aloud_voices
-  A-->>P: installed voices; none: the web view speaks
+  A-->>P: installed voices, none: the web view speaks
   loop each sentence (at most 220 characters)
     P->>A: aloud_say(text, voice, rate) for this one and the next
     A->>W: SynthesizeTextToStreamAsync
     W-->>A: WAV
-    A-->>P: bytes; an address for them is made, and taken back when the sentence ends
-    P->>P: play; ended: the next one
+    A-->>P: bytes, an address for them is made, and taken back when the sentence ends
+    P->>P: play, ended: the next one
   end
   alt it fails, or a sound does not go on for 5 s
     P->>P: the web view speaks from this sentence on
@@ -2256,7 +2448,7 @@ sequenceDiagram
     F->>F: the others glide, the marker shows the place
   end
   alt let go
-    F->>S: free: true, place; saved, one undo step
+    F->>S: free: true, place, saved, one undo step
   else Escape
     F->>F: back to the copy
   end
@@ -2304,7 +2496,7 @@ sequenceDiagram
   J->>R: system_set(what, value), at most every 70 ms
   alt refused
     R-->>J: why, in words
-    J->>W: a message; the switch goes back at the next reading
+    J->>W: a message, the switch goes back at the next reading
   end
 ```
 

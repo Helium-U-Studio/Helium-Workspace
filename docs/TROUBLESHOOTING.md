@@ -273,3 +273,26 @@ Hold Shift while you drag, or turn off Settings › Drag the background to scrol
 - **Update graphs leaves one as it was.** Its sheet, graph or R script was deleted or renamed. Put the graph in again.
 - **The slides open in a window instead of on the other screen.** Only one screen was found. Connect it, choose “Extend” in the display settings, and start the presenter view again.
 - **A changed file is not saved (red dot).** The disk is full, or another program holds the file. Helium tries again every 15 seconds; ⋯ › Save a copy outside Helium… puts it somewhere else.
+- **I cannot get out of Focus.** Ctrl + Alt + F, or the button at the top right of the page.
+
+## Locks for one thing (3.8)
+- **I forgot the password.** Open it with the recovery key you got when you locked it: the same box takes both. Without either nobody can open it. “Lost the password and the recovery key?” deletes it.
+- **I hid something and do not see where to open it.** Ctrl + K › Open something locked. Type its password; everything hidden that it fits opens.
+- **“The project it belongs to is locked too.”** Open the project first, or press Open again to have it in a project of its own.
+- **It locked itself while I was away.** After ten minutes without use. Settings › Privacy › Lock them again after.
+- **I restored a backup and the lock is back, with an old password.** The backup is from before you changed it.
+- **Something of it is still in a file I exported or shared before.** Helium cannot reach those. Delete them yourself.
+
+## The narrator (3.8)
+- **It says nothing.** Settings › Narrator › Hear it. If you hear that, it is only waiting: at least 20 minutes after each remark with Rarely, and never while something is in the way (see the user guide). A program that keeps the microphone open, such as a voice chat, silences it too.
+- **It speaks during a call.** On a Mac Helium cannot tell that there is one. On Windows it looks at the default microphone only. Turn it off in the Control Centre, or turn Private on.
+- **The words appear, but no sound.** The sound goes to the computer's default output. Look for Helium in the Windows sound mixer.
+
+## iPhone screen (3.8)
+- **“Helium” is not in the iPhone’s list.** Phone and PC have to be in the same Wi-Fi (not a guest network, no VPN on either). In Windows › Firewall › Allow an app, uxplay-windows needs a tick under Private. Turn the phone’s Wi-Fi off and on, and look again.
+- **“uxplay-windows is running already.”** Right-click its icon beside the clock › Quit, then Try again. It has to be started by Helium to send the picture here.
+- **“There is an arguments.txt for the whole computer.”** Move `C:\ProgramData\uxplay-windows\arguments.txt` away; the program reads it before anything Helium asks for.
+- **The picture comes in a window of its own instead.** The program was started by itself, not by Helium. Quit it, and open the panel again.
+- **The picture stands still.** On the iPhone: Screen Mirroring › Stop, then choose Helium again. The program’s makers know this from the first connection.
+- **A film is black.** Apps can forbid mirroring. That is their choice, and Helium does not go around it.
+- **The sound comes from the PC but I do not want it.** It is played by uxplay-windows; it has its own slider in the Windows sound mixer.

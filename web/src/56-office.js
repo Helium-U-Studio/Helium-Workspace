@@ -39,6 +39,7 @@
     const host = $('#office-host'); if (!host) return;
     const s = state.mode === 'office' ? ofNow() : null;
     host.hidden = !s; if (state.mode !== 'office') document.body.classList.remove('of-open');
+    if (!s && document.body.classList.contains('of-focus')) ofFocus(false);
     wallRun(); // the moving background rests under an open file (76-looks.js), and goes on after it
     for (const x of ofUI.open.values()) x.box.hidden = x !== s;
   }
@@ -58,7 +59,7 @@
       bar.append(t);
     }
     const tools = $('#office-tools'), s = ofNow(); tools.replaceChildren(); if (!s || s.state === 'opening') return;
-    const it = libItem(s.id);
+    const it = libItem(s.id); tools.append(...ofMoreButtons(s));
     if (s.kind === 'slides') tools.append(ofBtn('btn primary', 'Present', 'Show the slides full screen (F5)', () => ofPresent(s)), ofBtn('btn ghost', 'Presenter view', 'Slides on the other screen; notes, the next slide and the clock on this one (Alt+F5)', () => ofPresenter(s)));
     if (s.kind !== 'cells') tools.append(ofBtn('btn ghost', 'PDF', 'Save it as a PDF', () => ofPdf(s)));
     tools.append(ofBtn('btn ghost', 'Print', 'Print it (Ctrl+P)', () => ofPrint(s)), ofBtn('btn ghost', '⋯', 'More', (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, ofMenu(it)); }));
@@ -82,18 +83,18 @@
     for (const [id, label, look] of OF_WORDS) words.append(pick('word', id, label, look));
     for (const [id, t] of Object.entries(Ooxml.THEMES)) decks.append(pick('slides', id, t.label));
     for (const [id, label] of OF_BOOKS) books.append(pick('cells', id, label));
-    top.append(el('h3', 'lib-h', 'New document'), words, el('h3', 'lib-h', 'New presentation'), decks, el('h3', 'lib-h', 'New spreadsheet'), books); w.append(top);
-    const bar = el('div', 'lib-bar of-bar'), q = el('input', 'plain-input'); q.type = 'search'; q.placeholder = 'Find a document, a presentation or a spreadsheet'; q.setAttribute('aria-label', q.placeholder); q.value = ofUI.q; q.oninput = () => { ofUI.q = q.value; list(); };
+    top.append(...ofTemplates()); top.append(el('h3', 'lib-h', 'New document'), words, el('h3', 'lib-h', 'New presentation'), decks, el('h3', 'lib-h', 'New spreadsheet'), books); w.append(top);
+    const bar = el('div', 'lib-bar of-bar'), q = el('input', 'plain-input'); q.type = 'search'; q.placeholder = 'Find a file by its name, or by words inside it'; q.setAttribute('aria-label', q.placeholder); q.value = ofUI.q; q.oninput = () => { ofUI.q = q.value; ofInside(q.value, list); list(); };
     const add = ofBtn('btn ghost', 'Open a file…', 'Put Word, PowerPoint and Excel files of this computer in the Library, and open them here', async () => { const before = new Set(LIB().items.map((x) => x.id)); await importLibrary(); const got = LIB().items.filter((x) => !before.has(x.id) && ofKind(x)); if (got.length) ofOpen(got[0].id); });
     bar.append(q, add); w.append(bar);
     const box = el('div', 'of-files'); w.append(box);
     function list() {
-      const ask = ofUI.q.trim().toLowerCase(), all = ofItems().filter((it) => (ofUI.kind === 'all' || ofKind(it) === ofUI.kind) && (!ask || (!pvItemHidden(it) && String(it.title).toLowerCase().includes(ask)))).sort((a, b) => String(b.opened || b.updated || b.added || '').localeCompare(String(a.opened || a.updated || a.added || '')));
+      const ask = ofUI.q.trim().toLowerCase(), inside = ofUI.inside && ofUI.inside.q === ofUI.q.trim() ? ofUI.inside.hits : new Map(), all = ofItems().filter((it) => (!it.template || ask) && (ofUI.kind === 'all' || ofKind(it) === ofUI.kind) && (!ask || (!pvItemHidden(it) && (String(it.title).toLowerCase().includes(ask) || inside.has(it.file))))).sort((a, b) => String(b.opened || b.updated || b.added || '').localeCompare(String(a.opened || a.updated || a.added || '')));
       box.replaceChildren();
-      if (!all.length) { box.append(el('p', 'set-hint', ask ? 'Nothing with that name.' : 'Nothing here yet. Start a new one above, open a file, or drop a Word, PowerPoint or Excel file anywhere in Helium. They are ordinary .docx, .pptx and .xlsx files: anyone can open what you send.')); return; }
+      if (!all.length) { box.append(el('p', 'set-hint', ask ? 'No file with that name or those words.' : 'Nothing here yet. Start a new one above, open a file, or drop a Word, PowerPoint or Excel file anywhere in Helium. They are ordinary .docx, .pptx and .xlsx files: anyone can open what you send.')); return; }
       for (const it of all) {
         const b = ofBtn('of-file', '', '', () => ofOpen(it.id)), t = el('span', 'of-ftext'); b.dataset.office = it.id;
-        t.append(el('b', null, pvItem(it, it.title)), el('small', null, `${OF_KINDS[ofKind(it)][0]} · ${ofWhen(it)} · ${fmtSize(it.size || 0)}`));
+        t.append(el('b', null, pvItem(it, it.title)), el('small', null, `${OF_KINDS[ofKind(it)][0]} · ${ofWhen(it)} · ${fmtSize(it.size || 0)}`)); const hit = ask && inside.get(it.file); if (hit && hit.snippet && !pvItemHidden(it)) t.append(el('small', 'of-hit', hit.snippet));
         b.append(ofIcon(ofKind(it)), t); if (ofUI.open.has(it.id)) b.append(el('em', null, 'open')); b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, ofMenu(it)); }; box.append(b);
       }
     }
@@ -109,7 +110,7 @@
   function ofMenu(it) {
     const s = ofUI.open.get(it.id), kind = ofKind(it), hidden = pvItemHidden(it);
     return [!s && { label: 'Open', fn: () => ofOpen(it.id) }, !hidden && { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: it.title, maxLength: 160, onSave: (n) => { it.title = n; save(); if (s && s.ed && s.ed.setName) s.ed.setName(`${ofName(it)}.${it.ext}`); render(); } }) },
-      !hidden && { label: 'Make a copy', fn: () => ofCopy(it) }, pvSensitiveRow([it], render), null,
+      !hidden && { label: 'Make a copy', fn: () => ofCopy(it) }, !hidden && ofTemplateRow(it), pvSensitiveRow([it], render), null,
       { label: { word: 'Make slides of it…', slides: 'Make a handout of it', cells: 'Put this sheet in Helium’s Sheets' }[kind], fn: () => ({ word: ofToSlides, slides: ofToHandout, cells: ofToSheets })[kind](it) },
       { label: 'Save a copy outside Helium…', fn: () => ofExport(it) }, kind !== 'cells' && { label: 'Save as PDF…', fn: () => ofWith(it, ofPdf) }, { label: 'Print…', fn: () => ofWith(it, ofPrint) }, null,
       it.kept && { label: 'Back to the file as it came…', fn: () => ofOriginal(it) }, { label: 'Show in the Library', fn: () => { if (s) ofSave(s); libUI.tab = 'shelves'; libUI.shelf = 'all'; libUI.open = null; setMode('library'); } },
@@ -124,7 +125,7 @@
     if (!api || !api.officeRead) { toast('Office needs the desktop app.'); return null; }
     if (pvItemHidden(it, 'body')) { toast('That is hidden while Private is on.', undefined, { safe: true }); return null; }
     if (it.ext === 'xls') return ofOldBook(it);
-    const last = ofNow(); if (last && last.id !== id) ofSave(last);
+    const last = ofNow(); if (last && last.id !== id) ofSave(last); if (!last) nar('office');
     let s = ofUI.open.get(id);
     if (!s) {
       if (ofUI.open.size >= OF_MAX_OPEN) await ofClose([...ofUI.open.values()].sort((a, b) => a.use - b.use)[0], { stay: true }); // the one not looked at for longest
@@ -162,7 +163,7 @@
         onChange: () => ofTouched(s), onPresent: (on) => { if (!on && s.shown) { s.shown(); s.shown = null; } }, onDirty: (d) => { if (d) ofTouched(s); }, onError: (e) => { console.warn('office', e); }, onFileCommand: (e) => ofFileCommand(s, e), print: (html) => ofPrintPages(html),
       });
       if (s.closed) { s.ed.destroy(); return false; }
-      s.box.querySelector('.of-wait').remove(); s.rev = s.kind === 'slides' ? s.ed.revision() : 0; s.dirty = false;
+      s.box.querySelector('.of-wait').remove(); if (document.body.classList.contains('of-focus') && s.ed.calm) s.ed.calm(true); if (it.place && s.ed.backTo) await Promise.resolve(s.ed.backTo(it.place)).catch((e) => console.warn('office place', e)); if (s.closed) return false; s.rev = s.kind === 'slides' ? s.ed.revision() : 0; s.dirty = false;
       it.opened = new Date().toISOString(); save({ quiet: true });
       if (s.kind === 'slides') s.poll = setInterval(() => { if (s.ed.revision() !== s.rev) { s.rev = s.ed.revision(); if (s.ed.isDirty()) ofTouched(s); } }, 1000); // it tells only of the first change
       ofMark(s, 'clean'); if (s.kind === 'word') ofFontsMissing(s, it);
@@ -186,13 +187,13 @@
   const OF_DROP = /\.(docx|dotx|docm|pptx|potx|pptm|xlsx|xltx|xlsm|xls)$/i;
   function ofWire(s, w) {
     const here = () => { lockUI.last = Date.now(); closeMenu(); };
-    for (const t of ['pointerdown', 'keydown', 'wheel']) w.addEventListener(t, () => { s.last = Date.now(); here(); }, { capture: true, passive: true });
+    for (const t of ['pointerdown', 'keydown', 'wheel']) w.addEventListener(t, () => { s.last = Date.now(); if (t === 'keydown') narUI.key = s.last; here(); }, { capture: true, passive: true });
     w.addEventListener('pointermove', (e) => { if (e.buttons) s.last = Date.now(); }, { capture: true, passive: true });
     w.addEventListener('keydown', (e) => {
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
       const own = mod && !e.altKey && !e.shiftKey && k === 's' ? () => ofSave(s).then((ok) => ok && toast('Saved.')) : mod && !e.shiftKey && !e.altKey && k === 'w' ? () => ofClose(s) : mod && !e.shiftKey && !e.altKey && k === 'p' ? () => ofPrint(s)
         : mod && e.shiftKey && !e.altKey && k === 'p' ? () => openPalette(true) : mod && e.shiftKey && !e.altKey && k === 'l' ? () => lockNowAction() : mod && e.altKey && !e.shiftKey && k === 'c' && s.kind === 'word' ? () => ofCite(s)
-          : e.key === 'F11' ? () => api.toggleFullscreen() : e.key === 'F5' && s.kind === 'slides' && !mod && !e.shiftKey ? () => (e.altKey ? ofPresenter(s) : ofPresent(s)) : null;
+          : mod && e.altKey && !e.shiftKey && k === 'f' ? () => ofFocus() : mod && e.altKey && !e.shiftKey && e.code === 'Space' ? () => ofAloud(s) : e.altKey && !mod && !e.shiftKey && e.code === 'Backquote' && s.kind === 'word' ? () => ofDictate(s) : e.key === 'F11' ? () => api.toggleFullscreen() : e.key === 'F5' && s.kind === 'slides' && !mod && !e.shiftKey ? () => (e.altKey ? ofPresenter(s) : ofPresent(s)) : null;
       if (own) { e.preventDefault(); e.stopImmediatePropagation(); own(); }
     }, true);
     // Word, PowerPoint and Excel files dropped on an open one are opened beside it; pictures are the editor's. What nobody
@@ -285,6 +286,7 @@
       for (let i = 0; i < 3 && s.dirty && s.state !== 'conflict'; i++) await ofSave(s);
       if (s.dirty) { if (s.state !== 'conflict') toast('It is not closed, because it could not be saved.', { label: 'Close without saving', fn: () => ofClose(s, { drop: true }) }); else ofConflict(s); return false; }
     }
+    ofPlace(s); if (ofUI.reading === s.id) { ofUI.reading = null; raStop(); }
     s.closed = true; clearTimeout(s.timer); clearInterval(s.poll); ofUI.open.delete(s.id);
     try { if (s.ed) s.ed.destroy(); } catch (e) { console.warn('office close', e); }
     s.box.remove(); s.ed = s.frame = null; ofNoted();

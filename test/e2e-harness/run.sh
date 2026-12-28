@@ -55,6 +55,8 @@ export CAL_TEST_HELLO=e2e-hello-key
 [ -x "$ROOT/mcp-helper/target/release/helium-mcp" ] && export CAL_TEST_MCP_HELPER="$ROOT/mcp-helper/target/release/helium-mcp"
 # 2.9 item 25: the Luau server (sh scripts/fetch-luau-lsp.sh linux puts it there)
 [ -x "$ROOT/src-tauri/lsp/linux/luau-lsp" ] && export CAL_TEST_LUAU_LSP="$ROOT/src-tauri/lsp/linux/luau-lsp"
+# 3.8 iPhone screen: a script in the place of uxplay sends a test picture (needs ffmpeg)
+command -v ffmpeg >/dev/null 2>&1 && export CAL_TEST_PHONE=$HERE/uxplay
 # 3.2 updates: a stand-in release, a throw-away key, and a file that plays the part of the program
 export CAL_TEST_UPDATE_URL=http://127.0.0.1:$PORT/update/latest.json
 export CAL_TEST_UPDATE_PUBKEY=$(cat "$ROOT/test/fixtures/update/test-key.pub")

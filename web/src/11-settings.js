@@ -32,6 +32,7 @@
     state.settings[key] = value;
     if (key === 'lookClear') delete state.settings.glassBlur; // it brings a blur of its own
     save();
+    if (key === 'theme') nar('theme');
     if (key === 'quickCapture') return applyQuickHotkey().then(render);
     if (key === 'ytReroute') return applyReroute().then(render);
     applySettings();
@@ -160,6 +161,7 @@
         { label: 'Microphone for voice notes', hint: state.settings.micId ? `${state.settings.micName || 'Chosen microphone'} (the default is used when it is unplugged)` : 'The system’s default', button: 'Choose', action: (e) => { const r = e.currentTarget.getBoundingClientRect(); chooseMic(r.left, r.bottom + 4); } },
         { label: 'Test the microphone', hint: 'Listens for 3 seconds and says whether any sound reached the app', button: 'Test', action: testMic },
       ]],
+      ['Narrator', narSettingsRows()],
       ['Speech to text', sttSettingsRows()],
       ['Music', [
         { key: 'musicResume', label: 'Play music when the app starts', hint: 'Starts the last station you played', type: 'toggle' },
@@ -188,7 +190,7 @@
       ]],
       ['Stream privacy', pvSettingsRows()],
       ['Assistants', asstSettingsRows()],
-      ['Privacy', [...lockSettingsRows(), ...(api && api.live2dStatus ? [l2dSettingsRow()] : []), ...(api && api.watchClearData ? [watchPrivacyRow(), watchSleepRow()] : [])]],
+      ['Privacy', [...lockSettingsRows(), ...boxSettingsRows(), ...(api && api.live2dStatus ? [l2dSettingsRow()] : []), ...(api && api.watchClearData ? [watchPrivacyRow(), watchSleepRow()] : [])]],
       ['Data', [
         { label: 'Data folder', hint: 'Where your calendar is saved', button: 'Open folder', action: () => (api ? api.openDataFolder() : toast('Data is stored in this browser.')) },
         { key: 'backupEvery', label: 'Automatic backups', hint: 'Copies of your data, kept in the “backups” folder inside the data folder', options: [['daily', 'Every day'], ['weekly', 'Every week'], ['off', 'Off']] },
@@ -202,7 +204,7 @@
         { label: 'Import a calendar file (.ics)', button: 'Import', action: () => importIcsFiles() },
         { label: 'Open a Helium share file', hint: 'A .helium or .helium-enc file a friend sent you', button: 'Open…', action: () => importShare() },
         { label: 'Reset settings', hint: 'Your events, tasks, boards and notes are kept', button: 'Reset',
-          action: () => { state.settings = { ...DEFAULT_SETTINGS }; save(); applySettings(); render(); toast('Settings reset.'); } },
+          action: () => { state.settings = { ...DEFAULT_SETTINGS }; save(); applySettings(); narApply(); render(); toast('Settings reset.'); } },
       ]],
     ];
   }
@@ -309,6 +311,7 @@
 
   async function exportBackup() {
     if (!api) return toast('Saving files needs the desktop app.');
+    await boxSealAll();
     const text = JSON.stringify(dataDoc(), null, 2); // the same document the app saves, so nothing is left out
     try {
       if (await api.saveFile({ name: `Helium Workspace backup ${R.fmtDate(new Date())}.json`, text })) toast('Backup saved.');

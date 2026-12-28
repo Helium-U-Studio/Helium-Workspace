@@ -19,6 +19,7 @@ export function openCells(host, o) {
     onFileCommand: (e) => o.onFileCommand && o.onFileCommand(e),
   };
   const editor = mountEditor(host, options);
+  const calm = document.createElement('style'); calm.textContent = ':host([data-calm]) :is(office-ui-title-bar, office-ui-ribbon, office-ui-status-bar) { display: none; }'; editor.element.shadowRoot.append(calm); // Focus view (3.8)
   // An option that is left out of update() goes back to what it was without us, so all of them go along each time.
   const set = (x) => editor.update(Object.assign(options, x));
   let failed = null;
@@ -30,6 +31,9 @@ export function openCells(host, o) {
     markClean: () => editor.markClean(),
     setDark: (dark) => set({ theme: dark ? 'dark' : 'light' }),
     setName: (fileName) => set({ fileName }),
+    calm: (on) => { editor.element.toggleAttribute('data-calm', !!on); },
+    place: () => ({ s: editor.getActiveSheet() }),
+    async backTo({ s = 0 } = {}) { if (s > 0 && s < book().sheets.length) editor.setActiveSheet(s); },
     destroy: () => editor.destroy(),
     /** The sheet in front, as text and formulas: { name, cells: { A1: { formula: '=B1*2', value: '4' } }, left } (`left`: cells over the limit). */
     sheet(most = 20000) {

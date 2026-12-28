@@ -49,7 +49,7 @@
     document.body.classList.add('pane');
     document.addEventListener('focusout', () => { if (paneUI.dirty) paneRedraw(); });
     // being used here counts as using Helium (the workspace lock's timer), and closes the host's menus
-    for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, () => paneAsk('seen'), { capture: true, passive: true });
+    for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, () => paneAsk('seen', ev), { capture: true, passive: true });
     document.addEventListener('pointerdown', () => paneAsk('outside'), true);
     HOST.ready(PANE, {
       adopt: (refs) => { Object.assign(state, refs); dataVersion++; memo.clear(); paneRedraw(); },

@@ -251,7 +251,7 @@
       pet.lastTouch = Date.now();
       const a = trail[0], b = trail[trail.length - 1];
       const carried = startAt && Math.hypot(b.x - startAt.x, b.y - startAt.y) >= PET_TAP_PX;
-      if (!carried) { pet.crossUntil = 0; pet.happyUntil = Date.now() + Pet.HAPPY_MS; petSay(petLine('pet'), 1600); petKnock(-2.4); }
+      if (!carried) { pet.crossUntil = 0; pet.happyUntil = Date.now() + Pet.HAPPY_MS; nar('pet'); petSay(petLine('pet'), 1600); petKnock(-2.4); }
       const secs = Math.max(0.016, (b.t - a.t) / 1000), r = petW() / 2;
       const cap = (v) => Math.max(-Fidget.BALL_MAX, Math.min(Fidget.BALL_MAX, v));
       // let go in the air and it falls; thrown, it flies and bounces
@@ -261,7 +261,7 @@
     node.addEventListener('pointerup', letGo);
     node.addEventListener('pointercancel', letGo);
     node.addEventListener('lostpointercapture', letGo);
-    node.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pet.lastTouch = Date.now(); pet.crossUntil = 0; pet.happyUntil = Date.now() + Pet.HAPPY_MS; petSay(petLine('pet'), 1600); petKnock(-2.4); petMood(); } });
+    node.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pet.lastTouch = Date.now(); pet.crossUntil = 0; pet.happyUntil = Date.now() + Pet.HAPPY_MS; nar('pet'); petSay(petLine('pet'), 1600); petKnock(-2.4); petMood(); } });
     // the pointer coming near: it notices, perks up, and sometimes says hello
     node.addEventListener('pointerenter', () => {
       node.dataset.hover = '1';
@@ -373,24 +373,34 @@
   }
   function gamePaint() {
     const g = gameState(), c = game.card;
-    c.querySelectorAll('.g-cell').forEach((cell, i) => {
+    c.querySelectorAll('.g-board > .g-cell').forEach((cell, i) => { // not the copies that slide over them
       const v = g.board[i], was = Number(cell.textContent) || 0;
       cell.classList.remove('new', 'bump');
       if (game.animate && v && v !== was) { void cell.offsetWidth; cell.classList.add(was && v === was * 2 ? 'bump' : 'new'); } // restart the little animation
       cell.textContent = v ? String(v) : '';
       cell.dataset.v = String(Math.min(v, 4096));
     });
-    game.animate = false;
+    game.animate = false; gameSlide();
     c.querySelector('.g-score').textContent = `Score ${g.score} · Best ${g.best} · Moves ${g.moves || 0}`;
     c.querySelector('#g-undo').disabled = !G2048.valid(g.prev);
     const over = !G2048.canMove(g.board);
     c.querySelector('.g-note').textContent = over ? 'No moves left. Start a new game.' : G2048.won(g.board) ? 'You made 2048! Keep going if you like.' : 'Arrow keys or swipe';
     c.querySelector('.g-board').setAttribute('aria-label', `2048 board. ${g.board.filter(Boolean).length} tiles, highest ${Math.max(...g.board)}. Score ${g.score}`);
   }
+  // 2048: each tile slides to its place (a copy of it does, over the board), and only then the new board shows (3.8)
+  const SLIDE_MS = 105;
+  function gameSlide() {
+    const all = game.slide, board = game.card.querySelector('.g-board'), old = board.querySelector('.g-fly'); game.slide = null; if (old) old.remove(); // a quick next move does not wait for the last one
+    if (!all || calmMotion() || !gameSeen('2048')) return;
+    const cells = board.querySelectorAll(':scope > .g-cell'), layer = el('div', 'g-fly'); if (!cells[0].offsetWidth) return;
+    for (const m of all) { const a = cells[m.from], b = cells[m.to], n = el('div', 'g-cell', String(m.v)); n.dataset.v = String(Math.min(m.v, 4096)); n.style.cssText = `left:${a.offsetLeft}px;top:${a.offsetTop}px;width:${a.offsetWidth}px;height:${a.offsetHeight}px`; layer.append(n); if (m.from !== m.to) n.animate([{ transform: 'none' }, { transform: `translate(${b.offsetLeft - a.offsetLeft}px, ${b.offsetTop - a.offsetTop}px)` }], { duration: SLIDE_MS, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' }); }
+    board.append(layer); setTimeout(() => layer.remove(), SLIDE_MS);
+  }
   function gameMove(dir) {
     const g = gameState();
     const m = G2048.move(g.board, dir);
     if (!m.moved) return;
+    game.slide = G2048.paths(g.board, dir);
     const wasWon = G2048.won(g.board);
     g.prev = [...g.board]; g.prevScore = g.score; // one step of undo
     g.board = G2048.addTile(m.board, Math.random);
@@ -417,6 +427,7 @@
     if (game.big) { p.style.width = `${GAME_ROOM}px`; k = Math.min(wide, (box.clientHeight - card.querySelector('.wg-head').offsetHeight - 56) / Math.max(120, p.offsetHeight)); } else p.style.width = '';
     k = Math.max(GAME_ZOOM[0], Math.min(GAME_ZOOM[1], k)); if (game.big && Math.min(wide, k) < 1) k = Math.max(0.6, Math.min(wide, k));
     p.style.zoom = k > 1.04 || k < 0.98 ? k.toFixed(3) : '';
+    const a = arUI.all.get(p.dataset.game); if (a) { a.k = 0; if (!a.on) a.paint(); } // drawn again as sharp as it is large now
   }
   // its button: arrows that point outwards while the card is small, inwards while it is large (3.7.2)
   const gameArrows = (b, large) => sizeArrows(b, large, large ? 'Back to Widgets (Esc)' : 'Play large');
@@ -428,7 +439,7 @@
     const back = el('button', 'btn ghost wg-mini', 'Bring it back'); back.type = 'button'; back.onclick = gameSmall; game.hold.append(back);
     game.hold.style.cssText = card.style.cssText; if (card.dataset.wg) game.hold.dataset.wg = card.dataset.wg; // the same room in the panel, so nothing there moves
     card.replaceWith(game.hold);
-    game.big = over; game.was = was;
+    game.big = over; game.was = was; document.body.classList.add('gaming'); nar('play');
     room.append(card); box.append(room); over.append(box); document.body.append(over);
     over.addEventListener('pointerdown', (e) => { if (e.target === over) gameSmall(); });
     game.esc = (e) => { if (e.key === 'Escape' && !(gz.solSel || cz2.sel >= 0 || cz2.promo)) { // what is picked up in a game is put down first
@@ -444,7 +455,7 @@
     if (!game.big) return;
     const over = game.big; game.watch.disconnect(); window.removeEventListener('keydown', game.esc, true); game.big = game.watch = game.esc = null;
     if (game.hold.isConnected) game.hold.replaceWith(game.card);
-    game.hold = null; over.remove();
+    game.hold = null; over.remove(); document.body.classList.remove('gaming'); wallRun();
     gameArrows(game.largeBtn, false);
     gameFit(); gamesShow(game.card, gameState().tab);
     if (game.was && game.was.isConnected) game.was.focus();
@@ -489,7 +500,7 @@
     const top = el('div', 'g-top');
     top.append(el('span', 'set-hint', 'Arrows, W A S D or swipe · Z undoes'), tools);
     p2048.append(top, board, foot);
-    card.append(head, p2048, minesPane(), snakePane(), pairsPane(), ...morePanes(), ...cardPanes(), chessPane());
+    card.append(head, p2048, minesPane(), snakePane(), pairsPane(), ...morePanes(), ...cardPanes(), chessPane(), ...arcadePanes(), ...boardPanes());
     gamesShow(card, gameState().tab);
     gamePaint();
     return card;

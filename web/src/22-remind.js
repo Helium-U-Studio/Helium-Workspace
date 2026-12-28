@@ -84,7 +84,7 @@
     if (pvAlert(() => remindCard(r, missed, when, body))) return; // Stream privacy holding: later
     const key = 'remind|' + r.id;
     removeAlert(key);
-    const card = el('div', 'alert');
+    const card = el('div', 'alert'); narUI.alert = Date.now();
     card.dataset.key = key;
     card._pvRebuild = PV.on ? () => remindCard(r, missed, when, body) : null;
     const bar = el('span', 'bar');
@@ -98,7 +98,7 @@
       card.remove();
       const fresh = state.reminders.find((x) => x.id === r.id);
       if (!fresh) return;
-      fresh.snoozeUntil = Date.now() + state.settings.snooze * MIN;
+      fresh.snoozeUntil = Date.now() + state.settings.snooze * MIN; nar('snooze');
       save();
       repaintReminders();
       toast(`Snoozed until ${tm(new Date(fresh.snoozeUntil))}`);
@@ -285,7 +285,7 @@
     const answered = () => { state.settings.autostartAsked = true; save(); };
     if (on) return answered();
     const mac = api.platform === 'darwin';
-    const card = el('div', 'alert');
+    const card = el('div', 'alert'); narUI.alert = Date.now();
     card.dataset.key = 'autostart';
     const bar = el('span', 'bar');
     bar.style.background = 'var(--accent)';

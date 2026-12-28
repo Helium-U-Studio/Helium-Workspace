@@ -285,7 +285,7 @@
       b.dataset.sheet = s.id;
       b.append(el('span', 'name', s.name), el('span', 'count', String(Object.keys(s.cells).length || '')));
       b.onclick = () => { sheetUI.id = s.id; sheetUI.sel = { c: 0, r: 0 }; sheetUI.anchor = null; sheetUI.extraRows = 0; renderLibrary(); };
-      b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [pvHideRow(s.id, renderLibrary, 'this sheet')]); };
+      b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [pvHideRow(s.id, renderLibrary, 'this sheet'), boxRow(s.id)]); };
       side.append(b);
     }
     const add = el('button', 'btn ghost lib-side-add', '+ New sheet');

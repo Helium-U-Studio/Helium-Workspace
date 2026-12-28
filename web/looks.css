@@ -282,13 +282,13 @@ body.look-g .widgets { top: 58px; right: 10px; bottom: 10px; border: 1px solid v
    ================================================================================================== */
 
 /* ----- things that float over a page: small menus, tool strips, pills, pop-ups ----- */
-body.look-g :is(.alert, .ar-box, .online-dock, .ink-bar, .note-format, .voice-pill, .flash-card, .fg-hub, .pet-say, .lock-card, .code-quick, .flash-picx, .ra-bar, .fs-pill, .split-bar:where(:not(.in-pop)), .fan-name, .mc-shot, .drop-veil-card, .split-ghost, .sh-tip, .rt-size) {
+body.look-g :is(.alert, .ar-box, .online-dock, .ink-bar, .note-format, .voice-pill, .flash-card, .fg-hub, .pet-say, .lock-card, .code-quick, .flash-picx, .ra-bar, .nar-say, .ph-win, .ph-note, .fs-pill, .split-bar:where(:not(.in-pop)), .fan-name, .mc-shot, .drop-veil-card, .split-ghost, .sh-tip, .rt-size) {
   border-color: transparent; background: color-mix(in srgb, var(--g-frost, var(--panel)) var(--g-pop), transparent); box-shadow: var(--g-rim), 0 0 0 .5px #0000004d, 0 16px 40px -14px #000000a6;
   -webkit-backdrop-filter: blur(var(--g-blur)) saturate(1.7); backdrop-filter: blur(var(--g-blur)) saturate(1.7); --panel-2: color-mix(in srgb, var(--text) 9%, transparent); --line: color-mix(in srgb, var(--text) 17%, transparent); }
-body.look-glass :is(.alert, .ar-box, .online-dock, .ink-bar, .note-format, .code-quick, .ra-bar, .lock-card, .fg-hub, .flash-card, .drop-veil-card, .mc-shot, .split-ghost, .sh-tip, .rt-size) { border-radius: 13px; }
+body.look-glass :is(.alert, .ar-box, .online-dock, .ink-bar, .note-format, .code-quick, .ra-bar, .nar-say, .ph-win, .ph-note, .lock-card, .fg-hub, .flash-card, .drop-veil-card, .mc-shot, .split-ghost, .sh-tip, .rt-size) { border-radius: 13px; }
 body.look-glass :is(.voice-pill, .fs-pill, .split-bar:where(:not(.in-pop)), .fan-name, .pet-say) { border-radius: 9px; }
 body.look-water :is(.alert, .ar-box, .online-dock, .code-quick, .lock-card, .fg-hub, .flash-card, .drop-veil-card, .mc-shot, .split-ghost) { border-radius: 28px; }
-body.look-water :is(.ink-bar, .note-format, .ra-bar, .voice-pill, .fs-pill, .split-bar:where(:not(.in-pop)), .fan-name) { border-radius: 99px; } body.look-water .pet-say { border-radius: 18px; }
+body.look-water :is(.ink-bar, .note-format, .ra-bar, .voice-pill, .fs-pill, .split-bar:where(:not(.in-pop)), .fan-name) { border-radius: 99px; } body.look-water .pet-say { border-radius: 18px; } body.look-water .ph-win:not(.big) { border-radius: 26px; } body.look-water .ph-note { border-radius: 16px; } body.look-g .ph-win.big { border-radius: 0; }
 
 /* the drawing tools beside the notes */
 body.look-g .ink-btn { border-color: transparent; background: none; } body.look-g .ink-btn:hover { background: var(--c-fill-2); }
@@ -412,6 +412,7 @@ body.calm .f-s { animation-timing-function: steps(60); }
 .wg-rings { padding: 12px; cursor: default; } .wg-rings .sys-box { flex: 1; display: grid; } .sys-rings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; place-items: center; --dial: 54px; } .sys-rings.one { grid-template-columns: 1fr; --dial: 96px; } .sys-ring { display: grid; justify-items: center; gap: 2px; } .sys-ring .set-hint { margin: 0; font-size: 10.5px; } .sys-ring b { font-size: 13px; font-weight: 600; } .sys-rings.one b { font-size: 24px; }
 .wg-world { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; text-align: center; color: var(--text); font: inherit; cursor: pointer; } .wg-city { display: grid; justify-items: center; gap: 4px; min-width: 0; } .wg-city .face { height: auto; aspect-ratio: 1; } .wg-city b { font-size: 12.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wg-city .set-hint { margin: 0; font-size: 11px; }
 .hd-faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 12px; align-items: start; } .hd-faces .wg-clock { width: 100%; min-width: 0; min-height: 0; aspect-ratio: 1; padding: 0; margin: 0; overflow: visible; background: none !important; border: 0; border-radius: 50%; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.hd-faces .wg-clock:hover .face { filter: brightness(1.06); } .hd-faces .wg-clock { container-type: inline-size; } .hd-faces .face-dig { align-items: center; border-radius: 50%; background: color-mix(in srgb, var(--text) 9%, transparent); } .hd-faces .face-dig b { font-size: 32cqw; overflow: visible; } .hd-faces .face-dig span { margin-top: 3px; font-size: 9.5cqw; }
 
 /* the rings turn to a new value */
 @property --p { syntax: "<number>"; inherits: true; initial-value: 0; } body:not(.calm) .sys-ring { transition: --p .7s cubic-bezier(.3, .8, .3, 1); }
@@ -449,3 +450,13 @@ body.look-glass :is(.pf-kind, .pf-card) { border-radius: 18px; } body.look-water
 body.look-g .of-file { background: none; border-color: transparent; } body.look-g .of-file:hover { background: var(--c-fill); } body.look-g .of-found { background: var(--c-fill); border-color: transparent; box-shadow: var(--c-edge); }
 body.look-g :is(.of-style, .of-gpick) { background: var(--c-card, var(--panel)); border-color: transparent; box-shadow: var(--c-edge); } body.look-g .of-style.on { box-shadow: var(--c-edge), inset 0 0 0 1.5px var(--accent); }
 body.look-glass :is(.of-file, .of-style, .of-gpick, .of-found) { border-radius: 16px; } body.look-water :is(.of-file, .of-style, .of-gpick, .of-found) { border-radius: 22px; } body.look-water .of-tab { border-radius: 99px; }
+
+/* Locks for one thing at a time (3.8): the two ways to show a locked thing, and its line in a list */
+body.look-g .box-opt { background: var(--c-fill); border-color: transparent; box-shadow: var(--c-edge); } body.look-g .box-opt:has(input:checked) { box-shadow: var(--c-edge), inset 0 0 0 2px var(--accent); }
+body.look-glass :is(.box-opt, .box-stub) { border-radius: 14px; } body.look-water :is(.box-opt, .box-stub) { border-radius: 20px; }
+
+/* A game played large (3.8): everything behind it is dimmed, and blurring it again with every frame of the game cost half of the frames.
+   So there is no blur for that time, and the window of the game is solid. */
+body.gaming, body.gaming * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+body.look-glass .ar-board { border-radius: 13px; } body.look-water .ar-board { border-radius: 20px; } body.look-g .pl-c { background: var(--c-fill); } body.look-g .g-fly { background: color-mix(in srgb, var(--panel) 92%, transparent); }
+body.gaming .game-big { background: rgba(6, 8, 14, .72); } body.gaming .gb-box { background: var(--panel) !important; }

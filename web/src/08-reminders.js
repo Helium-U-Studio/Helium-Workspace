@@ -36,6 +36,7 @@
       const o = { ...s.occ, ev: fresh };
       if (!isDone(o)) remind(o);
     }
+    boxRing(lastCheck, now);
     lastCheck = now;
   }
 
@@ -73,7 +74,7 @@
     if (pvAlert(() => showAlert(o, body))) return; // Stream privacy holding notifications: later
     removeAlert(o.key);
     const box = $('#alerts');
-    const card = el('div', 'alert');
+    const card = el('div', 'alert'); narUI.alert = Date.now();
     card.dataset.key = o.key;
     card._pvRebuild = PV.on ? () => showAlert(o, body) : null; // drawn in full when Private goes off
     const bar = el('span', 'bar');
@@ -96,7 +97,7 @@
     snooze.title = `Remind me again in ${state.settings.snooze} minutes`;
     snooze.onclick = () => {
       card.remove();
-      snoozed.push({ at: Date.now() + state.settings.snooze * MIN, occ: o });
+      snoozed.push({ at: Date.now() + state.settings.snooze * MIN, occ: o }); nar('snooze');
       toast(`Snoozed until ${tm(new Date(Date.now() + state.settings.snooze * MIN))}`);
     };
     const open = el('button', 'btn ghost', 'Open');

@@ -472,7 +472,7 @@
   function setDeskBg(patch) {
     state.settings.deskBg = cleanDeskBg({ ...cleanDeskBg(state.settings.deskBg), ...patch });
     save();
-    applyDeskBg();
+    applyDeskBg(); nar('wall'); nar('wall');
   }
   // the media folder may only be read once Rust has said where it is
   if (api && api.mediaReady) api.mediaReady.then(applyDeskBg).catch(() => {});

@@ -10,6 +10,7 @@ mod audio;
 mod backup;
 mod bookmore;
 mod books;
+mod boxes;
 mod bytecode;
 mod code;
 mod devlinks;
@@ -27,9 +28,11 @@ mod lockfiles;
 mod lsp;
 mod mail;
 mod mcp;
+mod narrator;
 mod office;
 mod online;
 mod pdfpass;
+mod phone;
 mod player;
 mod privacy;
 mod projects;
@@ -836,6 +839,7 @@ async fn lock_check(state: State<'_, AppState>, password: String) -> Result<bool
 #[tauri::command]
 fn lock_now(app: AppHandle, state: State<'_, AppState>) {
     lock::lock_now();
+    boxes::close(None); // and what has a lock of its own
     rproc::stop(None); // what it holds came from the workspace
     state.lsp.stop_all(); // they hold open files' text
     if let Some(w) = main_webview(&app) {
@@ -890,6 +894,111 @@ fn lock_open_text(sealed: String) -> Result<String, String> {
         .map_err(|_| "The locked note is damaged.".to_string())?;
     let plain = lock::open_bytes(&bytes)?;
     Ok(String::from_utf8_lossy(&plain).into_owned())
+}
+
+// ---------------------------------------------------------------- an iPhone's screen (phone.rs, 3.8)
+
+/// Which system this is, whether the program that speaks AirPlay is here, and whether it runs for us.
+#[tauri::command(async)]
+fn phone_status(state: State<'_, AppState>) -> Value {
+    let program = phone::find(phone::chosen(&state.data_dir).as_deref());
+    json!({ "os": std::env::consts::OS, "program": program.is_some(), "running": phone::running() })
+}
+/// You show where the program is. False when you closed the window.
+#[tauri::command(async)]
+fn phone_choose(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    let Some(p) = pick_files(&app, "Where is uxplay-windows.exe?", "Program", &["exe"])
+        .into_iter()
+        .next()
+    else {
+        return Ok(false);
+    };
+    phone::choose(&state.data_dir, &p).map(|()| true)
+}
+/// Starts the program and sends the pictures through `to`, as raw bytes (phone.rs says how).
+#[tauri::command(async)]
+fn phone_start(
+    state: State<'_, AppState>,
+    to: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
+) -> Result<(), String> {
+    let program = phone::find(phone::chosen(&state.data_dir).as_deref())
+        .ok_or("The program that receives the phone’s screen is not on this computer yet.")?;
+    phone::start(&program, move |m| {
+        to.send(tauri::ipc::InvokeResponseBody::Raw(m)).is_ok()
+    })
+}
+#[tauri::command(async)]
+fn phone_stop() {
+    phone::stop();
+}
+
+// ---------------------------------------------------------------- locks for one thing at a time (boxes.rs, 3.8)
+
+/// Makes a lock, open: `{ head, recovery }`. Deriving a key takes a moment, so never on the window's thread.
+#[tauri::command(async)]
+fn box_make(id: String, password: String) -> Result<Value, String> {
+    boxes::make(&id, &Zeroizing::new(password))
+}
+/// The contents, or null when neither the password nor the recovery key fits.
+#[tauri::command(async)]
+fn box_open(id: String, head: Value, enc: Value, secret: String) -> Result<Option<String>, String> {
+    Ok(boxes::open(&id, &head, &enc, &Zeroizing::new(secret))?.map(|t| t.to_string()))
+}
+#[tauri::command(async)]
+fn box_seal(id: String, text: String) -> Result<Value, String> {
+    boxes::seal(&id, &Zeroizing::new(text))
+}
+#[tauri::command(async)]
+fn box_rekey(id: String, password: String) -> Result<Value, String> {
+    boxes::rekey(&id, &Zeroizing::new(password))
+}
+/// Forgets the key of one lock, or of all of them
+#[tauri::command]
+fn box_close(id: Option<String>) {
+    boxes::close(id.as_deref());
+}
+/// Seals the files of a lock under new names; `[{ folder, file, now }]`
+#[tauri::command(async)]
+fn box_seal_files(
+    state: State<'_, AppState>,
+    id: String,
+    files: Vec<(String, String)>,
+    new_names: bool,
+) -> Result<Vec<Value>, String> {
+    boxes::seal_files(&state.data_dir, &id, &files, new_names)
+}
+/// Makes the files of an open lock ordinary ones again; `(folder, name now, name before)`
+#[tauri::command(async)]
+fn box_free_files(
+    state: State<'_, AppState>,
+    id: String,
+    files: Vec<(String, String, String)>,
+) -> Result<Vec<Value>, String> {
+    boxes::free_files(&state.data_dir, &id, &files)
+}
+/// Deletes the files of a lock that is thrown away
+#[tauri::command(async)]
+fn box_drop_files(state: State<'_, AppState>, id: String) -> Result<usize, String> {
+    boxes::drop_files(&state.data_dir, &id)
+}
+/// What got a lock is gone from the search index too, not only marked as deleted in its file
+#[tauri::command]
+fn box_forget_search(state: State<'_, AppState>) {
+    state.search.start_over();
+}
+/// The older copies of the data: their names, one of them, and one written back
+#[tauri::command(async)]
+fn box_copies(state: State<'_, AppState>) -> Vec<String> {
+    boxes::copies(&state.data_dir)
+}
+#[tauri::command(async)]
+fn box_copy_read(state: State<'_, AppState>, name: String) -> Result<Option<Value>, String> {
+    boxes::read_copy(&state.data_dir, &name)
+}
+#[tauri::command(async)]
+fn box_copy_write(state: State<'_, AppState>, name: String, data: Value) -> Result<(), String> {
+    let _guard = state.save_lock.lock().map_err(e2s)?;
+    boxes::write_copy(&state.data_dir, &name, &data)
 }
 
 /// Opens one of the user's own web apps (2.7, e.g. a university portal) in its own window.
@@ -2291,7 +2400,12 @@ async fn media_prune(state: State<'_, AppState>, keep: Vec<String>) -> Result<u3
     if let Ok(rd) = fs::read_dir(media_dir(&state)) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            if !keep.contains(&name) && e.path().is_file() && fs::remove_file(e.path()).is_ok() {
+            // the page does not know the files of what is locked (boxes.rs)
+            if !keep.contains(&name)
+                && e.path().is_file()
+                && lockfiles::box_of(&e.path()).is_none()
+                && fs::remove_file(e.path()).is_ok()
+            {
                 removed += 1;
             }
         }
@@ -4144,6 +4258,8 @@ fn main() {
                     lock_unlock,
                     aloud_voices,
                     aloud_say,
+                    narrator_line,
+                    narrator_call,
                     lock_hello_status,
                     lock_hello_on,
                     lock_hello_unlock,
@@ -4157,6 +4273,22 @@ fn main() {
                     lock_reminders,
                     lock_seal_text,
                     lock_open_text,
+                    phone_status,
+                    phone_choose,
+                    phone_start,
+                    phone_stop,
+                    box_make,
+                    box_open,
+                    box_seal,
+                    box_rekey,
+                    box_close,
+                    box_seal_files,
+                    box_free_files,
+                    box_drop_files,
+                    box_forget_search,
+                    box_copies,
+                    box_copy_read,
+                    box_copy_write,
                     library_set_text,
                     system_status,
                     system_apps,
@@ -4550,6 +4682,7 @@ fn leaving(app: &AppHandle) {
         state.mcp.stop();
     }
     rproc::stop(None);
+    phone::stop();
     // the YouTube re-route ends and WebView2's sessions are unmuted again
     reroute::stop();
 }
@@ -4764,6 +4897,18 @@ async fn aloud_say(text: String, voice: String, rate: f64) -> Result<tauri::ipc:
     off_the_pool(move || aloud::wav(&text, &voice, rate))
         .await
         .map(tauri::ipc::Response::new)
+}
+/// 3.8 the narrator: one of its lines, spoken beforehand, as a WAV file.
+#[tauri::command]
+async fn narrator_line(voice: String, id: String) -> Result<tauri::ipc::Response, String> {
+    off_the_pool(move || narrator::wav(&voice, &id))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+/// 3.8 the narrator: whether a program uses the microphone now, as in a call (Windows; false elsewhere).
+#[tauri::command]
+async fn narrator_call() -> Result<bool, String> {
+    off_the_pool(|| Ok(system::mic_in_use())).await
 }
 /// Saves one of R's files. The bytes are the body, the name is in `x-name`, percent-encoded.
 #[tauri::command]

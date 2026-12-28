@@ -336,9 +336,9 @@ mod imp {
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::{
-        eCapture, eConsole, eRender, AudioSessionStateExpired, EDataFlow, IAudioSessionControl2,
-        IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume,
-        MMDeviceEnumerator,
+        eCapture, eConsole, eRender, AudioSessionStateActive, AudioSessionStateExpired, EDataFlow,
+        IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
+        ISimpleAudioVolume, MMDeviceEnumerator,
     };
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize, CLSCTX_ALL,
@@ -516,6 +516,23 @@ mod imp {
             }
         }
         Ok(out)
+    }
+    /// Whether anything records from the default microphone at this moment, as in a call. Only that, not which program.
+    pub fn mic_in_use() -> bool {
+        let _com = Com::new();
+        let look = || -> windows::core::Result<bool> {
+            unsafe {
+                let mgr: IAudioSessionManager2 = device(eCapture)?.Activate(CLSCTX_ALL, None)?;
+                let list = mgr.GetSessionEnumerator()?;
+                for i in 0..list.GetCount()? {
+                    if list.GetSession(i)?.GetState()? == AudioSessionStateActive {
+                        return Ok(true);
+                    }
+                }
+            }
+            Ok(false)
+        };
+        look().unwrap_or(false) // no microphone: nobody uses it
     }
     /// A program's id (its file name) and a name to show
     fn program(pid: u32) -> Option<(String, String)> {
@@ -884,6 +901,11 @@ mod imp {
     }
 }
 
+/// Whether a program records from the microphone now (Windows): the narrator is silent in a call (3.8).
+pub fn mic_in_use() -> bool {
+    imp::mic_in_use()
+}
+
 /// A program's file name as a name to show: `spotify` is Spotify, `msedgewebview2` a web view
 #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
 fn program_name(stem: &str) -> String {
@@ -965,6 +987,9 @@ mod imp {
     fn no() -> Result<(), String> {
         Err("macOS does not let apps change this.".into())
     }
+    pub fn mic_in_use() -> bool {
+        false // not known here
+    }
     pub fn set_mic_mute(_: bool) -> Result<(), String> {
         no()
     }
@@ -1045,6 +1070,9 @@ mod imp {
     }
     pub fn set_mute(_: bool) -> Result<(), String> {
         no()
+    }
+    pub fn mic_in_use() -> bool {
+        false // not known here
     }
     pub fn set_mic_mute(_: bool) -> Result<(), String> {
         no()

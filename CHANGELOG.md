@@ -2,6 +2,29 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.8.0 — 2026-12-28
+### Added
+- **Lock one thing with a password of its own**: a calendar category, a project, a board, a page, a paper or any other file of the Library, a document, a sheet, a deck of flashcards, a note, a Life Note, a notebook entry or a portfolio. Right-click it › Lock with a password. While it is locked it is encrypted on this computer and nowhere to be found in Helium: not in the search, the backups, shares, undo or for assistants.
+- **You choose what shows while it is locked**: nothing at all, or its name with a padlock. Its reminders can still ring, without saying what they are.
+- **A recovery key for each lock**, shown once, for the day you forget the password. Nobody else can open it, Helium U Studios neither.
+- **Locks close by themselves** after ten minutes without use (Settings › Privacy). Ctrl + Shift + L closes them all at once.
+- **Your iPhone’s screen inside Helium** (Control Centre › iPhone screen). Needs Wi-Fi, no internet, and once a free program that Helium cannot bring along; the panel shows the steps. Move it, make it larger, turn the phone, and save a picture of it. The phone is only shown, it cannot be operated from here.
+- **A narrator**: a dry, calm voice that remarks on what you do, now and then (Settings › Narrator, or the Control Centre). Off until you turn it on. Ten voices to choose from, six women and four men, and about a hundred lines. It works offline, never says a name or a title, and is silent with Private on, while a lock is open, while you type, present, record or watch something, in focus time and, on Windows, in calls. Esc silences it.
+- **Office: read aloud** from the cursor, or the slide in front, and **dictate** into a document. Both work offline.
+- **Office: Focus**, only the page without the ribbon and the bars (Ctrl + Alt + F).
+- **Office: your own templates.** Right-click a file › Use as a template, and it stands above Helium’s own.
+- **Office finds words inside your files**, not only their names.
+- **Sudoku: three harder levels**, Expert, Master and Extreme, with notes in pencil (N), Fill notes and Undo (Z).
+- **Seven new games**: Bricks, Rocks, Rally (also for two) and Climb; Draughts and Reversi against the computer or a friend; and Picture logic, whose numbers always lead to the picture without guessing.
+- **Every clock of the Clock card has a face of its own.** Click one to change it; right-click to choose a face or another of your places.
+### Changed
+- **Games are smooth.** Snake and Blocks are drawn with every frame of your screen instead of jumping from square to square, and answer keys at once; quick turns are no longer lost. In 2048, Four in a row, Chess, Solitaire, Pairs and Tic-tac-toe everything glides to its place. A game played large runs up to four times as many frames in Glass.
+- **Office opens a file where you left it**: the same place in a document, the same slide, the same sheet.
+- **The levels of Sudoku go by the thinking they need**, not only by how many numbers are given. Some puzzles in Medium and Hard could not be solved without long chains of thought. Now they can.
+### Fixed
+- **Music files ending in .ogg play now.** They could be added, but not opened.
+- **The cursor in Word documents is black** and a little thicker. In the dark look it was almost white on the white page.
+
 ## 3.7.4 — 2026-12-26
 ### Changed
 - **Office is much smoother.** In a long document a letter appears up to eight times sooner after its key, and going to the next slide shows it several times sooner. Pressing Enter, dragging a box on a slide and moving between cells are lighter too. Only what changed on a page is drawn again now, not the whole page and its neighbours.

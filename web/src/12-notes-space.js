@@ -225,7 +225,7 @@
       w: (style && style.w) || 240, h: (style && style.h) || 210, z: topZ() + 1, created: now, updated: now,
     }, at);
     state.notes.push(note);
-    save();
+    save(); nar('note');
     if (state.mode !== 'notes') { state.mode = 'notes'; render(); } else renderNotes();
     noteSel.clear();
     noteSel.add(note.id);

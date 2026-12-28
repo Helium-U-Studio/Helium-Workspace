@@ -11,6 +11,8 @@
     wall: 'M3.500 16c2.500 0 2.500-2 5-2s2.500 2 5 2 2.500-2 5-2 2 1 2 1M3.500 11c2.500 0 2.500-2 5-2s2.500 2 5 2 2.500-2 5-2 2 1 2 1',
     mission: 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z', split: 'M4 5h16v14H4zM12 5v14', shot: 'M4 8h4l1.500-2h5L16 8h4v11H4zM12 10.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
     quick: 'M5 19l1-4L16 5l3 3L9 18zM14 7l3 3', calc: 'M6 4h12v16H6zM9 7.500h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01', task: 'M4 5h16v14H4zM7 15l3-4 2.500 3L15 9l2 3', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
+    phone: 'M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15A1.500 1.500 0 0 1 16 21H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3zM11 5.500h2M10.500 18.500h3',
+    voice: 'M4 5h16v11h-8l-4 4v-4H4zM8 9h8M8 12.500h5',
     clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.500l3 2',
   };
   function ccIcon(id) {
@@ -46,6 +48,7 @@
       sw('notify', 'bell', 'Notifications', s.notify ? 'On' : 'Silent', !!s.notify, () => set('notify', !s.notify)),
       sw('full', 'full', 'Full screen', appIsFullscreen() ? 'On' : 'Off', appIsFullscreen(), () => { appFullscreen(!appIsFullscreen()); setTimeout(ccPaint, 300); }),
       sw('wall', 'wall', 'Living wallpaper', live ? Wall.nameOf(wallBg().live, wallLight()) : 'Off', live, () => { const bg = wallBg(); if (live) setDeskBg({ kind: s.deskBgWas || 'default' }); else { s.deskBgWas = bg.kind; setDeskBg({ kind: 'live' }); } if (state.mode === 'desktop') renderDesktop(); ccPaint(); }));
+    if (api && api.narratorLine) switches.append(sw('narrator', 'voice', 'Narrator', NAR().on ? Narrator.OFTEN[NAR().often].name : 'Off', NAR().on, () => narSwitch()));
     // the focus timer
     const f = FOCUS(), idle = f.phase === 'idle';
     const go = el('button', 'cc-round'); go.type = 'button'; go.dataset.cc = 'focus'; go.append(icon(f.running ? 'pause' : 'play', 18));
@@ -86,6 +89,7 @@
     act('calc', 'calc', 'Calculator', () => openCalc(true));
     act('clock', 'clock', 'Alarms', () => openAlarms(true, 'alarms'));
     act('task', 'task', taskManagerName(), () => openTaskManager());
+    if (api && api.phoneStatus) act('phone', 'phone', 'iPhone screen', () => phOpen());
     act('lock', 'lock', 'Lock Helium', () => lockNowAction());
     // the sheet behind the tiles (#cc-pop::before) does not scroll: only .cc-scroll does. So the blur stays as it is while
     // the tiles move (3.7.2)

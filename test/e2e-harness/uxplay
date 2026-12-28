@@ -1,0 +1,13 @@
+#!/bin/bash
+# Plays the part of UxPlay for the in-app tests: sends a moving test picture in the shape of a phone's screen to the
+# port Helium names, as the real program does (RTP, H.264), and after four seconds the phone is "turned".
+for a; do last="$a"; done
+port=${last##*port=}
+trap 'kill $(jobs -p) 2>/dev/null' EXIT TERM INT
+enc="-c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30 -bsf:v dump_extra -f rtp"
+while true; do
+  for size in 590x1278 1278x590; do
+    ffmpeg -loglevel quiet -re -f lavfi -i testsrc2=size=$size:rate=30 -t 4 $enc "rtp://127.0.0.1:$port?pkt_size=1300" &
+    wait $!
+  done
+done

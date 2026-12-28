@@ -647,7 +647,7 @@
       r.append(sh);
       r.title = visible ? 'Click to hide' : 'Click to show';
       r.onclick = onToggle;
-      if (id) r.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Edit…', fn: onEdit }, pvHideRow(id, render, 'this category and its items')]); };
+      if (id) r.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Edit…', fn: onEdit }, pvHideRow(id, render, 'this category and its items'), boxRow(id)]); };
       root.append(r);
     };
     for (const c of vCats()) {
@@ -658,6 +658,7 @@
     }
     row('No category', '#8a90a0', !state.hideUncat, counts.get(''), () => { state.hideUncat = !state.hideUncat; save(); render(); },
       null, () => state.events.filter((e) => !catOf(e)));
+    root.append(...boxStubs(['category']));
     const add = el('button', 'add-task', '+ New category');
     add.onclick = () => editCategory(null);
     root.append(add);

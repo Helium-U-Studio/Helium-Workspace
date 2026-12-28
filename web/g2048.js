@@ -36,6 +36,12 @@
     }
     return { board: next, gained, moved };
   }
+  // where every tile goes in a move: [{ from, to, v, joins }] (`joins`: it goes into the tile that is there already)
+  function paths(board, dir) {
+    const at = INDEX[dir], out = []; if (!at) return out;
+    for (let l = 0; l < SIZE; l++) { let to = 0, held = 0; for (let i = 0; i < SIZE; i++) { const v = board[at(l, i)]; if (!v) continue; if (held === v) { out.push({ from: at(l, i), to: at(l, to - 1), v, joins: true }); held = 0; } else { out.push({ from: at(l, i), to: at(l, to), v, joins: false }); to++; held = v; } } }
+    return out;
+  }
   // a new tile in an empty cell; `rnd` gives numbers in [0, 1)
   function addTile(board, rnd) {
     const empty = board.map((v, i) => (v ? -1 : i)).filter((i) => i >= 0);
@@ -49,7 +55,7 @@
   const won = (board) => board.some((v) => v >= WIN);
   const valid = (board) => Array.isArray(board) && board.length === SIZE * SIZE && board.every((v) => v === 0 || (Number.isInteger(v) && v >= 2 && v <= 131072 && (v & (v - 1)) === 0));
 
-  const api = { SIZE, move, addTile, start, canMove, won, valid };
+  const api = { SIZE, move, addTile, start, canMove, won, valid, paths };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.G2048 = api;
 })(typeof self !== 'undefined' ? self : this);

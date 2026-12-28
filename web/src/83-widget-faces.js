@@ -29,20 +29,46 @@
     g.append(hand('f-h', 100, 52, 43200, (h % 12) * 3600 + m * 60 + sec), hand('f-m', 100, 22, 3600, m * 60 + sec), SVG('circle', { cx: 100, cy: 100, r: 6, class: 'f-hub' }), hand('f-s', 118, 14, 60, sec), SVG('circle', { cx: 100, cy: 100, r: 3.4, class: 'f-pin' }));
     return g;
   }
-  function digitalFace() {
-    const n = el('div', 'face-dig'), now = new Date();
-    n.append(el('b', null, R.pad(now.getHours() % (state.settings.h12 ? 12 : 24) || (state.settings.h12 ? 12 : 0))), el('b', 'dim', R.pad(now.getMinutes())), el('span', null, now.toLocaleDateString(undefined, { weekday: 'long' })));
+  function digitalFace(tz) {
+    const n = el('div', 'face-dig'), h12 = state.settings.h12, b = el('b'), m = el('b', 'dim'), d = el('span');
+    n.append(b, m, d);
+    // one timeout to the next minute, for as long as it is on screen
+    const paint = () => {
+      const now = new Date(), p = new Intl.DateTimeFormat('en-GB', { ...(tz ? { timeZone: tz } : {}), hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(now), at = (k) => Number((p.find((x) => x.type === k) || {}).value) || 0, h = at('hour');
+      b.textContent = R.pad(h12 ? h % 12 || 12 : h); m.textContent = R.pad(at('minute')); d.textContent = now.toLocaleDateString(undefined, { ...(tz ? { timeZone: tz } : {}), weekday: 'long' });
+      setTimeout(() => { if (n.isConnected) paint(); }, 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 50);
+    };
+    paint();
     return n;
   }
-  // press it for the next face
-  function clockWidget() {
-    const b = el('button', 'wg wg-sq wg-clock'), f = faceNow();
-    b.type = 'button'; b.dataset.wg = 'clock';
-    b.title = `${FACES.find(([k]) => k === f)[1]} · click for another face`; b.setAttribute('aria-label', `Clock, ${b.title}`);
-    b.append(f === 'digital' ? digitalFace() : clockFace(f));
-    b.onclick = () => { state.settings.clockFace = FACES[(FACES.findIndex(([k]) => k === f) + 1) % FACES.length][0]; save(); const again = clockWidget(); b.replaceWith(again); again.focus(); if (state.mode === 'desktop' && !$('#widgets').hidden) renderDesktop(); };
+  /**
+   * One clock: a press shows the next face, a right-click all of them. Each clock keeps its own face:
+   * settings.clockFace for the time here, settings.cityFaces[place] for the others.
+   * `place` is a key of settings.worldClocks ("Oslo|Europe/Oslo"), left out for the time here.
+   */
+  function clockWidget(place) {
+    const [name, tz] = place ? place.split('|') : ['Clock'], f = place ? cityFace(place) : faceNow();
+    const b = el('button', 'wg wg-sq wg-clock');
+    b.type = 'button'; if (place) b.dataset.place = place; else b.dataset.wg = 'clock';
+    b.title = `${FACES.find(([k]) => k === f)[1]} · click for another face, right-click to choose`; b.setAttribute('aria-label', `${name}, ${b.title}`);
+    b.append(f === 'digital' ? digitalFace(tz) : clockFace(f, tz));
+    const show = (face) => {
+      if (place) state.settings.cityFaces = { ...(state.settings.cityFaces || {}), [place]: face }; else state.settings.clockFace = face;
+      save(); const again = clockWidget(place); b.replaceWith(again); again.focus(); if (state.mode === 'desktop' && !$('#widgets').hidden) renderDesktop();
+    };
+    b.onclick = () => show(FACES[(FACES.findIndex(([k]) => k === f) + 1) % FACES.length][0]);
+    b.oncontextmenu = (e) => {
+      if (b.inert || widgetEdit) return;
+      e.preventDefault(); e.stopPropagation();
+      const at = b.getBoundingClientRect(), all = state.settings.worldClocks || [], i = all.indexOf(place);
+      // the places that are saved but not shown change places with this one
+      const others = i < 0 ? [] : all.slice(CARD_CITIES).map((k) => ({ label: `Show ${k.split('|')[0]} here`, fn: () => { state.settings.worldClocks = all.map((x) => (x === place ? k : x === k ? place : x)); save(); renderDesktop(); } }));
+      showMenu(e.clientX || at.left + 20, e.clientY || at.top + 20, [...FACES.map(([k, label]) => ({ label: `${label}${k === f ? '  ✓' : ''}`, fn: () => show(k) })), null, ...others, { label: 'Add or remove places…', fn: () => { closeWidgets(); openAlarms(true, 'world'); } }]);
+    };
     return b;
   }
+  const CARD_CITIES = 3; // places beside the time here on the Desktop's card
+  const cityFace = (place) => { const f = (state.settings.cityFaces || {})[place]; return FACES.some(([k]) => k === f) ? f : 'lines'; };
   // day of the week, a big number, and what is on
   function dayWidget() {
     const b = el('button', 'wg wg-sq wg-day'), now = new Date();
@@ -125,7 +151,7 @@
 
   // ----- which widgets show, and in what order (settings.widgets: [id, …]; those left out are off) -----
   const WIDGETS = [
-    ['clock', 'Clock', clockWidget], ['day', 'Today’s date', dayWidget], ['controls', 'Controls: Wi-Fi, sound, brightness', () => sysCard('controls', 'Controls')], ['weather', 'Weather', () => weatherCard()], ['mixer', 'Sound mixer', () => sysCard('mixer', 'Sound mixer')],
+    ['clock', 'Clock', () => clockWidget()], ['day', 'Today’s date', dayWidget], ['controls', 'Controls: Wi-Fi, sound, brightness', () => sysCard('controls', 'Controls')], ['weather', 'Weather', () => weatherCard()], ['mixer', 'Sound mixer', () => sysCard('mixer', 'Sound mixer')],
     ['month', 'Month', monthWidget], ['next', 'Next up', nextWidget], ['rings', 'Battery and computer', () => sysCard('rings', '')], ['progress', 'Your day: tasks, focus, habits', progressWidget], ['world', 'World clock', () => worldFaces() || worldCardSmall()],
     ['search', 'Web search', () => webSearchCard()], ['self', 'Note to self', () => noteToSelfCard()], ['habits', 'Habits', () => habitsCard()], ['reminders', 'Reminders', () => remindersCard()], ['calc', 'Calculator', () => calcCard()],
     ['news', 'News', () => newsCard()], ['gmail', 'Gmail', () => gmailCard()], ['stt', 'Dictation', () => sttCard()], ['fidget', 'Fidget', () => fidgetCard()], ['pet', 'Pet', () => petCard()], ['games', 'Games', () => gamesCard()], ['ambient', 'Ambient sounds', () => ambientCard()],

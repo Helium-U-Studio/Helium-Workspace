@@ -51,7 +51,8 @@
 
   // Dictate into a contenteditable `body`: records until Stop, then types the words where the
   // cursor was (or at the end). `btn` shows what is happening.
-  function dictateInto(body, btn) {
+  // `put(text)`: puts the words in by itself, where the text is not a contenteditable of this page (Office).
+  function dictateInto(body, btn, put) {
     if (sttUI.job === 'dictate') return stopVoice(true);
     if (sttUI.job) return toast('Speech-to-text is busy. Try again when it has finished.');
     const why = sttWhyNot();
@@ -59,7 +60,7 @@
     const sel = document.getSelection();
     const spot = sel && sel.rangeCount && body.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
     const label = btn.textContent;
-    const done = () => { sttUI.job = ''; btn.textContent = label; btn.classList.remove('on'); btn.setAttribute('aria-pressed', 'false'); };
+    const done = () => { sttUI.job = ''; btn.textContent = label; btn.classList.remove('on'); btn.setAttribute('aria-pressed', 'false'); if (state.mode === 'office') ofTabs(); };
     sttUI.job = 'dictate';
     btn.textContent = '■ Stop dictating'; btn.classList.add('on'); btn.setAttribute('aria-pressed', 'true');
     startVoice(null, async (blob) => {
@@ -68,7 +69,7 @@
       try {
         const text = await sttWords(blob);
         if (!text) toast('No words were heard.');
-        else if (!body.isConnected) { sttUI.last = text; toast('The page changed, so the words were not typed in. They are in the Speech to text card in Widgets.'); } else sttType(body, spot, text);
+        else if (!body.isConnected) { sttUI.last = text; toast('The page changed, so the words were not typed in. They are in the Speech to text card in Widgets.'); } else if (put) put(text); else sttType(body, spot, text);
       } catch (e) { toast(String(e && e.message || e)); }
       done();
     }).then(() => { if (!voice && sttUI.job === 'dictate' && btn.textContent.startsWith('■')) done(); });

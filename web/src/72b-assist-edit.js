@@ -17,7 +17,7 @@
   }
   // may an item of this kind be given out? The answer is the same whether or not Private is on.
   function asstShared(kind, it, d) {
-    if (!it) return false;
+    if (!it || boxHas(it.id)) return false; // it has a lock of its own: never, open or not
     const gone = (...a) => pvAlways(() => pvGone(...a));
     switch (kind) {
       case 'event': case 'task': case 'card': case 'milestone': return asstShare.ev(it);
@@ -26,7 +26,7 @@
       case 'board': return asstShare.board(it, (d.workspaces.find((w) => w.boards.some((b) => b.id === it.id)) || null));
       case 'list': { const w = d.workspaces.find((x) => x.boards.some((b) => b.lists.includes(it))); return !!w && asstShare.board(w.boards.find((b) => b.lists.includes(it)), w); }
       case 'page': return asstShare.page(it);
-      case 'page_column': { const w = d.workspaces.find((x) => (x.docColumns || []).includes(it)); return !!w && !pvAlways(() => pvGoneWs(w)); }
+      case 'page_column': { const w = d.workspaces.find((x) => (x.docColumns || []).includes(it)); return !!w && !boxHas(w.id) && !pvAlways(() => pvGoneWs(w)); }
       case 'sticky_note': return asstShare.note(it);
       case 'note_link': return [it.from, it.to].every((id) => { const n = d.notes.find((x) => x.id === id); return n && asstShare.note(n); });
       case 'life_note': return asstShare.post(it);

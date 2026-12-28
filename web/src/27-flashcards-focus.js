@@ -63,7 +63,7 @@
     return [
       { label: 'Rename…', fn: () => askName({ heading: 'Rename deck', name: d.name, onSave: (n) => { d.name = n; } }) },
       { label: 'Share as a file…', fn: () => shareAsFile('deck', d) },
-      pvHideRow(d.id, () => { if (PV.on && flashUI.deck === d.id) { flashUI.deck = 'all'; flashUI.study = null; } renderLibrary(); }, 'this deck and its cards'),
+      pvHideRow(d.id, () => { if (PV.on && flashUI.deck === d.id) { flashUI.deck = 'all'; flashUI.study = null; } renderLibrary(); }, 'this deck and its cards'), boxRow(d.id),
       { label: 'Delete deck…', danger: true, fn: () => askConfirm(`Delete the deck “${d.name}” and its ${plural(count, 'card')}?`, 'Delete deck', () => {
         const before = snapshot();
         FLASH().cards = FLASH().cards.filter((c) => c.deck !== d.id);
@@ -346,6 +346,7 @@
       petReact('Break time!');
       toast(`Focus session done: ${minutes} minutes${task ? ` on “${task.title}”` : ''}.`);
       Object.assign(f, { phase: 'break', running: true, endsAt: Date.now() + focusLength('break'), left: 0 });
+      nar('focus');
     } else {
       if (state.settings.notify && api) api.notify({ title: 'Break over', body: 'Ready for another focus session?' }).catch(() => {});
       toast('Break over.');

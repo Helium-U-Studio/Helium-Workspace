@@ -34,6 +34,7 @@
     save();
     render();
     if (nowDone) {
+      nar('done');
       removeAlert(o.key);
       undoable(`Completed “${o.ev.title}”`, before);
     }

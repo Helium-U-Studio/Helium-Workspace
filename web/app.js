@@ -95,6 +95,7 @@
     seqRuns: [], // Lab › Sequence ID runs (39-seqid.js)
     lab: { timers: [], plates: [], notebook: [] }, // Lab bench tools (46-lab.js)
     habits: [], // habit tracker (49-habits.js)
+    boxes: [], // things with a lock of their own, sealed (41c-boxes.js); what is open is in the lists above
     folios: [], // portfolios (55-portfolio.js; web/folio.js says what is in one)
     templates: [], // your own templates for events, cards and Life Notes (52b-templates.js)
     sheets: [], // Library → Sheets: { id, name, cells { A1: text }, chart, updated }
@@ -227,6 +228,8 @@
     state.habits = cleanHabits(data.habits);
     state.templates = cleanTemplates(data.templates);
     state.folios = Folio.clean(data.folios);
+    state.boxes = window.Boxes.clean(data.boxes);
+    if (api && api.boxClose) api.boxClose(null).catch(() => {}); // a page that loads again starts with everything locked
     state.focusLog = Array.isArray(data.focusLog) ? data.focusLog.filter((x) => x && Srs.validDay(x.day) && x.minutes > 0 && x.minutes <= 600) : [];
     const fc = s.focus;
     if (fc && ['idle', 'work', 'break'].includes(fc.phase) && Number.isFinite(fc.endsAt) && Number.isFinite(fc.left)) state.focus = { phase: fc.phase, running: !!fc.running, endsAt: fc.endsAt, left: fc.left, task: typeof fc.task === 'string' ? fc.task : null, project: typeof fc.project === 'string' && /^p[0-9a-f]{12}$/.test(fc.project) ? fc.project : null };
@@ -259,13 +262,14 @@
     state.hideUncat = !!s.hideUncat;
   }
 
-  const SCHEMA_VERSION = 9; // must match SCHEMA_VERSION in src-tauri/src/storage.rs
+  const SCHEMA_VERSION = 10; // must match SCHEMA_VERSION in src-tauri/src/storage.rs
   const SAVE_DELAY = 120; // ms: changes close together become one write
   const PLACE_DELAY = 1500; // ms, for save({ place: true })
   let saveTimer = 0;
   let readOnly = false; // the data file is from a newer app version, or a restore is running: nothing is written
   // Everything that is written to disk. Also what "Export backup" saves, so a backup is complete.
-  const dataDoc = () => ({
+  // What belongs to an open lock is left out and written sealed (boxDoc, 41c-boxes.js).
+  const dataDoc = () => boxDoc({
     version: SCHEMA_VERSION,
     events: state.events,
     categories: state.categories,
@@ -298,6 +302,7 @@
   let writing = null, writeAgain = false;
   async function writeOnce() {
     try {
+      await boxSealAll();
       if (api) await api.save(slow('save: build the data', dataDoc));
       else localStorage.setItem('calendar-data', JSON.stringify(dataDoc()));
     } catch (e) {
@@ -472,7 +477,7 @@
   function pvText(text, kind = 'personal') { return pvHides(kind) ? PV_BAR : text; }
   // an item's own text: censored when Private is on and the item is Sensitive or locked, or at
   // Strict for its title. `part` is 'title' or 'body'.
-  const pvItemHidden = (it, part = 'title') => PV.on && !!it && (it.sensitive === true || it.locked === true || (part === 'title' && PV.level === 'strict'));
+  const pvItemHidden = (it, part = 'title') => PV.on && !!it && (it.sensitive === true || it.locked === true || boxHas(it.id) || (part === 'title' && PV.level === 'strict'));
   function pvItem(it, text, part = 'title') { return pvItemHidden(it, part) ? PV_BAR : text; }
   // an attribute (title=, aria-label=, placeholder): the words, not the blocks
   const pvAttr = (text, kind = 'personal') => (pvHides(kind) ? PV_SPOKEN : text);
@@ -728,6 +733,8 @@
     future = [];
   }
   const scheduleHistory = () => { if (!restoring) { clearTimeout(historyTimer); historyTimer = setTimeout(recordHistory, 450); } };
+  // Starts afresh: nothing before now can be undone (when something is locked or opened, 41c-boxes.js)
+  function historyReset() { clearTimeout(historyTimer); historyTimer = 0; past = []; future = []; pastChars = 0; present = null; recordHistory(); }
   function applySnapshot(snap) {
     restoring = true;
     // a reminder that already fired must not fire again because an older copy came back
@@ -747,7 +754,7 @@
     present = past.pop();
     pastChars -= present.snap.length;
     applySnapshot(present.snap);
-    toast('Undone. Ctrl + Y redoes it.');
+    toast('Undone. Ctrl + Y redoes it.'); nar('undo');
   }
   function redo() {
     if (PANE) return paneAsk('redo');
@@ -843,6 +850,7 @@
     save({ place: true });
     render({ resetScroll: true });
     viewIn();
+    narMode(m);
   }
   // a section fades in when you go to it (styles.css; never with less motion, nor over a web page)
   function viewIn() {
@@ -1515,7 +1523,7 @@
       r.append(sh);
       r.title = visible ? 'Click to hide' : 'Click to show';
       r.onclick = onToggle;
-      if (id) r.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Edit…', fn: onEdit }, pvHideRow(id, render, 'this category and its items')]); };
+      if (id) r.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Edit…', fn: onEdit }, pvHideRow(id, render, 'this category and its items'), boxRow(id)]); };
       root.append(r);
     };
     for (const c of vCats()) {
@@ -1526,6 +1534,7 @@
     }
     row('No category', '#8a90a0', !state.hideUncat, counts.get(''), () => { state.hideUncat = !state.hideUncat; save(); render(); },
       null, () => state.events.filter((e) => !catOf(e)));
+    root.append(...boxStubs(['category']));
     const add = el('button', 'add-task', '+ New category');
     add.onclick = () => editCategory(null);
     root.append(add);
@@ -1594,6 +1603,7 @@
     save();
     render();
     if (nowDone) {
+      nar('done');
       removeAlert(o.key);
       undoable(`Completed “${o.ev.title}”`, before);
     }
@@ -2589,6 +2599,7 @@
     });
     save();
     render();
+    if (changedList && isDoneList(list)) nar('card');
   }
 
   function renderWorkspaces(active) {
@@ -2610,7 +2621,7 @@
       if (onShow) name.setAttribute('aria-current', 'true');
       name.onclick = () => prOpen(w);
       head.append(name, edit, add);
-      head.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Rename or delete…', fn: () => editWorkspace(w) }, pvHideRow(w.id, render, 'this project, its boards and its pages')]); };
+      head.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Rename or delete…', fn: () => editWorkspace(w) }, pvHideRow(w.id, render, 'this project, its boards and its pages'), boxRow(w.id)]); };
       box.append(head);
       if (!w.boards.length) box.append(el('div', 'ws-empty', 'No boards yet'));
       for (const b of w.boards) {
@@ -2626,13 +2637,14 @@
         row.tabIndex = 0;
         row.setAttribute('role', 'button');
         row.onkeydown = (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); prOpenBoard(b.id); } };
-        row.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Rename or delete…', fn: () => editBoard(w, b) }, pvSensitiveRow([b], render), pvHideRow(b.id, render, 'this board and its cards')]); };
+        row.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Rename or delete…', fn: () => editBoard(w, b) }, pvSensitiveRow([b], render), pvHideRow(b.id, render, 'this board and its cards'), boxRow(b.id)]); };
         box.append(row);
       }
-      box.append(pgSideRow(w));
+      box.append(...boxStubs(['board'], w.id), pgSideRow(w), ...boxStubs(['page'], w.id));
       if (onShow && state.projTab === 'docs') box.append(pgTree(w));
       root.append(box);
     }
+    root.append(...boxStubs(['project']));
   }
 
   const cardCount = (boardIds) => state.events.filter((e) => boardIds.includes(e.board)).length;
@@ -3051,7 +3063,7 @@
       !hidden && { label: 'Make a Word document of it', fn: () => ofFromHtml(pgTitle(p), p.html, { pages: true }) },
       !hidden && { label: 'Export as a web page (.html)', fn: () => pgExportHtml(p) },
       !hidden && { label: 'Save as a template…', fn: () => saveAsTemplate(p) },
-      pvSensitiveRow([p], render), pvHideRow(p.id, render, 'this page'), null,
+      pvSensitiveRow([p], render), pvHideRow(p.id, render, 'this page'), boxRow(p.id), null,
       { label: kids ? 'Delete (pages inside it move up)' : 'Delete', key: 'Del', danger: true, fn: () => pgDelete(p, false) },
       kids > 0 && { label: `Delete with the ${plural(kids, 'page')} inside it`, danger: true, fn: () => pgDelete(p, true) }]);
   }
@@ -4537,6 +4549,7 @@
 
     if (old) state.events = state.events.map((x) => (x.id === old.id ? item : x));
     else state.events.push(item);
+    if (!old) nar(item.type === 'task' ? 'add' : 'event'); else if (item.type === 'task' && old.start && item.start && item.start.slice(0, 10) > old.start.slice(0, 10)) nar('later', item.id);
     // the streaming hide-list holds ids, not a field on the item (00b-privacy.js)
     const hl = pvHideList(), listed = hl.ids.includes(item.id);
     if (f('streamhide').checked !== listed) { hl.ids = listed ? hl.ids.filter((x) => x !== item.id) : [...hl.ids, item.id].slice(-PV_HIDE_IDS_MAX); pvHideVer++; }
@@ -4609,6 +4622,7 @@
       const o = { ...s.occ, ev: fresh };
       if (!isDone(o)) remind(o);
     }
+    boxRing(lastCheck, now);
     lastCheck = now;
   }
 
@@ -4646,7 +4660,7 @@
     if (pvAlert(() => showAlert(o, body))) return; // Stream privacy holding notifications: later
     removeAlert(o.key);
     const box = $('#alerts');
-    const card = el('div', 'alert');
+    const card = el('div', 'alert'); narUI.alert = Date.now();
     card.dataset.key = o.key;
     card._pvRebuild = PV.on ? () => showAlert(o, body) : null; // drawn in full when Private goes off
     const bar = el('span', 'bar');
@@ -4669,7 +4683,7 @@
     snooze.title = `Remind me again in ${state.settings.snooze} minutes`;
     snooze.onclick = () => {
       card.remove();
-      snoozed.push({ at: Date.now() + state.settings.snooze * MIN, occ: o });
+      snoozed.push({ at: Date.now() + state.settings.snooze * MIN, occ: o }); nar('snooze');
       toast(`Snoozed until ${tm(new Date(Date.now() + state.settings.snooze * MIN))}`);
     };
     const open = el('button', 'btn ghost', 'Open');
@@ -5061,6 +5075,7 @@
     state.settings[key] = value;
     if (key === 'lookClear') delete state.settings.glassBlur; // it brings a blur of its own
     save();
+    if (key === 'theme') nar('theme');
     if (key === 'quickCapture') return applyQuickHotkey().then(render);
     if (key === 'ytReroute') return applyReroute().then(render);
     applySettings();
@@ -5189,6 +5204,7 @@
         { label: 'Microphone for voice notes', hint: state.settings.micId ? `${state.settings.micName || 'Chosen microphone'} (the default is used when it is unplugged)` : 'The system’s default', button: 'Choose', action: (e) => { const r = e.currentTarget.getBoundingClientRect(); chooseMic(r.left, r.bottom + 4); } },
         { label: 'Test the microphone', hint: 'Listens for 3 seconds and says whether any sound reached the app', button: 'Test', action: testMic },
       ]],
+      ['Narrator', narSettingsRows()],
       ['Speech to text', sttSettingsRows()],
       ['Music', [
         { key: 'musicResume', label: 'Play music when the app starts', hint: 'Starts the last station you played', type: 'toggle' },
@@ -5217,7 +5233,7 @@
       ]],
       ['Stream privacy', pvSettingsRows()],
       ['Assistants', asstSettingsRows()],
-      ['Privacy', [...lockSettingsRows(), ...(api && api.live2dStatus ? [l2dSettingsRow()] : []), ...(api && api.watchClearData ? [watchPrivacyRow(), watchSleepRow()] : [])]],
+      ['Privacy', [...lockSettingsRows(), ...boxSettingsRows(), ...(api && api.live2dStatus ? [l2dSettingsRow()] : []), ...(api && api.watchClearData ? [watchPrivacyRow(), watchSleepRow()] : [])]],
       ['Data', [
         { label: 'Data folder', hint: 'Where your calendar is saved', button: 'Open folder', action: () => (api ? api.openDataFolder() : toast('Data is stored in this browser.')) },
         { key: 'backupEvery', label: 'Automatic backups', hint: 'Copies of your data, kept in the “backups” folder inside the data folder', options: [['daily', 'Every day'], ['weekly', 'Every week'], ['off', 'Off']] },
@@ -5231,7 +5247,7 @@
         { label: 'Import a calendar file (.ics)', button: 'Import', action: () => importIcsFiles() },
         { label: 'Open a Helium share file', hint: 'A .helium or .helium-enc file a friend sent you', button: 'Open…', action: () => importShare() },
         { label: 'Reset settings', hint: 'Your events, tasks, boards and notes are kept', button: 'Reset',
-          action: () => { state.settings = { ...DEFAULT_SETTINGS }; save(); applySettings(); render(); toast('Settings reset.'); } },
+          action: () => { state.settings = { ...DEFAULT_SETTINGS }; save(); applySettings(); narApply(); render(); toast('Settings reset.'); } },
       ]],
     ];
   }
@@ -5338,6 +5354,7 @@
 
   async function exportBackup() {
     if (!api) return toast('Saving files needs the desktop app.');
+    await boxSealAll();
     const text = JSON.stringify(dataDoc(), null, 2); // the same document the app saves, so nothing is left out
     try {
       if (await api.saveFile({ name: `Helium Workspace backup ${R.fmtDate(new Date())}.json`, text })) toast('Backup saved.');
@@ -5585,7 +5602,7 @@
       w: (style && style.w) || 240, h: (style && style.h) || 210, z: topZ() + 1, created: now, updated: now,
     }, at);
     state.notes.push(note);
-    save();
+    save(); nar('note');
     if (state.mode !== 'notes') { state.mode = 'notes'; render(); } else renderNotes();
     noteSel.clear();
     noteSel.add(note.id);
@@ -6395,7 +6412,9 @@
     list.append(mine);
     for (const c of savedCities()) {
       list.append(worldCard(c, { onRemove: () => {
-        state.settings.worldClocks = state.settings.worldClocks.filter((k) => k !== `${c[0]}|${c[2]}`);
+        const gone = `${c[0]}|${c[2]}`;
+        state.settings.worldClocks = state.settings.worldClocks.filter((k) => k !== gone);
+        if (state.settings.cityFaces) delete state.settings.cityFaces[gone]; // its clock face goes with it
         save(); renderAlarms();
       } }));
     }
@@ -8113,7 +8132,7 @@
         n === 1 && { label: 'Send to back', fn: () => { one.z = Math.min(...state.notes.map((x) => x.z || 0)) - 1; save(); renderNotes(); } },
         n === 1 && !one.kind && !pvItemHidden(one) && { label: 'Make habits from this note…', fn: () => habitsFromNote(noteLines(one), 'note') },
         pvSensitiveRow([...noteSel].map((id) => state.notes.find((x) => x.id === id)), renderNotes),
-        n === 1 && pvHideRow(one.id, () => { noteSel.clear(); renderNotes(); }, 'this note'),
+        n === 1 && pvHideRow(one.id, () => { noteSel.clear(); renderNotes(); }, 'this note'), boxRow(n === 1 && one.id),
         n === 1 && null,
         { label: n > 1 ? `Delete ${n} items` : 'Delete', key: 'Del', danger: true, fn: () => deleteNotes([...noteSel]) }];
     }
@@ -8265,7 +8284,7 @@
       if (!p) return null;
       return [{ label: 'Open', fn: () => { lifeUI.post = p.id; renderLibrary(); } }, { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'life', id: p.id }) }, { label: p.pinned ? 'Unpin' : 'Pin', fn: () => { p.pinned = !p.pinned; save(); renderLibrary(); } }, null,
         ...vTopics().filter((tp) => tp.id !== p.topic).map((tp) => ({ label: `Move to: ${tp.name}`, fn: () => { p.topic = tp.id; save(); renderLibrary(); } })), null,
-        pvSensitiveRow([p], renderLibrary), pvHideRow(p.id, renderLibrary, 'this note'),
+        pvSensitiveRow([p], renderLibrary), pvHideRow(p.id, renderLibrary, 'this note'), boxRow(p.id),
         { label: 'Delete', key: 'Del', danger: true, fn: () => deleteLifePost(p.id) }];
     }
     const topic = t.closest('.lib-shelf[data-topic]');
@@ -8312,7 +8331,7 @@
       return [one && { label: 'Open', fn: () => openLibrary(it.id) }, one && ofKind(it) && it.ext !== 'xls' && !pvItemHidden(it, 'body') && { label: 'Read as plain text', fn: () => { libUI.open = it.id; renderLibrary(); } },
         one && isWritten(it) && !pvItemHidden(it, 'body') && { label: 'Make a Word document of it', fn: () => ofFromHtml(it.title, it.html) }, one && { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'lib', id: it.id }) },
         one && { label: 'Open in its usual program', fn: () => api && api.libraryOpen(it.file).catch((e) => toast('Could not open it: ' + e)) },
-        pvSensitiveRow(ids.map(libItem), renderLibrary), one && pvHideRow(it.id, () => { if (PV.on && libUI.open === it.id) libUI.open = null; renderLibrary(); }, 'this item'),
+        pvSensitiveRow(ids.map(libItem), renderLibrary), one && pvHideRow(it.id, () => { if (PV.on && libUI.open === it.id) libUI.open = null; renderLibrary(); }, 'this item'), boxRow(one && it.id),
         one && !pvItemHidden(it) && { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: it.title, maxLength: 160, onSave: (n) => { it.title = n; save(); renderLibrary(); } }) },
         { label: one ? 'Tags…' : `Tags for ${ids.length} items…`, fn: () => askName({ heading: 'Tags (separate with commas)', name: one ? (it.tags || []).join(', ') : '', maxLength: 200, placeholder: 'e.g. philosophy, to read', onSave: (v) => {
           const tags = [...new Set(v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean))].slice(0, 12);
@@ -8344,6 +8363,10 @@
 
   // ----- the side list (shelves, or Life Notes topics)
   function renderLibrarySide() {
+    librarySideNow();
+    $('#side-library').append(...boxStubs({ shelves: ['item'], life: ['post'], cards: ['deck'], sheets: ['sheet'] }[libUI.tab] || [])); // what is locked with its name shown
+  }
+  function librarySideNow() {
     const side = $('#side-library');
     side.replaceChildren();
     const row = (label, count, active, data, onClick, color) => {
@@ -9284,6 +9307,9 @@
     { title: 'New task', hint: 'K', fn: () => { setMode('calendar'); openEditor(null, defaultSlot(state.cursor, 'task')); } },
     { title: 'New reminder', hint: 'R', fn: () => openReminders() },
     { title: 'Quick capture', hint: 'Ctrl+Alt+H', fn: () => openQuick('') },
+    ...(api && api.boxMake ? [{ title: 'Open something locked…', fn: () => boxAsk() }, ...(boxUI.open.size ? [{ title: 'Lock everything that is open now', hint: 'Ctrl+Shift+L', fn: () => boxShutAll().then(() => toast('Locked.')) }] : [])] : []),
+    ...(api && api.phoneStatus ? [{ title: 'Show my iPhone’s screen here (needs Wi-Fi, no internet)', fn: () => phOpen() }] : []),
+    ...(api && api.narratorLine ? [{ title: NAR().on ? 'Turn the narrator off' : 'Turn the narrator on', fn: () => narSwitch() }] : []),
     { title: 'What’s new and what’s coming', fn: () => openNews('changes') },
     { title: 'Check for updates (needs internet)', fn: () => { setMode('settings'); updCheck(false); } },
     { title: 'Show or hide the online player', fn: () => (onlineNow ? tuckDock(!dockTucked()) : toast('Nothing is playing from YouTube or Spotify.')) },
@@ -9539,6 +9565,8 @@
       }
     }
     if (!rows) rows = searchTitles(text);
+    // what has a lock of its own is never in the index on the disk: while it is open its titles are found here
+    if (boxUI.open.size) rows = [...rows.filter((r) => !boxHas(r.id)), ...searchTitles(text).filter((r) => boxHas(r.id))];
     rows = byKind(rows.filter((r) => !palHidden(r))); // Stream privacy: hidden items are not offered at all
     // web searches (shown unless switched off in Settings): they hand the words to the browser, nothing is fetched here.
     // With nothing found in the workspace they come first, so Enter goes straight to the web.
@@ -9755,7 +9783,7 @@
     if (pvAlert(() => remindCard(r, missed, when, body))) return; // Stream privacy holding: later
     const key = 'remind|' + r.id;
     removeAlert(key);
-    const card = el('div', 'alert');
+    const card = el('div', 'alert'); narUI.alert = Date.now();
     card.dataset.key = key;
     card._pvRebuild = PV.on ? () => remindCard(r, missed, when, body) : null;
     const bar = el('span', 'bar');
@@ -9769,7 +9797,7 @@
       card.remove();
       const fresh = state.reminders.find((x) => x.id === r.id);
       if (!fresh) return;
-      fresh.snoozeUntil = Date.now() + state.settings.snooze * MIN;
+      fresh.snoozeUntil = Date.now() + state.settings.snooze * MIN; nar('snooze');
       save();
       repaintReminders();
       toast(`Snoozed until ${tm(new Date(fresh.snoozeUntil))}`);
@@ -9956,7 +9984,7 @@
     const answered = () => { state.settings.autostartAsked = true; save(); };
     if (on) return answered();
     const mac = api.platform === 'darwin';
-    const card = el('div', 'alert');
+    const card = el('div', 'alert'); narUI.alert = Date.now();
     card.dataset.key = 'autostart';
     const bar = el('span', 'bar');
     bar.style.background = 'var(--accent)';
@@ -11173,7 +11201,7 @@
     return [
       { label: 'Rename…', fn: () => askName({ heading: 'Rename deck', name: d.name, onSave: (n) => { d.name = n; } }) },
       { label: 'Share as a file…', fn: () => shareAsFile('deck', d) },
-      pvHideRow(d.id, () => { if (PV.on && flashUI.deck === d.id) { flashUI.deck = 'all'; flashUI.study = null; } renderLibrary(); }, 'this deck and its cards'),
+      pvHideRow(d.id, () => { if (PV.on && flashUI.deck === d.id) { flashUI.deck = 'all'; flashUI.study = null; } renderLibrary(); }, 'this deck and its cards'), boxRow(d.id),
       { label: 'Delete deck…', danger: true, fn: () => askConfirm(`Delete the deck “${d.name}” and its ${plural(count, 'card')}?`, 'Delete deck', () => {
         const before = snapshot();
         FLASH().cards = FLASH().cards.filter((c) => c.deck !== d.id);
@@ -11456,6 +11484,7 @@
       petReact('Break time!');
       toast(`Focus session done: ${minutes} minutes${task ? ` on “${task.title}”` : ''}.`);
       Object.assign(f, { phase: 'break', running: true, endsAt: Date.now() + focusLength('break'), left: 0 });
+      nar('focus');
     } else {
       if (state.settings.notify && api) api.notify({ title: 'Break over', body: 'Ready for another focus session?' }).catch(() => {});
       toast('Break over.');
@@ -13189,7 +13218,7 @@
       pet.lastTouch = Date.now();
       const a = trail[0], b = trail[trail.length - 1];
       const carried = startAt && Math.hypot(b.x - startAt.x, b.y - startAt.y) >= PET_TAP_PX;
-      if (!carried) { pet.crossUntil = 0; pet.happyUntil = Date.now() + Pet.HAPPY_MS; petSay(petLine('pet'), 1600); petKnock(-2.4); }
+      if (!carried) { pet.crossUntil = 0; pet.happyUntil = Date.now() + Pet.HAPPY_MS; nar('pet'); petSay(petLine('pet'), 1600); petKnock(-2.4); }
       const secs = Math.max(0.016, (b.t - a.t) / 1000), r = petW() / 2;
       const cap = (v) => Math.max(-Fidget.BALL_MAX, Math.min(Fidget.BALL_MAX, v));
       // let go in the air and it falls; thrown, it flies and bounces
@@ -13199,7 +13228,7 @@
     node.addEventListener('pointerup', letGo);
     node.addEventListener('pointercancel', letGo);
     node.addEventListener('lostpointercapture', letGo);
-    node.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pet.lastTouch = Date.now(); pet.crossUntil = 0; pet.happyUntil = Date.now() + Pet.HAPPY_MS; petSay(petLine('pet'), 1600); petKnock(-2.4); petMood(); } });
+    node.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pet.lastTouch = Date.now(); pet.crossUntil = 0; pet.happyUntil = Date.now() + Pet.HAPPY_MS; nar('pet'); petSay(petLine('pet'), 1600); petKnock(-2.4); petMood(); } });
     // the pointer coming near: it notices, perks up, and sometimes says hello
     node.addEventListener('pointerenter', () => {
       node.dataset.hover = '1';
@@ -13311,24 +13340,34 @@
   }
   function gamePaint() {
     const g = gameState(), c = game.card;
-    c.querySelectorAll('.g-cell').forEach((cell, i) => {
+    c.querySelectorAll('.g-board > .g-cell').forEach((cell, i) => { // not the copies that slide over them
       const v = g.board[i], was = Number(cell.textContent) || 0;
       cell.classList.remove('new', 'bump');
       if (game.animate && v && v !== was) { void cell.offsetWidth; cell.classList.add(was && v === was * 2 ? 'bump' : 'new'); } // restart the little animation
       cell.textContent = v ? String(v) : '';
       cell.dataset.v = String(Math.min(v, 4096));
     });
-    game.animate = false;
+    game.animate = false; gameSlide();
     c.querySelector('.g-score').textContent = `Score ${g.score} · Best ${g.best} · Moves ${g.moves || 0}`;
     c.querySelector('#g-undo').disabled = !G2048.valid(g.prev);
     const over = !G2048.canMove(g.board);
     c.querySelector('.g-note').textContent = over ? 'No moves left. Start a new game.' : G2048.won(g.board) ? 'You made 2048! Keep going if you like.' : 'Arrow keys or swipe';
     c.querySelector('.g-board').setAttribute('aria-label', `2048 board. ${g.board.filter(Boolean).length} tiles, highest ${Math.max(...g.board)}. Score ${g.score}`);
   }
+  // 2048: each tile slides to its place (a copy of it does, over the board), and only then the new board shows (3.8)
+  const SLIDE_MS = 105;
+  function gameSlide() {
+    const all = game.slide, board = game.card.querySelector('.g-board'), old = board.querySelector('.g-fly'); game.slide = null; if (old) old.remove(); // a quick next move does not wait for the last one
+    if (!all || calmMotion() || !gameSeen('2048')) return;
+    const cells = board.querySelectorAll(':scope > .g-cell'), layer = el('div', 'g-fly'); if (!cells[0].offsetWidth) return;
+    for (const m of all) { const a = cells[m.from], b = cells[m.to], n = el('div', 'g-cell', String(m.v)); n.dataset.v = String(Math.min(m.v, 4096)); n.style.cssText = `left:${a.offsetLeft}px;top:${a.offsetTop}px;width:${a.offsetWidth}px;height:${a.offsetHeight}px`; layer.append(n); if (m.from !== m.to) n.animate([{ transform: 'none' }, { transform: `translate(${b.offsetLeft - a.offsetLeft}px, ${b.offsetTop - a.offsetTop}px)` }], { duration: SLIDE_MS, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' }); }
+    board.append(layer); setTimeout(() => layer.remove(), SLIDE_MS);
+  }
   function gameMove(dir) {
     const g = gameState();
     const m = G2048.move(g.board, dir);
     if (!m.moved) return;
+    game.slide = G2048.paths(g.board, dir);
     const wasWon = G2048.won(g.board);
     g.prev = [...g.board]; g.prevScore = g.score; // one step of undo
     g.board = G2048.addTile(m.board, Math.random);
@@ -13355,6 +13394,7 @@
     if (game.big) { p.style.width = `${GAME_ROOM}px`; k = Math.min(wide, (box.clientHeight - card.querySelector('.wg-head').offsetHeight - 56) / Math.max(120, p.offsetHeight)); } else p.style.width = '';
     k = Math.max(GAME_ZOOM[0], Math.min(GAME_ZOOM[1], k)); if (game.big && Math.min(wide, k) < 1) k = Math.max(0.6, Math.min(wide, k));
     p.style.zoom = k > 1.04 || k < 0.98 ? k.toFixed(3) : '';
+    const a = arUI.all.get(p.dataset.game); if (a) { a.k = 0; if (!a.on) a.paint(); } // drawn again as sharp as it is large now
   }
   // its button: arrows that point outwards while the card is small, inwards while it is large (3.7.2)
   const gameArrows = (b, large) => sizeArrows(b, large, large ? 'Back to Widgets (Esc)' : 'Play large');
@@ -13366,7 +13406,7 @@
     const back = el('button', 'btn ghost wg-mini', 'Bring it back'); back.type = 'button'; back.onclick = gameSmall; game.hold.append(back);
     game.hold.style.cssText = card.style.cssText; if (card.dataset.wg) game.hold.dataset.wg = card.dataset.wg; // the same room in the panel, so nothing there moves
     card.replaceWith(game.hold);
-    game.big = over; game.was = was;
+    game.big = over; game.was = was; document.body.classList.add('gaming'); nar('play');
     room.append(card); box.append(room); over.append(box); document.body.append(over);
     over.addEventListener('pointerdown', (e) => { if (e.target === over) gameSmall(); });
     game.esc = (e) => { if (e.key === 'Escape' && !(gz.solSel || cz2.sel >= 0 || cz2.promo)) { // what is picked up in a game is put down first
@@ -13382,7 +13422,7 @@
     if (!game.big) return;
     const over = game.big; game.watch.disconnect(); window.removeEventListener('keydown', game.esc, true); game.big = game.watch = game.esc = null;
     if (game.hold.isConnected) game.hold.replaceWith(game.card);
-    game.hold = null; over.remove();
+    game.hold = null; over.remove(); document.body.classList.remove('gaming'); wallRun();
     gameArrows(game.largeBtn, false);
     gameFit(); gamesShow(game.card, gameState().tab);
     if (game.was && game.was.isConnected) game.was.focus();
@@ -13427,7 +13467,7 @@
     const top = el('div', 'g-top');
     top.append(el('span', 'set-hint', 'Arrows, W A S D or swipe · Z undoes'), tools);
     p2048.append(top, board, foot);
-    card.append(head, p2048, minesPane(), snakePane(), pairsPane(), ...morePanes(), ...cardPanes(), chessPane());
+    card.append(head, p2048, minesPane(), snakePane(), pairsPane(), ...morePanes(), ...cardPanes(), chessPane(), ...arcadePanes(), ...boardPanes());
     gamesShow(card, gameState().tab);
     gamePaint();
     return card;
@@ -13922,10 +13962,10 @@
   }
   // ---------- more games for the Games card: Minesweeper, Snake, Pairs ----------
   // Rules are in games.js. Each game is one pane, built once with the card. Best results are
-  // kept in settings.games. Snake runs one timer only while it is being played and can be seen.
+  // kept in settings.games.
   const PAIRS_SYMBOLS = ['🍓', '🐙', '🌙', '🌵', '🎲', '🐝', '🍄', '⭐'];
   const PAIRS_FLIP_MS = 900; // a wrong pair stays face up this long
-  const gx = { mines: null, minesAt: 0, minesTimer: 0, snake: null, snakeTimer: 0, snakeRun: false, pairs: null, pairsTimer: 0 };
+  const gx = { mines: null, minesAt: 0, minesTimer: 0, snake: null, snakeTimer: false, snakeRun: false, snakeTurns: [], snakeAt: 0, pairs: null, pairsTimer: 0 };
   const gBest = () => gameState(); // the same settings.games object 2048 uses
 
   // ---- Minesweeper ----
@@ -13983,60 +14023,7 @@
     return pane;
   }
 
-  // ---- Snake ----
-  const snakeSeen = () => gameSeen('snake');
-  function snakePaint(pane) {
-    const s = gx.snake, body = new Set(s.body);
-    pane.querySelectorAll('.s-cell').forEach((c, i) => { c.className = 's-cell' + (i === s.body[0] ? ' head' : body.has(i) ? ' body' : i === s.food ? ' food' : ''); });
-    const best = gBest().snakeBest || 0;
-    pane.querySelector('.s-note').textContent = s.over ? (s.won ? `You filled the board! ${s.score}` : `Game over: ${s.score}. Space to play again`) : gx.snakeRun ? `Score ${s.score}` : 'Click the board, then arrows or W A S D. Space pauses';
-    pane.querySelector('.s-best').textContent = `Best ${best}`;
-  }
-  function snakeTick(pane) {
-    gx.snakeTimer = 0;
-    if (!gx.snakeRun || !snakeSeen()) { gx.snakeRun = false; snakePaint(pane); return; } // paused whenever it can't be seen
-    gx.snake = Games.snake.step(gx.snake, Math.random);
-    if (gx.snake.over) {
-      gx.snakeRun = false;
-      const g = gBest();
-      if (gx.snake.score > (g.snakeBest || 0)) { g.snakeBest = gx.snake.score; save(); petReact('New record!'); }
-    } else gx.snakeTimer = setTimeout(() => snakeTick(pane), Games.snake.delay(gx.snake));
-    snakePaint(pane);
-  }
-  function snakePlay(pane, on) {
-    clearTimeout(gx.snakeTimer);
-    gx.snakeTimer = 0;
-    if (on && gx.snake.over) gx.snake = Games.snake.start(16, 12, Math.random);
-    gx.snakeRun = on;
-    if (on) gx.snakeTimer = setTimeout(() => snakeTick(pane), Games.snake.delay(gx.snake));
-    snakePaint(pane);
-  }
-  function snakePane() {
-    const pane = el('div', 'g-pane');
-    pane.dataset.game = 'snake';
-    const grid = el('div', 's-grid');
-    grid.tabIndex = 0;
-    grid.setAttribute('role', 'application');
-    grid.setAttribute('aria-label', 'Snake. Arrow keys steer, Space starts and pauses');
-    for (let i = 0; i < 16 * 12; i++) grid.append(el('div', 's-cell'));
-    const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down' };
-    grid.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === ' ') { e.preventDefault(); e.stopPropagation(); return snakePlay(pane, !gx.snakeRun); }
-      const dir = KEYS[e.key];
-      if (!dir) return;
-      e.preventDefault(); e.stopPropagation();
-      gx.snake = Games.snake.turn(gx.snake, dir);
-      if (!gx.snakeRun && !gx.snake.over) snakePlay(pane, true);
-    });
-    grid.addEventListener('pointerdown', () => grid.focus());
-    const foot = el('div', 'fg-foot');
-    foot.append(el('span', 'set-hint s-note'), el('span', 'set-hint s-best'));
-    pane.append(grid, foot);
-    gx.snake = Games.snake.start(16, 12, Math.random);
-    snakePaint(pane);
-    return pane;
-  }
+  // Snake is in 43b-arcade.js since 3.8
 
   // ---- Pairs (memory) ----
   function pairsPaint(pane) {
@@ -14044,7 +14031,7 @@
     pane.querySelectorAll('.p-card').forEach((b, i) => {
       const face = s.up[i] || s.done[i];
       b.className = 'p-card' + (face ? ' up' : '') + (s.done[i] ? ' done' : '');
-      b.textContent = face ? s.cards[i] : '';
+      const text = face ? s.cards[i] : ''; if (b.textContent !== text && b.dataset.seen) glideIn(b, 'perspective(300px) rotateY(90deg)', 200); b.dataset.seen = '1'; b.textContent = text;
       b.setAttribute('aria-label', face ? `card ${s.cards[i]}` : 'face down');
     });
     const best = gBest().pairsBest;
@@ -14082,11 +14069,11 @@
   }
 
   // ---- the tabs across the Games card ----
-  // sixteen games in four groups (2.7; Chess 3.0.1 test 3): a row of groups, then the games of the group shown
-  const GAME_TABS = [['2048', '2048', 'puzzles'], ['mines', 'Mines', 'puzzles'], ['sudoku', 'Sudoku', 'puzzles'], ['words', 'Words', 'puzzles'], ['pairs', 'Pairs', 'puzzles'], ['spot', 'Spot it', 'puzzles'], ['quiz', 'Quiz', 'puzzles'],
-    ['xo', 'Tic-tac-toe', 'board'], ['four', 'Four in a row', 'board'], ['chess', 'Chess', 'board'], ['dice', 'Dice', 'board'],
+  // twenty-three games in four groups (2.7; Chess 3.0.1; seven more in 3.8): a row of groups, then the games of the group shown
+  const GAME_TABS = [['2048', '2048', 'puzzles'], ['mines', 'Mines', 'puzzles'], ['sudoku', 'Sudoku', 'puzzles'], ['words', 'Words', 'puzzles'], ['pairs', 'Pairs', 'puzzles'], ['picture', 'Picture logic', 'puzzles'], ['spot', 'Spot it', 'puzzles'], ['quiz', 'Quiz', 'puzzles'],
+    ['xo', 'Tic-tac-toe', 'board'], ['four', 'Four in a row', 'board'], ['chess', 'Chess', 'board'], ['draughts', 'Draughts', 'board'], ['reversi', 'Reversi', 'board'], ['dice', 'Dice', 'board'],
     ['sol', 'Solitaire', 'cards'], ['snap', 'Snap', 'cards'], ['hearts', 'Hearts', 'cards'],
-    ['snake', 'Snake', 'arcade'], ['blocks', 'Blocks', 'arcade']];
+    ['snake', 'Snake', 'arcade'], ['blocks', 'Blocks', 'arcade'], ['bricks', 'Bricks', 'arcade'], ['rocks', 'Rocks', 'arcade'], ['rally', 'Rally', 'arcade'], ['climb', 'Climb', 'arcade']];
   const GAME_GROUPS = [['puzzles', 'Puzzles'], ['board', 'Board'], ['cards', 'Cards'], ['arcade', 'Arcade']];
   const gameGroup = (tab) => (GAME_TABS.find(([id]) => id === tab) || GAME_TABS[0])[2];
   function gamesShow(card, tab) {
@@ -14098,7 +14085,8 @@
     card.querySelectorAll('.g-group').forEach((b) => { b.classList.toggle('on', b.dataset.group === group); b.setAttribute('aria-pressed', String(b.dataset.group === group)); });
     card.querySelectorAll('.g-tab').forEach((b) => { b.hidden = gameGroup(b.dataset.game) !== group; b.classList.toggle('on', b.dataset.game === g.tab); b.setAttribute('aria-selected', b.dataset.game === g.tab ? 'true' : 'false'); });
     card.querySelectorAll('.g-pane').forEach((p) => { p.hidden = p.dataset.game !== g.tab; });
-    if (g.tab !== 'snake' && gx.snakeRun) { gx.snakeRun = false; clearTimeout(gx.snakeTimer); gx.snakeTimer = 0; }
+    arcadeShown(g.tab);
+    boardsShown(card, g.tab);
     moreTabShown(card, g.tab);
     cardsTabShown(card, g.tab);
     chessTabShown(card, g.tab);
@@ -14127,7 +14115,7 @@
     }
     return wrap;
   }
-  window.heliumDiagnostics.games = () => ({ tab: gameState().tab, snake: gx.snake && { ...gx.snake, body: [...gx.snake.body] }, snakeRun: gx.snakeRun, snakeTimer: !!gx.snakeTimer, mines: gx.mines && { over: gx.mines.over, won: gx.mines.won, open: gx.mines.open.filter(Boolean).length, flags: gx.mines.flag.filter(Boolean).length }, pairs: gx.pairs && { moves: gx.pairs.moves, done: gx.pairs.done.filter(Boolean).length, up: gx.pairs.up.filter(Boolean).length } });
+  window.heliumDiagnostics.games = () => ({ tab: gameState().tab, snake: gx.snake && { ...gx.snake, body: [...gx.snake.body] }, snakeRun: gx.snakeRun, snakeTimer: gx.snakeRun && gx.snakeTimer, mines: gx.mines && { over: gx.mines.over, won: gx.mines.won, open: gx.mines.open.filter(Boolean).length, flags: gx.mines.flag.filter(Boolean).length }, pairs: gx.pairs && { moves: gx.pairs.moves, done: gx.pairs.done.filter(Boolean).length, up: gx.pairs.up.filter(Boolean).length } });
   window.heliumDiagnostics.gamesTest = (patch) => { if (patch.snake) gx.snake = { ...gx.snake, ...patch.snake }; if (patch.pairsCards && gx.pairs) gx.pairs = { ...gx.pairs, cards: patch.pairsCards }; };
   // ---------- the Desktop: your programs as icons, with folders ----------
   // The page keeps the icons and folders (state.desktop). Starting a program is Rust's job,
@@ -14603,7 +14591,7 @@
   function setDeskBg(patch) {
     state.settings.deskBg = cleanDeskBg({ ...cleanDeskBg(state.settings.deskBg), ...patch });
     save();
-    applyDeskBg();
+    applyDeskBg(); nar('wall'); nar('wall');
   }
   // the media folder may only be read once Rust has said where it is
   if (api && api.mediaReady) api.mediaReady.then(applyDeskBg).catch(() => {});
@@ -15094,7 +15082,7 @@
       b.dataset.sheet = s.id;
       b.append(el('span', 'name', s.name), el('span', 'count', String(Object.keys(s.cells).length || '')));
       b.onclick = () => { sheetUI.id = s.id; sheetUI.sel = { c: 0, r: 0 }; sheetUI.anchor = null; sheetUI.extraRows = 0; renderLibrary(); };
-      b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [pvHideRow(s.id, renderLibrary, 'this sheet')]); };
+      b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [pvHideRow(s.id, renderLibrary, 'this sheet'), boxRow(s.id)]); };
       side.append(b);
     }
     const add = el('button', 'btn ghost lib-side-add', '+ New sheet');
@@ -18378,6 +18366,379 @@
     if (api.onVaultArrived) api.onVaultArrived(() => vaultArrived());
     setTimeout(vaultArrived, 400); // what Helium was started with
   }
+  // ---------- locks for one thing at a time (3.8, decision 077; the rules are in web/boxes.js, the keys in boxes.rs) ----------
+  // While something is locked it is not in `state` at all: state.boxes holds its sealed contents and, if you want,
+  // its name. So nothing in Helium can show, find, share or ring it. While it is open it is in `state` like anything
+  // else, but every document that is written (dataDoc) has it taken out again and sealed first.
+  // Undo starts afresh whenever something is opened or locked: a step from before would bring it back, or lose it.
+  const BOX_IDLE_MIN = 10, BOX_PASS_MIN = 8;
+  const boxUI = PANE ? HOST.boxes() : { open: new Map(), ids: new Set(), chain: Promise.resolve(), closing: false }; // open: lock id -> { key, kind, id, was: [[folder, now, before]], text, sealed: Set }
+  const boxLog = (e) => String((e && e.message) || e);
+  /** Whether something belongs to an open lock: kept from assistants, and treated as Sensitive while Private is on. */
+  const boxHas = (id) => boxUI.ids.has(id);
+  const boxRefs = () => [...boxUI.open.values()];
+  const boxWord = (kind) => window.Boxes.NAMES[kind] || 'thing';
+  const boxNewId = () => [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  // One thing at a time: opening, locking and changing a lock wait for each other.
+  const boxOnce = (fn) => { const p = boxUI.chain.then(fn); boxUI.chain = p.catch(() => {}); return p; };
+
+  /** The document for the disk: without what belongs to a lock, and with the sealed copies. */
+  function boxDoc(doc) {
+    const out = boxUI.open.size ? window.Boxes.strip(doc, boxRefs()).doc : doc;
+    return { ...out, boxes: state.boxes };
+  }
+  function boxAdopt(doc) { for (const k of Object.keys(doc)) if (state[k] !== doc[k]) state[k] = doc[k]; }
+  const boxFiles = (data) => window.Boxes.files(data, window.Pages.filesIn);
+  /** Brings the sealed copies up to date. Before every write: what is open is only ever written sealed. Throws when it cannot. */
+  async function boxSealAll() {
+    if (!boxUI.open.size) return;
+    const { doc, data } = window.Boxes.strip({ ...state }, boxRefs()), ids = new Set();
+    let rest = null;
+    for (const o of boxRefs()) {
+      const d = data.get(o.key), b = state.boxes.find((x) => x.id === o.key);
+      if (!b) continue;
+      if (!d) { o.gone = true; continue; } // deleted while open: the last sealed copy stays until it is locked, for Undo
+      o.gone = false;
+      for (const id of window.Boxes.idsIn(d)) ids.add(id);
+      const text = JSON.stringify({ data: d, was: o.was });
+      if (text === o.text && b.enc) continue;
+      const fresh = boxFiles(d).filter((f) => !o.sealed.has(`${f.folder}/${f.file}`));
+      if (fresh.length) {
+        // a file that something outside uses as well stays readable for that
+        rest = rest || JSON.stringify(doc);
+        const mine = fresh.filter((f) => !rest.includes(JSON.stringify(f.file).slice(1, -1)));
+        if (mine.length) await api.boxSealFiles(o.key, mine.map((f) => [f.folder, f.file]), false);
+        for (const f of mine) o.sealed.add(`${f.folder}/${f.file}`);
+      }
+      const enc = await api.boxSeal(o.key, text);
+      const face = b.show === 'name' ? window.Boxes.face('name', o, window.Boxes.find(state, o) || { name: b.name, it: {} }) : {};
+      const next = { ...b, ...face, enc, rings: b.ring ? window.Boxes.rings(d, Date.now(), R) : [] };
+      o.text = text;
+      state.boxes = state.boxes.map((x) => (x.id === o.key ? next : x));
+    }
+    boxUI.ids = ids;
+  }
+  // files with their new names, in the data and in the words it holds
+  function boxRenamed(d, moved) { return JSON.parse(window.Boxes.rename(JSON.stringify(d), moved.filter((m) => m.file !== m.now).map((m) => [m.file, m.now]))); }
+  // what is on screen from it is let go: open documents are saved, editors closed
+  async function boxLeave(ids) {
+    for (const s of [...ofUI.open.values()]) if (ids.has(s.id)) { await ofSave(s); await ofClose(s, { drop: true, stay: true }); }
+    if (pdfNow && ids.has(pdfNow.id)) pdfClose();
+    if (state.mode === 'boards') pgLeave();
+    if (libUI.open && ids.has(libUI.open)) libUI.open = null;
+    if (lifeUI.post && ids.has(lifeUI.post)) lifeUI.post = null;
+    if (labUI.note && ids.has(labUI.note)) labUI.note = null;
+    if (flashUI.deck && ids.has(flashUI.deck)) { flashUI.deck = 'all'; flashUI.study = null; }
+    if (pgUI.open && ids.has(pgUI.open)) pgUI.open = null;
+    noteSel.clear();
+    // words about it that are still on the page, seen or not: the last message, and an open menu
+    $('#toast').replaceChildren(); $('#toast').hidden = true; closeMenu(); $('#ctx-menu').replaceChildren();
+  }
+  // after something went away or came back
+  function boxDone() {
+    if (!allBoards().some((x) => x.b.id === state.boardId)) state.boardId = null;
+    if (!state.workspaces.some((w) => w.id === state.projectId)) state.projectId = null;
+    historyReset(); save({ quiet: true }); render(); boxButton();
+  }
+
+  /** Gives `ref` ({ kind, id }) a lock. It stays open. Resolves with { key, recovery }. */
+  const boxMake = (ref, password, { show = 'hidden', ring = false } = {}) => boxOnce(async () => {
+    const found = window.Boxes.find(state, ref); if (!found) throw new Error('It is not there any more.');
+    if (boxRefs().some((o) => o.kind === ref.kind && o.id === ref.id)) throw new Error('It has a lock already.');
+    if (ref.kind === 'item') await boxLeave(new Set([ref.id])); else if (ref.kind === 'page' || ref.kind === 'project') await boxLeave(new Set());
+    await flushSave();
+    const key = boxNewId(), made = await api.boxMake(key, password); let moved = [];
+    try {
+      const t = window.Boxes.take({ ...state }, ref), rest = JSON.stringify(t.doc);
+      const mine = boxFiles(t.data).filter((f) => !rest.includes(JSON.stringify(f.file).slice(1, -1)));
+      moved = mine.length ? await api.boxSealFiles(key, mine.map((f) => [f.folder, f.file]), true) : [];
+      boxAdopt(window.Boxes.put(t.doc, boxRenamed(t.data, moved)));
+      const o = { key, ...ref, was: moved.map((m) => [m.folder, m.now, m.file]), text: '', sealed: new Set(moved.map((m) => `${m.folder}/${m.now}`)) };
+      state.boxes = [...state.boxes, { id: key, ...window.Boxes.face(show, ref, found), ring, head: made.head, enc: null, rings: [] }];
+      boxUI.open.set(key, o);
+      await boxSealAll();
+    } catch (e) {
+      // put everything back as it was: names, files, no lock
+      boxUI.open.delete(key); state.boxes = state.boxes.filter((b) => b.id !== key);
+      if (moved.length) {
+        const back = await api.boxFreeFiles(key, moved.map((m) => [m.folder, m.now, m.file])).catch(() => []), t = window.Boxes.take({ ...state }, ref);
+        if (t.data) boxAdopt(window.Boxes.put(t.doc, boxRenamed(t.data, back)));
+      }
+      api.boxClose(key).catch(() => {}); throw e;
+    }
+    await api.boxForgetSearch(); boxDone(); await flushSave();
+    return { key, recovery: made.recovery };
+  });
+
+  /** Takes it out of the older copies of the data as well (backups), and puts the sealed contents in its place. */
+  const boxCopies = (key) => boxOnce(async () => {
+    const o = boxUI.open.get(key), b = state.boxes.find((x) => x.id === key), done = { cleaned: 0, unreadable: 0 }; if (!o || !b) return done;
+    const head = { ...b, enc: null, rings: [] }, names = o.was.map(([, now, before]) => [before, now]);
+    for (const name of await api.boxCopies()) {
+      try {
+        const v = await api.boxCopyRead(name); if (!v) { done.unreadable++; continue; }
+        const t = window.Boxes.take(v, o); if (!t.data) continue;
+        const d = JSON.parse(window.Boxes.rename(JSON.stringify(t.data), names));
+        const enc = await api.boxSeal(key, JSON.stringify({ data: d, was: o.was }));
+        await api.boxCopyWrite(name, { ...t.doc, ...(t.doc.version === 9 ? { version: 10 } : {}), boxes: [...window.Boxes.clean(t.doc.boxes).filter((x) => x.id !== key), { ...head, enc }] });
+        done.cleaned++;
+      } catch (e) { console.warn('box copies', e); done.unreadable++; }
+    }
+    return done;
+  });
+
+  /** Locks it: sealed, gone from the page, the key forgotten. */
+  const boxShut = (key) => boxOnce(async () => {
+    const o = boxUI.open.get(key); if (!o) return;
+    boxUI.closing = true;
+    try {
+      let d = window.Boxes.strip({ ...state }, boxRefs()).data.get(key);
+      await boxLeave(d ? window.Boxes.idsIn(d) : new Set());
+      await flushSave(); await boxSealAll();
+      d = window.Boxes.strip({ ...state }, boxRefs()).data.get(key);
+      let boxes = state.boxes;
+      if (!d) { boxes = boxes.filter((b) => b.id !== key); await api.boxDropFiles(key); } // it was deleted while open
+      else {
+        // files that came in while it was open get a name that says nothing, now that nothing uses them
+        const late = boxFiles(d).filter((f) => o.sealed.has(`${f.folder}/${f.file}`)), moved = late.length ? (await api.boxSealFiles(key, late.map((f) => [f.folder, f.file]), true)).filter((m) => m.file !== m.now) : [];
+        const was = [...o.was, ...moved.map((m) => [m.folder, m.now, m.file])], enc = await api.boxSeal(key, JSON.stringify({ data: boxRenamed(d, moved), was }));
+        boxes = state.boxes.map((b) => (b.id === key ? { ...b, enc, rings: b.ring ? window.Boxes.rings(d, Date.now(), R) : [] } : b));
+      }
+      const { doc } = window.Boxes.strip({ ...state }, boxRefs());
+      // the others that are open go back at once: only this one leaves
+      const others = window.Boxes.strip({ ...state }, boxRefs()).data; let out = doc;
+      for (const x of boxRefs()) if (x.key !== key && others.get(x.key)) out = window.Boxes.put(out, others.get(x.key));
+      boxUI.open.delete(key); boxAdopt(out); state.boxes = boxes;
+      await api.boxClose(key);
+      boxUI.ids = new Set(boxRefs().flatMap((x) => (others.get(x.key) ? [...window.Boxes.idsIn(others.get(x.key))] : [])));
+      boxDone(); await flushSave();
+    } finally { boxUI.closing = false; }
+  });
+  async function boxShutAll() {
+    if (PANE) return paneAsk('boxShutAll');
+    for (const key of [...boxUI.open.keys()]) await boxShut(key);
+  }
+
+  /**
+   * Opens what `secret` (a password or a recovery key) fits: the lock `key`, or, without one, every hidden lock.
+   * Resolves with [{ key, kind, id, name }], or { needs } when the project it belongs to is not there.
+   */
+  const boxOpen = (key, secret, { alone = false } = {}) => boxOnce(async () => {
+    const tries = state.boxes.filter((b) => !boxUI.open.has(b.id) && window.Boxes.usable(b) && (key ? b.id === key : b.show !== 'name')), got = [];
+    for (const b of tries) {
+      const text = await api.boxOpen(b.id, b.head, b.enc, secret); if (text === null || text === undefined) continue;
+      const { data, was } = JSON.parse(text), ws = window.Boxes.needs(state, data);
+      if (ws && !alone) { await api.boxClose(b.id); return { needs: ws, key: b.id }; }
+      if (ws) state.workspaces = [...state.workspaces, { id: ws, name: 'Opened without its project', boards: [] }];
+      boxAdopt(window.Boxes.put({ ...state }, data));
+      boxUI.open.set(b.id, { key: b.id, kind: data.kind, id: data.id, was: Array.isArray(was) ? was : [], text, sealed: new Set(boxFiles(data).map((f) => `${f.folder}/${f.file}`)) });
+      got.push({ key: b.id, kind: data.kind, id: data.id, name: (window.Boxes.find(state, data) || {}).name || '' });
+    }
+    if (got.length) { prLoad(state); await boxSealAll(); boxDone(); }
+    return got;
+  });
+
+  /** Takes the lock off: everything is ordinary again. It must be open. */
+  const boxFree = (key) => boxOnce(async () => {
+    const o = boxUI.open.get(key); if (!o) throw new Error('Open it first.');
+    const all = window.Boxes.strip({ ...state }, boxRefs()).data.get(key); if (!all) throw new Error('It is not there any more.');
+    await boxLeave(window.Boxes.idsIn(all));
+    const d = window.Boxes.take({ ...state }, o).data, before = new Map(o.was.map(([f, now, b]) => [`${f}/${now}`, b]));
+    const back = await api.boxFreeFiles(key, boxFiles(d).map((f) => [f.folder, f.file, before.get(`${f.folder}/${f.file}`) || f.file]));
+    const t = window.Boxes.take({ ...state }, o); boxAdopt(window.Boxes.put(t.doc, boxRenamed(t.data, back)));
+    boxUI.open.delete(key); state.boxes = state.boxes.filter((b) => b.id !== key); await api.boxClose(key);
+    boxUI.ids = new Set(); boxDone(); await flushSave();
+  });
+
+  /** Reminders of what is locked: only that there is one. */
+  function boxRing(from, to) {
+    for (const b of state.boxes) {
+      if (boxUI.open.has(b.id) || !b.ring || !(b.rings || []).some((t) => t > from && t <= to)) continue;
+      const title = b.show === 'name' ? `Reminder in “${b.name}”` : 'A reminder', body = 'It is locked. Open it to see what it is.';
+      if (state.settings.notify && api) api.notify({ title: pvText(title, 'personal') === title ? title : PV_GENERIC, body: PV.on ? '' : body, date: R.fmtDate(new Date(to)) });
+      if (state.settings.inApp) toast(`🔔 ${title}. ${body}`, b.show === 'name' ? { label: 'Open', fn: () => boxAsk(b.id) } : undefined);
+    }
+  }
+
+  // ----- the dialogs -----
+  const boxFoot = (close, go) => { const f = el('div', 'modal-foot'), c = el('button', 'btn ghost', 'Cancel'); c.type = 'button'; c.onclick = close; f.append(el('div', 'spacer'), c, go); return f; };
+  const boxMsg = () => { const m = el('p', 'lock-msg'); m.setAttribute('aria-live', 'polite'); return m; };
+  const boxGo = (label) => { const b = el('button', 'btn primary', label); b.type = 'submit'; return b; };
+  function boxChoice(name, options, value) {
+    const box = el('div', 'box-choice'); box.setAttribute('role', 'radiogroup');
+    for (const [v, label, hint] of options) {
+      const l = el('label', 'box-opt'), r = el('input'), t = el('span'); r.type = 'radio'; r.name = name; r.value = v; r.checked = v === value;
+      t.append(el('b', null, label), el('small', null, hint)); l.append(r, t); box.append(l);
+    }
+    return { box, get: () => (box.querySelector('input:checked') || {}).value };
+  }
+  const boxTick = (text, on) => { const l = el('label', 'lock-tick'), i = el('input'); i.type = 'checkbox'; i.checked = on; l.append(i, document.createTextNode(` ${text}`)); return { l, i }; };
+
+  /** “Lock with a password…” */
+  function boxNew(ref) {
+    if (PANE) return paneAsk('boxNew', ref);
+    const found = window.Boxes.find(state, ref); if (!found) return;
+    const word = boxWord(ref.kind);
+    lockDialog(`Lock this ${word}`, (box, close) => {
+      const p1 = pwField(`Password for this ${word} (${BOX_PASS_MIN} or more characters)`), p2 = pwField('Password again'), msg = boxMsg(), go = boxGo('Lock it');
+      const show = boxChoice('box-show', [['hidden', 'Hide it completely', 'Nobody can see that it exists. You open it with Ctrl + K › Open something locked.'], ['name', 'Show its name with a padlock', 'Its name stays visible, nothing in it does.']], 'hidden');
+      const ring = boxTick('Ring its reminders while it is locked, without saying what they are', false), old = boxTick('Take it out of my older backups on this computer too', true);
+      box.append(el('p', null, `“${pvText(found.name, 'personal')}” ${{ category: 'and everything in it', project: ', its boards and its pages', board: 'and its cards', page: 'and the pages below it', deck: 'and its cards' }[ref.kind] || ''} will be encrypted on this computer with a password of its own. Its files are encrypted too.`.replace(' ,', ',').replace('  ', ' ')), p1, p2, show.box, ring.l, old.l, msg, boxFoot(close, go));
+      box.onsubmit = async (e) => {
+        e.preventDefault();
+        if (p1.value !== p2.value) { msg.textContent = 'The two passwords are not the same.'; return; }
+        if (p1.value.length < BOX_PASS_MIN) { msg.textContent = `Use at least ${BOX_PASS_MIN} characters.`; return; }
+        go.disabled = true; msg.textContent = 'Encrypting…';
+        try {
+          const { key, recovery } = await boxMake(ref, p1.value, { show: show.get(), ring: ring.i.checked });
+          let note = '';
+          if (old.i.checked) { msg.textContent = 'Taking it out of your backups…'; const c = await boxCopies(key); if (c.cleaned) note = ` It was taken out of ${c.cleaned} older ${c.cleaned === 1 ? 'copy' : 'copies'} too.`; if (c.unreadable) note += ` ${c.unreadable} could not be read and ${c.unreadable === 1 ? 'was' : 'were'} left alone.`; }
+          box.replaceChildren(lockShowRecovery(recovery, `This key opens it if you forget the password.${note}`, () => { close(); boxShut(key).then(() => toast('Locked.')).catch((err) => toast(`Could not lock it: ${boxLog(err)}`)); }));
+          const last = box.querySelector('.btn.primary'); last.textContent = 'Lock it now';
+          const later = el('button', 'btn ghost', 'Keep it open for now'); later.type = 'button'; later.disabled = true; later.onclick = close; last.after(later);
+          box.querySelector('#lock-saved').addEventListener('change', (ev) => { later.disabled = !ev.target.checked; });
+          box.querySelector('.set-hint').textContent = `It is shown only now. Without your password or this key nobody can open this ${word}, not even Helium U Studios.`;
+        } catch (err) { msg.textContent = boxLog(err); go.disabled = false; }
+      };
+    });
+  }
+  /** Asks for the password of one lock, or (no key) opens whatever hidden thing it fits. */
+  function boxAsk(key) {
+    if (PANE) return paneAsk('boxAsk', key);
+    const b = key ? state.boxes.find((x) => x.id === key) : null;
+    lockDialog(b ? `Open “${pvText(b.name, 'personal')}”` : 'Open something locked', (box, close) => {
+      const pw = secretInput('password', 'Password or recovery key'), msg = boxMsg(), go = boxGo('Open'); let alone = false; pw.autocomplete = 'current-password';
+      if (!b) box.append(el('p', 'set-hint', 'Type its password. Everything hidden that it fits opens.'));
+      box.append(pw, msg, boxFoot(close, go));
+      if (b) { const f = el('button', 'link', 'Lost the password and the recovery key?'); f.type = 'button'; f.onclick = () => { close(); boxDrop(b); }; box.append(f); }
+      box.onsubmit = async (e) => {
+        e.preventDefault(); if (!pw.value) return;
+        go.disabled = true; msg.textContent = 'Checking…';
+        try {
+          const got = await boxOpen(key || null, pw.value, { alone });
+          if (got.needs) { msg.textContent = 'The project it belongs to is locked too, or was deleted. Open that first, or press Open again to have it without its project.'; alone = true; go.disabled = false; return; }
+          if (!got.length) { msg.textContent = b ? 'That is not right.' : 'Nothing opens with that.'; pw.select(); go.disabled = false; return; }
+          close(); boxShow(got[0]);
+          const mins = boxIdle(); toast(`${got.length === 1 ? `“${pvText(got[0].name, 'personal')}” is open.` : `${got.length} things are open.`}${mins ? ` Locks by itself after ${mins} minutes without use.` : ''}`, { label: 'Lock now', fn: () => boxShutAll() });
+        } catch (err) { msg.textContent = boxLog(err); go.disabled = false; }
+      };
+    });
+  }
+  // goes to what was opened
+  function boxShow({ kind, id }) {
+    if (kind === 'project') { const w = state.workspaces.find((x) => x.id === id); if (w) { setMode('boards'); prOpen(w); } }
+    else if (kind === 'board') { setMode('boards'); prOpenBoard(id); }
+    else if (kind === 'page') { const p = state.pages.find((x) => x.id === id); if (p) { setMode('boards'); state.projectId = p.ws; state.projTab = 'docs'; pgUI.open = id; render(); } }
+    else if (kind === 'category') { state.tab = 'cats'; setMode('calendar'); render(); }
+    else if (kind === 'note') setMode('notes');
+    else if (kind === 'folio') setMode('portfolio');
+    else if (kind === 'entry') { labUI.tab = 'notebook'; labUI.note = id; setMode('lab'); render(); }
+    else { libUI.tab = { item: 'shelves', post: 'life', deck: 'cards', sheet: 'sheets' }[kind] || 'shelves'; setMode('library'); render(); }
+  }
+  function boxDrop(b) {
+    askConfirm(`Delete “${pvText(b.name, 'personal')}” for good? Without its password or recovery key nobody can open it. This cannot be undone.`, 'Delete it', () => boxOnce(async () => {
+      if (boxUI.open.has(b.id)) return;
+      await api.boxDropFiles(b.id); state.boxes = state.boxes.filter((x) => x.id !== b.id); boxDone();
+      toast('Deleted.');
+    }).catch((e) => toast(boxLog(e))));
+  }
+  function boxRekey(key) {
+    if (PANE) return paneAsk('boxRekey', key);
+    lockDialog('Change its password', (box, close) => {
+      const p1 = pwField(`New password (${BOX_PASS_MIN} or more characters)`), p2 = pwField('New password again'), msg = boxMsg(), go = boxGo('Change');
+      box.append(p1, p2, el('p', 'set-hint', 'Older backups still open with the old password.'), msg, boxFoot(close, go));
+      box.onsubmit = async (e) => {
+        e.preventDefault(); if (p1.value !== p2.value) { msg.textContent = 'The two passwords are not the same.'; return; }
+        go.disabled = true; msg.textContent = 'Changing…';
+        try {
+          const r = await api.boxRekey(key, p1.value);
+          state.boxes = state.boxes.map((b) => (b.id === key ? { ...b, head: r.head } : b)); save({ quiet: true }); await flushSave();
+          box.replaceChildren(lockShowRecovery(r.recovery, 'The password is changed. The old recovery key no longer works; this is the new one.', close));
+        } catch (err) { msg.textContent = boxLog(err); go.disabled = false; }
+      };
+    });
+  }
+  // switches between hidden and name shown, or rings on and off
+  async function boxFace(key, change) {
+    if (PANE) return paneAsk('boxFace', key, change);
+    const o = boxUI.open.get(key); if (!o) return;
+    state.boxes = state.boxes.map((b) => {
+      if (b.id !== key) return b;
+      const n = { ...b, ...change }; if (n.show !== 'name') for (const k of ['kind', 'name', 'parent', 'color']) delete n[k];
+      return n;
+    });
+    o.text = ''; save({ quiet: true });
+  }
+  const boxOf = (kind, id) => boxRefs().find((o) => o.kind === kind && o.id === id);
+
+  /** The row for a right-click menu: lock it, or what can be done with its lock. */
+  function boxRow(id) {
+    if (!id || !api || !api.boxMake || readOnly) return false;
+    const kind = window.Boxes.kindOf(state, id); if (!kind) return false;
+    const o = boxOf(kind, id);
+    return o ? { label: '🔓 Its lock…', fn: () => boxMenu(o.key) } : { label: '🔒 Lock with a password…', fn: () => boxNew({ kind, id }) };
+  }
+  function boxMenu(key) {
+    if (PANE) return paneAsk('boxMenu', key);
+    const b = state.boxes.find((x) => x.id === key); if (!b) return;
+    lockDialog('Its lock', (box, close) => {
+      const row = (label, fn, cls = 'btn') => { const x = el('button', cls, label); x.type = 'button'; x.onclick = () => { close(); fn(); }; box.append(x); };
+      row('Lock it now', () => boxShut(key).catch((e) => toast(boxLog(e))), 'btn primary');
+      row(b.show === 'name' ? 'Hide its name too while it is locked' : 'Show its name with a padlock while it is locked', () => { boxFace(key, { show: b.show === 'name' ? 'hidden' : 'name' }); toast('Changed.'); });
+      row(b.ring ? 'Do not ring its reminders while it is locked' : 'Ring its reminders while it is locked, without saying what', () => { boxFace(key, { ring: !b.ring }); toast('Changed.'); });
+      row('Change its password…', () => boxRekey(key));
+      row('Take the lock off', () => askConfirm('Take the lock off? It is kept readable again, like everything else.', 'Take it off', () => boxFree(key).then(() => toast('The lock is off.')).catch((e) => toast(boxLog(e)))));
+      row('Close', () => {}, 'btn ghost');
+    });
+  }
+
+  // ----- what shows of them -----
+  /** Buttons for what is locked with its name shown: `kinds`, and of one project when `parent` is given. */
+  function boxStubs(kinds, parent) {
+    return state.boxes.filter((b) => b.show === 'name' && !boxUI.open.has(b.id) && kinds.includes(b.kind) && (parent === undefined || b.parent === parent)).map((b) => {
+      const r = el('button', 'box-stub'), name = pvText(b.name, 'personal'); r.dataset.box = b.id;
+      r.append(el('span', 'box-pad', '🔒'), el('span', 'name', name)); r.title = `Locked ${boxWord(b.kind)}. Press to open it.`; r.setAttribute('aria-label', `${name}, locked ${boxWord(b.kind)}`);
+      r.onclick = (e) => { e.stopPropagation(); boxAsk(b.id); };
+      return r;
+    });
+  }
+  // the padlock in the title bar: only while something is open or shows its name. A hidden lock is never hinted at.
+  function boxButton() {
+    if (PANE) return;
+    const n = boxUI.open.size, named = state.boxes.filter((b) => b.show === 'name').length, b = $('#btn-boxes'); if (!b) return;
+    b.hidden = !n && !named; b.classList.toggle('on', n > 0); b.textContent = n ? '🔓' : '🔒';
+    b.title = n ? `${n} locked ${n === 1 ? 'thing is' : 'things are'} open. Press to lock or open.` : 'Locked things'; b.setAttribute('aria-label', b.title);
+    b.onclick = () => {
+      const r = b.getBoundingClientRect(), rows = boxRefs().map((o) => { const f = window.Boxes.find(state, o); return { label: `Lock “${pvText(f ? f.name : 'it', 'personal')}” now`, fn: () => boxShut(o.key).then(() => toast('Locked.')).catch((e) => toast(boxLog(e))) }; });
+      if (rows.length > 1) rows.push({ label: 'Lock all of them now', fn: () => boxShutAll().then(() => toast('Locked.')) });
+      const closed = state.boxes.filter((x) => x.show === 'name' && !boxUI.open.has(x.id)).map((x) => ({ label: `Open “${pvText(x.name, 'personal')}”…`, fn: () => boxAsk(x.id) }));
+      showMenu(r.left, r.bottom + 6, [...rows, ...(rows.length && closed.length ? [null] : []), ...closed, null, { label: 'Open something hidden…', fn: () => boxAsk() }]);
+    };
+  }
+  const boxIdle = () => (Number.isFinite(state.settings.boxIdle) ? state.settings.boxIdle : BOX_IDLE_MIN);
+  function boxSettingsRows() {
+    if (!api || !api.boxMake) return [];
+    return [
+      { label: 'Lock single things', hint: 'Right-click a calendar category, project, board, page, Library item, sheet or note › Lock with a password. Each has a password of its own and is encrypted on this computer', button: 'Open something locked…', action: () => boxAsk() },
+      { key: 'boxIdle', label: 'Lock them again after', hint: 'No typing or clicking in Helium for this long. Ctrl + Shift + L locks them at once', options: [[0, 'Never'], [2, '2 minutes'], [5, '5 minutes'], [10, '10 minutes'], [30, '30 minutes'], [60, '1 hour']], fallback: BOX_IDLE_MIN },
+    ];
+  }
+  // by itself after a while without use, but not from under an open dialog
+  function wireBoxes() {
+    setInterval(() => {
+      const mins = boxIdle();
+      if (!boxUI.open.size || boxUI.closing || !mins || Date.now() - lockUI.last < mins * MIN || document.querySelector('.overlay:not([hidden])')) return;
+      boxShutAll().then(() => toast('Locked again after a while without use.')).catch((e) => toast(`Could not lock: ${boxLog(e)}`));
+    }, LOCK_IDLE_CHECK_MS);
+    boxButton();
+  }
+  window.heliumDiagnostics.boxes = () => ({ open: boxRefs().map((o) => ({ key: o.key, kind: o.kind, id: o.id, was: o.was })), boxes: state.boxes, ids: boxUI.ids.size });
+  window.heliumDiagnostics.boxDo = { make: boxMake, copies: boxCopies, shut: boxShut, open: boxOpen, free: boxFree, seal: boxSealAll, ring: boxRing, face: boxFace };
+  // for the scripted tests: a look at and a change of the data, and what would be found or given out
+  window.heliumDiagnostics.editState = (fn) => { const r = fn(state); save(); render(); return r; };
+  window.heliumDiagnostics.titles = (text) => searchTitles(text).map((r) => r.id);
+  window.heliumDiagnostics.asstMay = (kind, id) => asstShared(kind, byId(id), state);
+  window.heliumDiagnostics.undo = () => undo();
   // ---------- offline speech-to-text (stt.rs, docs/SPEECH.md) ----------
   // Sound is recorded (startVoice) or read from a voice note, decoded and resampled by the web view
   // to 16 kHz mono, and sent to Rust, where whisper.cpp works out the words. Nothing leaves the
@@ -18431,7 +18792,8 @@
 
   // Dictate into a contenteditable `body`: records until Stop, then types the words where the
   // cursor was (or at the end). `btn` shows what is happening.
-  function dictateInto(body, btn) {
+  // `put(text)`: puts the words in by itself, where the text is not a contenteditable of this page (Office).
+  function dictateInto(body, btn, put) {
     if (sttUI.job === 'dictate') return stopVoice(true);
     if (sttUI.job) return toast('Speech-to-text is busy. Try again when it has finished.');
     const why = sttWhyNot();
@@ -18439,7 +18801,7 @@
     const sel = document.getSelection();
     const spot = sel && sel.rangeCount && body.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
     const label = btn.textContent;
-    const done = () => { sttUI.job = ''; btn.textContent = label; btn.classList.remove('on'); btn.setAttribute('aria-pressed', 'false'); };
+    const done = () => { sttUI.job = ''; btn.textContent = label; btn.classList.remove('on'); btn.setAttribute('aria-pressed', 'false'); if (state.mode === 'office') ofTabs(); };
     sttUI.job = 'dictate';
     btn.textContent = '■ Stop dictating'; btn.classList.add('on'); btn.setAttribute('aria-pressed', 'true');
     startVoice(null, async (blob) => {
@@ -18448,7 +18810,7 @@
       try {
         const text = await sttWords(blob);
         if (!text) toast('No words were heard.');
-        else if (!body.isConnected) { sttUI.last = text; toast('The page changed, so the words were not typed in. They are in the Speech to text card in Widgets.'); } else sttType(body, spot, text);
+        else if (!body.isConnected) { sttUI.last = text; toast('The page changed, so the words were not typed in. They are in the Speech to text card in Widgets.'); } else if (put) put(text); else sttType(body, spot, text);
       } catch (e) { toast(String(e && e.message || e)); }
       done();
     }).then(() => { if (!voice && sttUI.job === 'dictate' && btn.textContent.startsWith('■')) done(); });
@@ -18596,52 +18958,74 @@
   }
   // ---------- the second set of games: Sudoku, Blocks, Four in a row, Words, Spot it ----------
   // Rules are in games2.js. Each is a pane of the Games card, built once with it. Results are kept
-  // in settings.games (sudokuBest, blocksBest, four, words, spotBest). Blocks runs one timer, only
-  // while it is played and can be seen; Four in a row's reply waits on one timeout.
-  const gy = { su: null, suPick: -1, suAt: 0, suEnd: 0, suTimer: 0, bl: null, blTimer: 0, blRun: false, fo: null, foTimer: 0, wo: null, woTyped: '', sp: null, spLives: 0 };
+  // in settings.games (sudokuBest, blocksBest, four, words, spotBest). Four in a row's reply waits on one timeout.
+  const gy = { su: null, suPick: -1, suNotes: false, suAt: 0, suEnd: 0, suTimer: 0, bl: null, blTimer: false, blRun: false, blAt: 0, fo: null, foTimer: 0, wo: null, woTyped: '', sp: null, spLives: 0 };
   const FOUR_THINK_MS = 250;
   const SPOT_LIVES = 3;
   const WORD_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-  const blSeen = () => gameSeen('blocks');
   const pane = (id) => { const p = el('div', 'g-pane'); p.dataset.game = id; return p; };
+  /** Lets something come to its place from `from` (a transform). */
+  const glideIn = (n, from, ms, easing = 'cubic-bezier(.2,.8,.2,1)') => { if (n && !calmMotion() && n.animate) n.animate([{ transform: from }, { transform: 'none' }], { duration: ms, easing }); };
   const fresh = (fn) => { const b = el('button', 'btn ghost wg-mini', 'New game'); b.onclick = fn; return b; };
 
   // ---- Sudoku ----
+  const SU_UNDO = 200; // steps kept for Undo
+  const SU_SAYS = { easy: 'Plenty of numbers to start from', medium: 'Fewer numbers, one step at a time', hard: 'Few numbers, still one step at a time', expert: 'Needs pairs and triples: use the notes', master: 'Needs patterns over several rows, such as an X-wing', extreme: 'Needs long chains of thought. Take your time' };
+  const suName = (l) => l[0].toUpperCase() + l.slice(1);
   function suNew(p, level) {
     clearInterval(gy.suTimer);
-    gy.su = { ...Games2.sudoku.make(level, Math.random), board: null };
+    gy.su = { ...Games2.sudoku.make(level, Math.random), board: null, notes: Array(81).fill(0), undo: [] };
     gy.su.board = [...gy.su.puzzle];
     gy.suPick = gy.su.puzzle.findIndex((v) => !v);
-    gy.suAt = Date.now(); gy.suEnd = 0;
-    gy.suTimer = setInterval(() => { if (!p.isConnected || gy.suEnd) { clearInterval(gy.suTimer); return; } suPaint(p); }, 1000);
+    gy.suAt = Date.now(); gy.suEnd = 0; if (level === 'extreme') nar('extreme');
+    gy.suTimer = setInterval(() => { if (!p.isConnected || gy.suEnd) { clearInterval(gy.suTimer); return; } suClock(p); }, 1000);
     suPaint(p);
+  }
+  function suClock(p) {
+    const s = gy.su, secs = Math.floor(((gy.suEnd || Date.now()) - gy.suAt) / 1000);
+    p.querySelector('.su-note').textContent = gy.suEnd ? `Solved in ${fmtSw(secs * 1000, false)}!` : `${fmtSw(secs * 1000, false)}${Games2.sudoku.clashes(s.board).size ? ' · clashes in red' : ''}`;
   }
   function suPaint(p) {
     const s = gy.su, clash = Games2.sudoku.clashes(s.board);
     const pickedV = gy.suPick >= 0 ? s.board[gy.suPick] : 0;
     p.querySelectorAll('.su-cell').forEach((b, i) => {
       const given = !!s.puzzle[i];
-      b.textContent = s.board[i] ? String(s.board[i]) : '';
+      const notes = s.board[i] ? 0 : s.notes[i];
+      if (notes) { const n = el('span', 'su-notes'); for (let v = 1; v <= 9; v++) n.append(el('i', pickedV === v ? 'same' : '', notes & (1 << (v - 1)) ? String(v) : '')); b.replaceChildren(n); } else b.textContent = s.board[i] ? String(s.board[i]) : '';
       b.className = 'su-cell' + (given ? ' given' : '') + (i === gy.suPick ? ' pick' : '') + (clash.has(i) ? ' clash' : '') + (pickedV && s.board[i] === pickedV ? ' same' : '');
-      b.setAttribute('aria-label', `row ${Math.floor(i / 9) + 1}, column ${(i % 9) + 1}: ${s.board[i] || 'empty'}${given ? ', given' : ''}`);
+      b.setAttribute('aria-label', `row ${Math.floor(i / 9) + 1}, column ${(i % 9) + 1}: ${s.board[i] || (notes ? `notes ${[1, 2, 3, 4, 5, 6, 7, 8, 9].filter((v) => notes & (1 << (v - 1))).join(' ')}` : 'empty')}${given ? ', given' : ''}`);
       b.tabIndex = i === gy.suPick ? 0 : -1;
     });
-    const secs = Math.floor(((gy.suEnd || Date.now()) - gy.suAt) / 1000);
     const best = (gBest().sudokuBest || {})[s.level];
-    p.querySelector('.su-note').textContent = gy.suEnd ? `Solved in ${fmtSw(secs * 1000, false)}!` : `${fmtSw(secs * 1000, false)}${clash.size ? ' · clashes in red' : ''}`;
     p.querySelector('.su-best').textContent = best ? `Best ${fmtSw(best * 1000, false)}` : '';
+    p.querySelector('.su-says').textContent = SU_SAYS[s.level];
+    p.querySelector('.su-pen').setAttribute('aria-pressed', String(gy.suNotes)); p.querySelector('.su-back').disabled = !s.undo.length || !!gy.suEnd;
+    suClock(p);
+  }
+  const suKeep = (s) => { s.undo.push([[...s.board], [...s.notes]]); if (s.undo.length > SU_UNDO) s.undo.shift(); };
+  function suUndo(p) { const s = gy.su, was = !gy.suEnd && s.undo.pop(); if (was) { [s.board, s.notes] = was; suPaint(p); } }
+  function suPen(p) { gy.suNotes = !gy.suNotes; suPaint(p); }
+  // every number that still fits, in every empty cell
+  function suAllNotes(p) {
+    const s = gy.su; if (gy.suEnd) return;
+    suKeep(s); s.notes = s.board.map((x, i) => (x ? 0 : [1, 2, 3, 4, 5, 6, 7, 8, 9].reduce((m, v) => m | (Games2.sudoku.fits(s.board, i, v) ? 1 << (v - 1) : 0), 0))); suPaint(p);
   }
   function suPut(p, v) {
     const s = gy.su, i = gy.suPick;
     if (i < 0 || s.puzzle[i] || gy.suEnd) return;
+    if (gy.suNotes && v) { if (s.board[i]) return; suKeep(s); s.notes[i] ^= 1 << (v - 1); return suPaint(p); }
+    if (!v && !s.board[i] && !s.notes[i]) return;
+    suKeep(s);
+    if (!v && !s.board[i]) s.notes[i] = 0;
     s.board[i] = v;
+    if (v) for (const j of Games2.sudoku.seen(i)) s.notes[j] &= ~(1 << (v - 1)); // it cannot stand in what this cell sees
     if (Games2.sudoku.solved(s.board)) {
       gy.suEnd = Date.now();
       clearInterval(gy.suTimer);
       const secs = Math.max(1, Math.round((gy.suEnd - gy.suAt) / 1000)), g = gBest();
       g.sudokuBest = g.sudokuBest && typeof g.sudokuBest === 'object' ? g.sudokuBest : {};
       if (!g.sudokuBest[s.level] || secs < g.sudokuBest[s.level]) { g.sudokuBest[s.level] = secs; save(); }
-      petReact('Solved!');
+      petReact('Solved!'); nar('solved');
     }
     suPaint(p);
   }
@@ -18650,10 +19034,10 @@
     const top = el('div', 'g-top');
     const lvl = el('select', 'lib-sort su-level');
     lvl.setAttribute('aria-label', 'Level');
-    for (const l of Games2.sudoku.LEVELS) lvl.append(new Option(l[0].toUpperCase() + l.slice(1), l));
-    lvl.value = gBest().sudokuLevel || 'easy';
+    for (const l of Games2.sudoku.LEVELS) { const o = new Option(suName(l), l); o.title = SU_SAYS[l]; lvl.append(o); }
+    lvl.value = Games2.sudoku.LEVELS.includes(gBest().sudokuLevel) ? gBest().sudokuLevel : 'easy';
     lvl.onchange = () => { gBest().sudokuLevel = lvl.value; save(); suNew(p, lvl.value); };
-    top.append(el('span', 'set-hint', 'Arrows move · 1–9 · Backspace clears'), lvl);
+    top.append(el('span', 'set-hint su-says'), lvl);
     const grid = el('div', 'su-grid');
     grid.setAttribute('role', 'grid');
     grid.setAttribute('aria-label', 'Sudoku');
@@ -18669,6 +19053,8 @@
       if (mv) { e.preventDefault(); e.stopPropagation(); const n = gy.suPick + mv; if (n >= 0 && n < 81 && !(Math.abs(mv) === 1 && Math.floor(n / 9) !== Math.floor(gy.suPick / 9))) gy.suPick = n; suPaint(p); grid.children[gy.suPick].focus(); return; }
       if (/^[1-9]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); return suPut(p, Number(e.key)); }
       if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') { e.preventDefault(); e.stopPropagation(); return suPut(p, 0); }
+      if (e.key.toLowerCase() === 'n') { e.preventDefault(); e.stopPropagation(); return suPen(p); }
+      if (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'u') { e.preventDefault(); e.stopPropagation(); return suUndo(p); }
     });
     const pad = el('div', 'su-pad');
     for (let v = 1; v <= 10; v++) {
@@ -18677,78 +19063,15 @@
       b.onclick = () => suPut(p, v === 10 ? 0 : v);
       pad.append(b);
     }
+    const tools = el('div', 'su-pad su-tools'), tool = (label, cls, tip, fn) => { const b = el('button', `btn ghost wg-mini ${cls}`, label); b.type = 'button'; b.title = tip; b.onclick = fn; tools.append(b); return b; };
+    tool('✎ Notes', 'su-pen', 'Write small numbers that could stand in a cell (N)', () => suPen(p)); tool('Fill notes', 'su-all', 'Every number that still fits, in every empty cell', () => suAllNotes(p)); tool('↶ Undo', 'su-back', 'Take back the last step (Z)', () => suUndo(p));
     const foot = el('div', 'fg-foot');
     foot.append(el('span', 'set-hint su-note'), el('span', 'set-hint su-best'), fresh(() => suNew(p, lvl.value)));
-    p.append(top, grid, pad, foot);
+    p.append(top, grid, pad, tools, foot);
     return p;
   }
 
-  // ---- Blocks ----
-  function blPaint(p) {
-    const s = gy.bl, ghost = new Set(Games2.blocks.cellsOf(Games2.blocks.ghost(s)).map(([x, y]) => y * s.w + x));
-    const live = new Map(Games2.blocks.cellsOf(s.piece).map(([x, y]) => [y * s.w + x, Games2.blocks.TYPES.indexOf(s.piece.t) + 1]));
-    p.querySelectorAll('.bl-cell').forEach((c, i) => {
-      const v = live.get(i) || s.cells[i];
-      c.className = 'bl-cell' + (v ? ` c${v}` : ghost.has(i) && !s.over ? ' ghost' : '');
-    });
-    const best = gBest().blocksBest || 0;
-    p.querySelector('.bl-note').textContent = s.over ? `Game over: ${s.score}. Space to play again` : gy.blRun ? `${s.score} · ${s.lines} lines · next ${s.next}` : 'Click the board, then arrows; ↑ turns, Space drops, P pauses';
-    p.querySelector('.bl-best').textContent = `Best ${best}`;
-  }
-  function blTick(p) {
-    gy.blTimer = 0;
-    if (!gy.blRun || !blSeen()) { gy.blRun = false; blPaint(p); return; }
-    gy.bl = Games2.blocks.step(gy.bl, Math.random);
-    blAfter(p);
-  }
-  function blAfter(p) {
-    if (gy.bl.over) {
-      gy.blRun = false;
-      clearTimeout(gy.blTimer); gy.blTimer = 0;
-      const g = gBest();
-      if (gy.bl.score > (g.blocksBest || 0)) { g.blocksBest = gy.bl.score; save(); petReact('New record!'); }
-    } else if (gy.blRun && !gy.blTimer) gy.blTimer = setTimeout(() => blTick(p), Games2.blocks.delay(gy.bl));
-    blPaint(p);
-  }
-  function blPlay(p, on) {
-    clearTimeout(gy.blTimer); gy.blTimer = 0;
-    if (on && gy.bl.over) gy.bl = Games2.blocks.start(Math.random);
-    gy.blRun = on;
-    if (on) gy.blTimer = setTimeout(() => blTick(p), Games2.blocks.delay(gy.bl));
-    blPaint(p);
-  }
-  function blocksPane() {
-    const p = pane('blocks');
-    const grid = el('div', 'bl-grid');
-    grid.tabIndex = 0;
-    grid.setAttribute('role', 'application');
-    grid.setAttribute('aria-label', 'Blocks. Left and right move, Up turns, Down drops a row, Space drops, P pauses');
-    for (let i = 0; i < 200; i++) grid.append(el('div', 'bl-cell'));
-    grid.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const k = e.key, B = Games2.blocks;
-      const act = { ArrowLeft: (s) => B.move(s, -1), a: (s) => B.move(s, -1), ArrowRight: (s) => B.move(s, 1), d: (s) => B.move(s, 1), ArrowUp: B.rotate, w: B.rotate, ArrowDown: (s) => B.step(s, Math.random), s: (s) => B.step(s, Math.random) }[k];
-      if (k === 'p' || k === 'P') { e.preventDefault(); e.stopPropagation(); return blPlay(p, !gy.blRun && !gy.bl.over); }
-      if (k === ' ') {
-        e.preventDefault(); e.stopPropagation();
-        if (!gy.blRun) return blPlay(p, true);
-        gy.bl = B.drop(gy.bl, Math.random);
-        return blAfter(p);
-      }
-      if (!act) return;
-      e.preventDefault(); e.stopPropagation();
-      if (!gy.blRun) { if (gy.bl.over) return; blPlay(p, true); }
-      gy.bl = act(gy.bl);
-      blAfter(p);
-    });
-    grid.addEventListener('pointerdown', () => grid.focus());
-    const foot = el('div', 'fg-foot');
-    foot.append(el('span', 'set-hint bl-note'), el('span', 'set-hint bl-best'));
-    p.append(grid, foot);
-    gy.bl = Games2.blocks.start(Math.random);
-    blPaint(p);
-    return p;
-  }
+  // Blocks is in 43b-arcade.js since 3.8
 
   // ---- Four in a row ----
   // Against the computer (easy or good), or two people taking turns at one board (3.7.0)
@@ -18758,6 +19081,8 @@
     const s = gy.fo, two = foTwo(), wins = new Set(s.win ? s.win.cells : []);
     p.dataset.turn = s.win ? '' : String(s.turn);
     p.querySelectorAll('.fo-cell').forEach((c, i) => { c.className = 'fo-cell' + (s.b[i] ? ` p${s.b[i]}` : '') + (wins.has(i) ? ' win' : '') + (i === s.last ? ' last' : ''); });
+    if (s.last >= 0 && gy.foShown !== s.last && s.b[s.last]) glideIn(p.querySelectorAll('.fo-cell')[s.last], `translateY(${-(Math.floor(s.last / 7) + 1) * 112}%)`, 150 + Math.floor(s.last / 7) * 55, 'cubic-bezier(.5,0,.9,.6)'); // it falls (3.8)
+    gy.foShown = s.last;
     p.querySelectorAll('.fo-col').forEach((b, c) => { b.disabled = !Games2.four.open(s, c) || (s.turn !== 1 && !two); });
     const sc = foScore();
     p.querySelector('.fo-note').textContent = two ? (s.win ? (s.win.who ? `${s.win.who === 1 ? 'Yellow' : 'Red'} wins!` : 'A draw.') : `${s.turn === 1 ? 'Yellow' : 'Red'} to play`) : s.win ? (s.win.who === 1 ? 'You win!' : s.win.who === 2 ? 'The computer wins.' : 'A draw.') : s.turn === 1 ? 'Your turn (you are yellow): click a column or press 1–7' : 'Thinking…';
@@ -18947,11 +19272,415 @@
   }
   // called when the Games card changes tab
   function moreTabShown(card, tab) {
-    if (tab !== 'blocks' && gy.blRun) { gy.blRun = false; clearTimeout(gy.blTimer); gy.blTimer = 0; }
     if (tab === 'sudoku' && !gy.su) { const p = card.querySelector('.g-pane[data-game="sudoku"]'); if (p) suNew(p, gBest().sudokuLevel || 'easy'); }
   }
   window.heliumDiagnostics.games2 = () => ({ su: gy.su && { level: gy.su.level, empty: gy.su.board.filter((v) => !v).length, pick: gy.suPick, solved: !!gy.suEnd }, bl: gy.bl && { score: gy.bl.score, lines: gy.bl.lines, over: gy.bl.over, run: gy.blRun, timer: !!gy.blTimer }, fo: gy.fo && { moves: gy.fo.moves, turn: gy.fo.turn, win: gy.fo.win && gy.fo.win.who }, wo: gy.wo && { guesses: gy.wo.guesses.length, done: gy.wo.done, won: gy.wo.won }, sp: gy.sp && { level: gy.sp.level, lives: gy.spLives } });
   window.heliumDiagnostics.games2Test = (patch) => { if (patch.suFill && gy.su) { gy.su.board = gy.su.solution.map((v, i) => (i === gy.suPick && !gy.su.puzzle[i] ? 0 : v)); return gy.su.solution[gy.suPick]; } if (patch.wordAnswer && gy.wo) gy.wo = { ...gy.wo, answer: patch.wordAnswer }; if (patch.spotOdd != null && gy.sp) return gy.sp.odd; return null; };
+  // ---------- games that run by the clock, on one canvas engine (3.8, decision 079) ----------
+  // Until 3.7 Snake and Blocks were a page of small boxes that were all painted again at each step of the rules, 6 to 14
+  // times a second. Now one canvas is drawn with every frame of the screen, and what moves glides between two steps.
+  // Bricks, Rocks, Rally and Climb have their rules in web/arcade.js; those of Snake and Blocks are where they were.
+  // Ownership: arUI.on is the one game that runs. Its frame callback ends by itself when it is paused, over, or cannot be
+  // seen (gameSeen), and keeps nothing. An idle game draws only when something changed.
+  const AR_DPR = 2, AR_WIDE = 1700, AR_LONG_MS = 50, AR_SPARKS = 220, AR_HUES = ['#4fc3f7', '#81c784', '#ffd54f', '#ffb74d', '#ef6f6c', '#ba7bd8', '#64b5f6'];
+  const AR_PRESS_MS = 400;
+  const arUI = { on: null, all: new Map(), ms: 0, frames: 0, press: -1e9 };
+  document.addEventListener('pointerdown', (e) => { if (!arUI.on || e.target !== arUI.on.c) arUI.press = performance.now(); }, { capture: true, passive: true });
+  const AR_KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', ' ': 'fire' };
+
+  /**
+   * One game on a canvas. o: { id, w, h, label, cls, step(a, dt), draw(a, g, dt), key(a, name, e), up(a, name), start(a), note(a) }.
+   * Gives a: { on, held, inp, sparks, … }, with play(on), paint(), spark(…), shake(n), say(text), flash(…).
+   */
+  function arGame(p, o) {
+    const c = el('canvas', `ar-board ${o.cls || ''}`), g = c.getContext('2d', { alpha: false }), foot = el('div', 'fg-foot'), note = el('span', 'set-hint ar-note'), best = el('span', 'set-hint ar-best');
+    c.tabIndex = 0; c.setAttribute('role', 'application'); c.setAttribute('aria-label', o.label); c.style.aspectRatio = `${o.w} / ${o.h}`; foot.append(note, best);
+    const a = { p, c, o, on: false, held: new Set(), inp: { x: null, y: null, tap: false }, sparks: [], words: [], jolt: 0, t: 0, last: 0, raf: 0, dirty: true, pal: null, foot, k: 0 };
+    a.say = (text, top) => { if (note.textContent !== text) note.textContent = text; if (top !== undefined && best.textContent !== top) best.textContent = top; };
+    a.spark = (x, y, n, hue, force = 90, life = 0.5) => { if (calmMotion()) return; for (let i = 0; i < n && a.sparks.length < AR_SPARKS; i++) { const w = Math.random() * Math.PI * 2, v = force * (0.3 + Math.random() * 0.9); a.sparks.push({ x, y, vx: Math.cos(w) * v, vy: Math.sin(w) * v, t: life * (0.5 + Math.random() * 0.5), life, hue, r: 1 + Math.random() * 1.8 }); } };
+    a.pop = (x, y, text, hue) => { if (!calmMotion()) a.words.push({ x, y, text, hue, t: 0.7 }); };
+    a.shake = (n) => { if (!calmMotion()) a.jolt = Math.max(a.jolt, n); };
+    a.paint = () => { a.dirty = true; if (!a.raf) a.raf = requestAnimationFrame((t) => { a.raf = 0; if (!a.on) arDraw(a, g, 0, t); }); };
+    a.play = (on) => {
+      if (on === a.on) return; if (on && arUI.on && arUI.on !== a) arUI.on.play(false);
+      a.on = on; arUI.on = on ? a : arUI.on === a ? null : arUI.on; a.held.clear(); a.inp.tap = false; a.last = 0; wallRun();
+      cancelAnimationFrame(a.raf); a.raf = 0; if (on) a.raf = requestAnimationFrame(a.frame); else a.paint(); if (o.paused) o.paused(a, on);
+    };
+    a.frame = (t) => {
+      a.raf = 0; if (!a.on) return; if (!gameSeen(o.id)) { a.play(false); return; }
+      const dt = a.last ? Math.min(AR_LONG_MS, t - a.last) / 1000 : 1 / 60; a.last = t; const at = performance.now();
+      o.step(a, dt); arDraw(a, g, dt, t); arUI.ms += (performance.now() - at - arUI.ms) * 0.05; arUI.frames++;
+      if (a.on && !a.raf) a.raf = requestAnimationFrame(a.frame);
+    };
+    const name = (e) => (o.keys && o.keys[e.key]) || AR_KEYS[e.key] || AR_KEYS[e.key.toLowerCase && e.key.toLowerCase()];
+    c.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key === 'p' || e.key === 'P' ? 'pause' : name(e); if (!k) return;
+      e.preventDefault(); e.stopPropagation(); if (!e.repeat) { a.held.add(k); a.inp.x = a.inp.y = null; } if (!(o.key && o.key(a, k, e))) arKey(a, k, e.repeat);
+    });
+    c.addEventListener('keyup', (e) => { const k = name(e); if (k) { a.held.delete(k); if (o.up) o.up(a, k); } });
+    // The panel draws itself again now and then and takes the focus with it: the game takes it back. A press somewhere else,
+    // another window or another field ends it for now.
+    c.addEventListener('blur', () => setTimeout(() => {
+      const here = document.activeElement; if (here === c) return;
+      if (a.on && c.isConnected && document.hasFocus() && (!here || here === document.body) && performance.now() - arUI.press > AR_PRESS_MS) { c.focus({ preventScroll: true }); return; }
+      a.held.clear(); if (o.up) o.up(a, null); if (a.on) a.play(false);
+    }, 0));
+    c.addEventListener('pointerdown', (e) => { c.focus(); if (o.point && !e.button) { arPoint(a, e); if (a.on) a.inp.tap = true; else arKey(a, 'fire', false); } });
+    if (o.point) c.addEventListener('pointermove', (e) => arPoint(a, e));
+    new ResizeObserver(() => { a.dirty = true; a.k = 0; if (!a.on) a.paint(); }).observe(c); // goes with the canvas, which lives as long as the page
+    p.append(c, foot); arUI.all.set(o.id, a);
+    return a;
+  }
+  function arPoint(a, e) { const r = a.c.getBoundingClientRect(); a.inp.x = ((e.clientX - r.left) / r.width) * a.o.w; a.inp.y = ((e.clientY - r.top) / r.height) * a.o.h; }
+  /** Space (or a press) starts, goes on, or begins anew; P pauses. */
+  function arKey(a, k, again) {
+    if (again) return; const over = a.o.over(a);
+    if (k === 'pause') { if (!over) a.play(!a.on); return; }
+    if (a.on) { if (k === 'fire') a.inp.tap = true; return; }
+    if (k !== 'fire' && over) return; // an arrow that is still held does not throw the end away
+    if (over) a.o.start(a); a.play(true);
+  }
+  // the colours as they are in this look, read when the size or the look changes and not with every frame
+  function arColours(a) { const s = getComputedStyle(a.p), v = (n, d) => s.getPropertyValue(n).trim() || d; return { text: v('--text', '#eee'), muted: v('--muted', '#999'), accent: v('--accent', '#7c9cff'), light: document.body.classList.contains('light') }; }
+  function arDraw(a, g, dt, t) {
+    const { o, c } = a; a.t = t / 1000;
+    if (!a.k || a.dirty) {
+      a.dirty = false; a.pal = arColours(a);
+      const zoom = parseFloat(a.p.style.zoom) || 1, wide = c.clientWidth; if (!wide) return;
+      const w = Math.round(Math.min(AR_WIDE, wide * zoom * Math.min(AR_DPR, devicePixelRatio || 1))), h = Math.round((w * o.h) / o.w); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } a.k = w / o.w;
+    }
+    a.jolt = Math.max(0, a.jolt - dt * 26); const j = a.jolt; g.setTransform(a.k, 0, 0, a.k, j ? (Math.random() - 0.5) * j * a.k : 0, j ? (Math.random() - 0.5) * j * a.k : 0);
+    g.fillStyle = a.pal.light ? '#eef1f7' : '#10131b'; g.fillRect(-9, -9, o.w + 18, o.h + 18);
+    o.draw(a, g, dt);
+    for (const s of a.sparks) { s.t -= dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 160 * dt; g.globalAlpha = Math.max(0, s.t / s.life); g.fillStyle = s.hue; g.fillRect(s.x - s.r, s.y - s.r, s.r * 2, s.r * 2); }
+    if (a.sparks.length) a.sparks = a.sparks.filter((s) => s.t > 0);
+    for (const w of a.words) { w.t -= dt; w.y -= 26 * dt; g.globalAlpha = Math.max(0, Math.min(1, w.t * 2.4)); arText(g, w.text, w.x, w.y, 12, w.hue, 700); }
+    if (a.words.length) a.words = a.words.filter((w) => w.t > 0);
+    g.globalAlpha = 1;
+    if (!a.on) { const over = o.over(a); g.fillStyle = a.pal.light ? 'rgba(238,241,247,.72)' : 'rgba(10,12,18,.62)'; g.fillRect(-9, -9, o.w + 18, o.h + 18); arText(g, over ? o.ends(a) : a.begun ? 'Paused' : o.name, o.w / 2, o.h / 2 - 12, 21, a.pal.text, 700); arText(g, over ? 'Space to play again' : a.begun ? 'Space goes on' : o.how, o.w / 2, o.h / 2 + 13, 10.5, a.pal.muted, 500); if (a.sparks.length || a.words.length || a.jolt) { a.sparks = []; a.words = []; a.jolt = 0; } } else a.begun = true;
+  }
+  function arText(g, text, x, y, size, colour, weight = 600, align = 'center') { g.font = `${weight} ${size}px ${arText.face || (arText.face = getComputedStyle(document.body).fontFamily)}`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = colour; g.fillText(text, x, y); }
+  function arRound(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+  const arHearts = (n) => '♥'.repeat(Math.max(0, n));
+  /** Keeps a best result. True when it is a new one. */
+  function arBest(key, v) { const g = gBest(); if (!(v > (g[key] || 0))) return false; g[key] = v; save(); return true; }
+  const arLast = (key, unit = '') => (gBest()[key] ? `Best ${gBest()[key]}${unit}` : '');
+  function arEnd(a, key, v) { const record = arBest(key, v); a.play(false); // the line below it already says the new best
+    if (record) { petReact('New record!'); sfx('win'); } else sfx('lose'); }
+
+  // ---- Snake: the rules step from cell to cell, the picture glides between them ----
+  const SN = 20;
+  function snakePaint() { const a = arUI.all.get('snake'); if (!a) return; const s = gx.snake; a.say(s.over ? (s.won ? `You filled the board! ${s.score}` : `Game over: ${s.score}. Space to play again`) : a.on ? `Score ${s.score}` : 'Arrows or W A S D. Space or P pauses', `Best ${gBest().snakeBest || 0}`); if (!a.on) a.paint(); }
+  function snakeTurn(dir) {
+    const s = gx.snake, q = gx.snakeTurns, from = q.length ? q[q.length - 1] : s.next || s.dir;
+    if (q.length < 3 && dir !== from && Games.snake.turn({ ...s, dir: from }, dir).next === dir) q.push(dir); // quick turns wait for each other instead of getting lost
+  }
+  const snakeGame = {
+    id: 'snake', w: 16 * SN, h: 12 * SN, cls: 's-grid', name: 'Snake', how: 'Arrow keys, W A S D', label: 'Snake. Arrow keys steer, Space starts and pauses',
+    over: () => gx.snake.over, ends: () => (gx.snake.won ? 'You filled the board!' : `${gx.snake.score} eaten`),
+    start(a) { gx.snake = Games.snake.start(16, 12, Math.random); gx.snakeTurns = []; gx.snakeAt = 0; a.tail = null; },
+    paused(a, on) { gx.snakeRun = on; gx.snakeTimer = on; if (on && !a.begun) gx.snakeAt = 1e9; snakePaint(); },
+    key(a, k, e) {
+      if (k === 'fire') { if (a.on) a.play(false); else arKey(a, 'fire', e.repeat); return true; }
+      if (k === 'pause' || e.repeat) return false; if (gx.snake.over) return true;
+      snakeTurn(k); if (!a.on) a.play(true); return true;
+    },
+    step(a, dt) {
+      const s = gx.snake, wait = Games.snake.delay(s) / 1000; gx.snakeAt += dt; if (gx.snakeAt < wait) return;
+      gx.snakeAt = Math.min(gx.snakeAt - wait, wait * 0.5); if (!Number.isFinite(gx.snakeAt) || gx.snakeAt > wait) gx.snakeAt = 0;
+      const next = gx.snakeTurns.shift(), before = next ? { ...s, next } : s, now = Games.snake.step(before, Math.random); a.tail = s.body[s.body.length - 1]; a.was = s.body; gx.snake = now;
+      if (now.score > s.score) { const x = (now.body[0] % 16) * SN + SN / 2, y = Math.floor(now.body[0] / 16) * SN + SN / 2; a.spark(x, y, 14, '#ff6b6b', 100, 0.45); a.pop(x, y - 10, '+1', a.pal.text); sfx('pop'); }
+      if (now.over) { a.shake(9); const g = gBest(); a.play(false); if (now.score > (g.snakeBest || 0)) { g.snakeBest = now.score; save(); petReact('New record!'); sfx('win'); } else sfx('lose'); }
+      snakePaint();
+    },
+    draw(a, g) {
+      const s = gx.snake, f = a.on ? Math.min(1, gx.snakeAt / (Games.snake.delay(s) / 1000)) : 1, at = (i) => [(i % 16) * SN + SN / 2, Math.floor(i / 16) * SN + SN / 2], mix = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], pal = a.pal;
+      g.fillStyle = pal.light ? '#e3e8f2' : '#151a25'; for (let y = 0; y < 12; y++) for (let x = y % 2; x < 16; x += 2) g.fillRect(x * SN, y * SN, SN, SN);
+      if (s.food >= 0) { const [x, y] = at(s.food), r = 6.2 + (a.on ? Math.sin(a.t * 5) * 0.8 : 0); g.fillStyle = '#ff5d5d'; g.beginPath(); g.arc(x, y + 0.5, r, 0, 7); g.fill(); g.fillStyle = '#ffffff55'; g.beginPath(); g.arc(x - 2, y - 1.6, 1.9, 0, 7); g.fill(); g.strokeStyle = '#5fbf6b'; g.lineWidth = 1.8; g.beginPath(); g.moveTo(x, y - r + 1); g.quadraticCurveTo(x + 1, y - r - 3, x + 4, y - r - 3); g.stroke(); }
+      const b = s.body, head = b.length > 1 && !s.over ? mix(at(b[1]), at(b[0]), f) : at(b[0]), pts = [head, ...b.slice(1).map(at)]; if (a.tail !== null && a.tail !== undefined && a.tail !== b[b.length - 1] && f < 1) pts.push(mix(at(a.tail), at(b[b.length - 1]), f));
+      g.lineCap = g.lineJoin = 'round'; const line = (w, colour) => { g.strokeStyle = colour; g.lineWidth = w; g.beginPath(); g.moveTo(...pts[0]); for (const q of pts.slice(1)) g.lineTo(...q); g.stroke(); };
+      line(15, s.over && !s.won ? '#8a93a6' : pal.accent); line(5, '#ffffff2e');
+      const [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[s.dir], [x, y] = head; g.fillStyle = s.over && !s.won ? '#8a93a6' : pal.accent; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
+      for (const k of [-1, 1]) { const ex = x + dx * 3 - dy * 4 * k, ey = y + dy * 3 + dx * 4 * k; g.fillStyle = '#fff'; g.beginPath(); g.arc(ex, ey, 2.9, 0, 7); g.fill(); g.fillStyle = '#11151d'; g.beginPath(); g.arc(ex + dx * 1.1, ey + dy * 1.1, 1.5, 0, 7); g.fill(); }
+    },
+  };
+  function snakePane() { const p = pane('snake'); gx.snakeTurns = []; gx.snakeAt = 0; gx.snake = Games.snake.start(16, 12, Math.random); arGame(p, snakeGame); snakePaint(); return p; }
+
+  // ---- Blocks ----
+  const BK = 16, BK_SIDE = 74, BK_FIRST = 0.16, BK_AGAIN = 0.036, BK_DOWN = 0.042, BK_CLEAR = 0.24;
+  const BK_HUES = [null, '#4fc3f7', '#ffd54f', '#ba68c8', '#81c784', '#ef6f6c', '#64b5f6', '#ffb74d'];
+  function blPaint() { const a = arUI.all.get('blocks'), s = gy.bl; if (!a) return; a.say(s.over ? `Game over: ${s.score}. Space to play again` : a.on ? `${s.score} · ${s.lines} lines` : 'Arrows; ↑ turns, Space drops, P pauses', `Best ${gBest().blocksBest || 0}`); if (!a.on) a.paint(); }
+  /** Puts the next state in place of the last, and shows what came of it: a landing, full rows, the end. */
+  function blNow(a, next, drop) {
+    const B = Games2.blocks, was = gy.bl; if (next === was) return false; gy.bl = next;
+    if (next.piece !== was.piece && (next.cells !== was.cells || next.over)) {
+      const p = drop ? B.ghost(was) : was.piece, set = B.cellsOf(p), cells = [...was.cells], hue = BK_HUES[B.TYPES.indexOf(p.t) + 1]; for (const [x, y] of set) if (y >= 0) cells[y * was.w + x] = B.TYPES.indexOf(p.t) + 1;
+      if (drop) { a.shake(3.5); for (const [x, y] of set) if (!set.some(([q, r]) => q === x && r === y - 1)) a.trails.push({ x: x * BK, y0: was.piece.y * BK, y1: y * BK, hue, t: 0.2 }); }
+      a.fresh = { set, t: 0.18 };
+      if (next.lines > was.lines) { const rows = []; for (let y = 0; y < was.h; y++) if (cells.slice(y * was.w, (y + 1) * was.w).every(Boolean)) rows.push(y); a.clear = { rows, cells, t: BK_CLEAR }; a.fresh = null; for (const y of rows) for (let x = 0; x < 10; x++) a.spark(x * BK + 8, y * BK + 8, 2, BK_HUES[cells[y * was.w + x]], 110, 0.6); a.pop(80, rows[0] * BK, ['', 'Line!', 'Double!', 'Triple!', 'Four!'][rows.length], a.pal.text); if (rows.length === 4) a.shake(8); sfx(rows.length === 4 ? 'win' : 'pop'); } else sfx('click', 0.5);
+      a.see = null; gy.blAt = 0;
+    }
+    if (next.over) { a.play(false); if (next.score > (gBest().blocksBest || 0)) { gBest().blocksBest = next.score; save(); petReact('New record!'); } sfx('lose'); }
+    blPaint(); return true;
+  }
+  const blocksGame = {
+    id: 'blocks', w: 10 * BK + BK_SIDE, h: 20 * BK, cls: 'bl-grid', name: 'Blocks', how: '← → move · ↑ turns · ↓ faster · Space drops', label: 'Blocks. Left and right move, Up turns, Down goes faster, Space drops, P pauses',
+    over: () => gy.bl.over, ends: () => `${gy.bl.score} points`,
+    start(a) { gy.bl = Games2.blocks.start(Math.random); gy.blAt = 0; a.see = a.clear = a.fresh = null; a.trails = []; },
+    paused(a, on) { gy.blRun = on; gy.blTimer = on; a.slide = null; blPaint(); },
+    key(a, k, e) {
+      const B = Games2.blocks; if (k === 'pause') return false; if (gy.bl.over || !a.on) { if (k === 'fire' || !gy.bl.over) arKey(a, 'fire', e.repeat); if (k === 'fire' || !a.on) return true; }
+      if (e.repeat) return true; // the game repeats by itself, faster and at an even pace
+      if (k === 'fire') { blNow(a, B.drop(gy.bl, Math.random), true); a.slide = null; } else if (k === 'up') { if (blNow(a, B.rotate(gy.bl))) sfx('tick', 0.3); } else if (k === 'down') { blNow(a, B.step(gy.bl, Math.random)); a.fast = BK_FIRST * 0.6; } else { const d = k === 'left' ? -1 : 1; if (blNow(a, B.move(gy.bl, d))) sfx('tick', 0.1); a.slide = { d, t: BK_FIRST }; }
+      return true;
+    },
+    up(a, k) { if (!k || (a.slide && k === (a.slide.d < 0 ? 'left' : 'right'))) a.slide = null; },
+    step(a, dt) {
+      const B = Games2.blocks;
+      if (a.clear) { a.clear.t -= dt; if (a.clear.t <= 0) a.clear = null; else return; } // the full rows go first
+      if (a.slide) { a.slide.t -= dt; while (a.slide && a.slide.t <= 0) { if (!blNow(a, B.move(gy.bl, a.slide.d))) { a.slide.t = 0; break; } a.slide.t += BK_AGAIN; } }
+      if (a.held.has('down')) { a.fast -= dt; while (a.fast <= 0 && a.on) { a.fast += BK_DOWN; const p = gy.bl.piece; blNow(a, B.step(gy.bl, Math.random)); if (gy.bl.piece.t !== p.t || gy.bl.piece.y < p.y) { a.held.delete('down'); break; } } gy.blAt = 0; return; }
+      gy.blAt += dt * 1000; if (gy.blAt >= B.delay(gy.bl)) { gy.blAt = 0; blNow(a, B.step(gy.bl, Math.random)); }
+    },
+    draw(a, g, dt) {
+      const B = Games2.blocks, s = gy.bl, pal = a.pal, box = (x, y, hue, alpha = 1, k = 1) => { const q = (BK * (1 - k)) / 2; g.globalAlpha = alpha; g.fillStyle = hue; arRound(g, x + 0.7 + q, y + 0.7 + q, BK * k - 1.4, BK * k - 1.4, 3); g.fill(); g.fillStyle = '#ffffff3d'; g.fillRect(x + 3 + q, y + 2 + q, BK * k - 6, 2); g.fillStyle = '#00000026'; g.fillRect(x + 3 + q, y + BK * k - 4 + q, BK * k - 6, 2); g.globalAlpha = 1; };
+      g.fillStyle = pal.light ? '#e2e7f1' : '#161b27'; g.fillRect(0, 0, 160, 320); g.fillStyle = pal.light ? '#d5dcea' : '#1c2231'; for (let x = 1; x < 10; x++) g.fillRect(x * BK - 0.25, 0, 0.5, 320); for (let y = 1; y < 20; y++) g.fillRect(0, y * BK - 0.25, 160, 0.5);
+      const cl = a.clear, cells = cl ? cl.cells : s.cells, gone = cl ? 1 - cl.t / BK_CLEAR : 0;
+      for (let i = 0; i < 200; i++) if (cells[i]) { const x = i % 10, y = Math.floor(i / 10), hit = cl && cl.rows.includes(y); if (hit) { const k = Math.max(0, 1 - Math.max(0, gone * 1.7 - Math.abs(x - 4.5) * 0.1)); if (k > 0) { box(x * BK, y * BK, BK_HUES[cells[i]], 1, k); g.globalAlpha = (1 - gone) * 0.6; g.fillStyle = '#fff'; g.fillRect(x * BK, y * BK, BK, BK); g.globalAlpha = 1; } } else box(x * BK, y * BK, BK_HUES[cells[i]]); }
+      a.trails = (a.trails || []).filter((q) => (q.t -= dt) > 0); for (const q of a.trails) { g.globalAlpha = q.t * 1.6; g.fillStyle = q.hue; g.fillRect(q.x + 2, q.y0, BK - 4, Math.max(0, q.y1 - q.y0)); g.globalAlpha = 1; }
+      if (a.fresh) { a.fresh.t -= dt; if (a.fresh.t <= 0) a.fresh = null; else { g.globalAlpha = a.fresh.t * 3; g.fillStyle = '#fff'; for (const [x, y] of a.fresh.set) g.fillRect(x * BK, y * BK, BK, BK); g.globalAlpha = 1; } }
+      if (!cl && !s.over) {
+        const hue = BK_HUES[B.TYPES.indexOf(s.piece.t) + 1], k = 1 - Math.exp(-dt * 34); if (!a.see || calmMotion()) a.see = { x: s.piece.x, y: s.piece.y }; a.see.x += (s.piece.x - a.see.x) * k; a.see.y += (s.piece.y - a.see.y) * k;
+        g.lineWidth = 1.1; g.strokeStyle = hue; g.globalAlpha = 0.55; for (const [x, y] of B.cellsOf(B.ghost(s))) if (y >= 0) { arRound(g, x * BK + 1.6, y * BK + 1.6, BK - 3.2, BK - 3.2, 3); g.stroke(); } g.globalAlpha = 1;
+        g.save(); g.beginPath(); g.rect(0, 0, 160, 320); g.clip(); for (const [x, y] of B.cellsOf(s.piece)) box((x + a.see.x - s.piece.x) * BK, (y + a.see.y - s.piece.y) * BK, hue); g.restore();
+      }
+      const cx = 160 + BK_SIDE / 2; arText(g, 'NEXT', cx, 16, 9, pal.muted, 700); if (s.next) { const set = B.cellsOf({ t: s.next, r: 0, x: 0, y: 0 }), xs = set.map((q) => q[0]), ys = set.map((q) => q[1]), ox = cx - ((Math.min(...xs) + Math.max(...xs) + 1) / 2) * BK, oy = 50 - ((Math.min(...ys) + Math.max(...ys) + 1) / 2) * BK; for (const [x, y] of set) box(ox + x * BK, oy + y * BK, BK_HUES[B.TYPES.indexOf(s.next) + 1]); }
+      for (const [i, [t, v]] of [['SCORE', s.score], ['LINES', s.lines], ['LEVEL', Math.floor(s.lines / 10) + 1]].entries()) { arText(g, t, cx, 108 + i * 44, 9, pal.muted, 700); arText(g, String(v), cx, 123 + i * 44, 14, pal.text, 700); }
+    },
+  };
+  function blocksPane() { const p = pane('blocks'); gy.bl = Games2.blocks.start(Math.random); gy.blAt = 0; const a = arGame(p, blocksGame); a.trails = []; blPaint(); return p; }
+
+  // ---- Bricks, Rocks, Rally, Climb: rules in web/arcade.js ----
+  /** What all four have in common: the state, the keys that are held, a step, its sounds and sparks. */
+  function arRules(id, name, R, more) {
+    return {
+      id, name, w: R.W, h: R.H, over: (a) => a.s.over, start: (a) => { a.s = R.start(Math.random, more.level ? more.level() : undefined); more.note(a); },
+      paused: (a) => more.note(a),
+      step(a, dt) {
+        const h = a.held, inp = { left: h.has('left'), right: h.has('right'), up: h.has('up'), down: h.has('down'), up2: h.has('up2'), down2: h.has('down2'), fire: h.has('fire'), tap: a.inp.tap, x: a.inp.x, y: a.inp.y }; a.inp.tap = false;
+        const n = Math.max(1, Math.ceil(dt / Arcade.MAX_DT)); let some = false;
+        for (let i = 0; i < n && !a.s.over; i++) { for (const e of R.step(a.s, inp, dt / n, Math.random)) { some = true; more.on(a, e); } inp.tap = false; }
+        if (some) more.note(a); if (a.s.over && a.on) more.end(a);
+      },
+      ...more,
+    };
+  }
+  const BR = Arcade.bricks, DROP_LOOK = { wide: ['↔', '#4fc3f7'], balls: ['⋮', '#ffd54f'], slow: ['◷', '#81c784'], life: ['♥', '#ef6f6c'] };
+  const bricksGame = arRules('bricks', 'Bricks', BR, {
+    point: true, how: 'Mouse or ← →. Space sends the ball off', label: 'Bricks. The mouse or the arrow keys move the paddle, Space sends the ball off, P pauses',
+    ends: (a) => `${a.s.score} points`, note: (a) => a.say(a.on || a.begun ? `${arHearts(a.s.lives)} · ${a.s.score} · wall ${a.s.level}` : 'Mouse or arrows · Space · P pauses', arLast('bricksBest')), end: (a) => arEnd(a, 'bricksBest', a.s.score),
+    on(a, [what, x, y, more]) {
+      if (what === 'brick') { a.spark(x, y, 9, AR_HUES[more % AR_HUES.length], 95, 0.5); sfx('pop', 0.6); } else if (what === 'tough') { a.spark(x, y, 4, '#cfd6e4', 70, 0.3); sfx('tick', 0.8); } else if (what === 'pad') { sfx('bounce', 0.35); a.bump = 1; } else if (what === 'wall') sfx('tick', 0.15);
+      else if (what === 'take') { a.pop(x, y - 12, { wide: 'Wider', balls: 'More balls', slow: 'Slower', life: '+1 life' }[more], DROP_LOOK[more][1]); sfx('snap'); } else if (what === 'lost') { a.shake(8); a.trail = []; } else if (what === 'level') { a.pop(x, y, `Wall ${a.s.level}`, a.pal.text); sfx('win'); a.trail = []; }
+    },
+    draw(a, g, dt) {
+      const s = a.s, pal = a.pal; a.bump = Math.max(0, (a.bump || 0) - dt * 7);
+      for (const k of s.bricks) { const hard = !Number.isFinite(k.hp), hue = hard ? (pal.light ? '#9aa4b8' : '#59637a') : AR_HUES[k.row % AR_HUES.length]; g.fillStyle = hue; arRound(g, k.x, k.y, BR.BW, BR.BH, 3); g.fill(); g.fillStyle = '#ffffff44'; g.fillRect(k.x + 3, k.y + 1.6, BR.BW - 6, 1.8); if (k.hp === 2) { g.strokeStyle = '#ffffffb0'; g.lineWidth = 1.2; arRound(g, k.x + 2, k.y + 2, BR.BW - 4, BR.BH - 4, 2); g.stroke(); } }
+      for (const d of s.drops) { const [t, hue] = DROP_LOOK[d.kind]; g.fillStyle = hue; arRound(g, d.x - 9, d.y - 7, 18, 14, 7); g.fill(); arText(g, t, d.x, d.y + 0.5, 10, '#10131b', 800); }
+      a.trail = a.trail || []; for (const b of s.balls) if (a.on && !s.held && !calmMotion()) a.trail.push({ x: b.x, y: b.y, t: 0.16 }); a.trail = a.trail.filter((q) => (q.t -= dt) > 0).slice(-90); g.fillStyle = pal.accent; for (const q of a.trail) { g.globalAlpha = q.t * 1.6; g.beginPath(); g.arc(q.x, q.y, BR.R * (0.35 + q.t * 3.6), 0, 7); g.fill(); } g.globalAlpha = 1;
+      const y = BR.PAD_Y + a.bump * 2; g.fillStyle = pal.accent; arRound(g, s.pad.x - s.pad.w / 2, y, s.pad.w, BR.PAD_H, 4); g.fill(); g.fillStyle = '#ffffff55'; g.fillRect(s.pad.x - s.pad.w / 2 + 4, y + 1.4, s.pad.w - 8, 1.6);
+      g.fillStyle = pal.light ? '#1b2233' : '#fff'; for (const b of s.balls) { g.beginPath(); g.arc(b.x, b.y, BR.R, 0, 7); g.fill(); }
+      if (s.held && a.on) arText(g, 'Space or click', BR.W / 2, 215, 11, pal.muted);
+    },
+  });
+  const RK = Arcade.rocks;
+  const rocksGame = arRules('rocks', 'Rocks', RK, {
+    how: '← → turn · ↑ push · Space shoots', label: 'Rocks. Left and right turn the ship, Up pushes, Space shoots, P pauses', ends: (a) => `${a.s.score} points`, end: (a) => arEnd(a, 'rocksBest', a.s.score),
+    note: (a) => a.say(a.on || a.begun ? `${arHearts(a.s.lives)} · ${a.s.score} · wave ${a.s.level}` : '← → ↑ and Space · P pauses', arLast('rocksBest')),
+    on(a, [what, x, y, more]) { if (what === 'rock') { a.spark(x, y, 5 + more * 5, a.pal.light ? '#6a7690' : '#c3cbdc', 60 + more * 22, 0.7); a.shake(more * 1.6); sfx('bounce', more / 3); } else if (what === 'shot') sfx('tick', 0.5); else if (what === 'crash') { a.spark(x, y, 34, '#ffb74d', 150, 0.9); a.shake(12); sfx('lose'); } else if (what === 'life') { a.pop(x, y - 14, '+1 ship', '#81c784'); sfx('win'); } else if (what === 'level') a.pop(x, y - 40, `Wave ${a.s.level}`, a.pal.text); },
+    draw(a, g, dt) {
+      const s = a.s, pal = a.pal, ink = pal.light ? '#39435a' : '#d8deeb'; if (!a.stars) a.stars = Array.from({ length: 60 }, () => [Math.random() * RK.W, Math.random() * RK.H, 0.3 + Math.random() * 0.8]);
+      g.fillStyle = pal.light ? '#c3cbdc' : '#5a6580'; for (const [x, y, r] of a.stars) g.fillRect(x, y, r, r);
+      g.lineJoin = 'round'; const wide = (o, r, f) => { for (const ox of [0, o.x < r ? RK.W + 2 * r : o.x > RK.W - r ? -RK.W - 2 * r : 0]) for (const oy of [0, o.y < r ? RK.H + 2 * r : o.y > RK.H - r ? -RK.H - 2 * r : 0]) { g.save(); g.translate(o.x + ox, o.y + oy); f(); g.restore(); if (!oy) continue; } };
+      for (const r of s.rocks) wide(r, RK.SIZES[r.size], () => { g.rotate(r.a); g.beginPath(); r.shape.forEach((k, i) => { const w = (i / r.shape.length) * Math.PI * 2, d = RK.SIZES[r.size] * k; g.lineTo(Math.cos(w) * d, Math.sin(w) * d); }); g.closePath(); g.fillStyle = pal.light ? '#cdd4e2' : '#232b3d'; g.fill(); g.strokeStyle = ink; g.lineWidth = 1.5; g.stroke(); });
+      g.fillStyle = '#ffd54f'; for (const b of s.shots) { g.beginPath(); g.arc(b.x, b.y, 1.9, 0, 7); g.fill(); }
+      if (s.gone <= 0 && !s.over && !(s.safe && Math.sin(a.t * 22) > 0.2 && a.on)) wide(s.ship, RK.SHIP_R, () => { g.rotate(s.ship.a); if (s.push && a.on) { g.fillStyle = '#ffb74d'; g.beginPath(); g.moveTo(-6, -3); g.lineTo(-12 - Math.random() * 6, 0); g.lineTo(-6, 3); g.fill(); } g.beginPath(); g.moveTo(10, 0); g.lineTo(-7, -6.5); g.lineTo(-4, 0); g.lineTo(-7, 6.5); g.closePath(); g.fillStyle = pal.accent; g.fill(); g.strokeStyle = ink; g.lineWidth = 1.2; g.stroke(); });
+      void dt;
+    },
+  });
+  const RY = Arcade.rally, ryTwo = () => gBest().rallyLevel === 'two';
+  const rallyGame = arRules('rally', 'Rally', RY, {
+    point: true, keys: {}, level: () => gBest().rallyLevel || 'good', how: 'Mouse, W S or ↑ ↓. First to seven', label: 'Rally. The mouse, W and S or the arrow keys move your bat; first to seven wins. P pauses', ends: (a) => (a.s.level === 'two' ? `${a.s.won === 1 ? 'Left' : 'Right'} wins` : a.s.won === 1 ? 'You win!' : 'The computer wins'),
+    note: (a) => { const r = gBest().rally || { w: 0, l: 0 }; a.say(a.s.level === 'two' ? 'Left: W and S · Right: ↑ and ↓' : 'Hit it with the edge of the bat to send it off at an angle', a.s.level === 'two' ? '' : `Won ${r.w} · lost ${r.l}`); },
+    end(a) { a.play(false); if (a.s.level !== 'two') { const g = gBest(); g.rally = g.rally && typeof g.rally === 'object' ? g.rally : { w: 0, l: 0 }; if (a.s.won === 1) g.rally.w++; else g.rally.l++; save(); } sfx(a.s.level === 'two' || a.s.won === 1 ? 'win' : 'lose'); if (a.s.won === 1 && a.s.level !== 'two') petReact('Well played!'); this.note(a); },
+    key(a, k, e) { if (!ryTwo() || !/^Arrow(Up|Down)$/.test(e.key)) return false; const to = e.key === 'ArrowUp' ? 'up2' : 'down2'; a.held.delete(k); a.held.add(to); return true; }, // two people: the arrows are the right bat
+    up(a, k) { if (k === 'up') a.held.delete('up2'); if (k === 'down') a.held.delete('down2'); },
+    on(a, [what, x, y, more]) { if (what === 'bat') { a.spark(x, y, 7, more > 0 ? a.pal.accent : '#ef6f6c', 90, 0.35); sfx('bounce', Math.min(1, 0.3 + a.s.hits / 20)); a.shake(Math.min(4, a.s.hits / 6)); } else if (what === 'wall') sfx('tick', 0.2); else if (what === 'point') { a.spark(x, y, 24, more === 1 ? a.pal.accent : '#ef6f6c', 150, 0.7); a.shake(6); sfx(more === 1 ? 'pop' : 'click'); a.trail = []; } },
+    draw(a, g, dt) {
+      const s = a.s, pal = a.pal; g.fillStyle = pal.light ? '#cfd6e5' : '#262e40'; for (let y = 6; y < RY.H; y += 16) g.fillRect(RY.W / 2 - 1, y, 2, 8);
+      arText(g, String(s.a), RY.W / 2 - 34, 26, 26, pal.light ? '#9aa6bd' : '#46506a', 800); arText(g, String(s.b), RY.W / 2 + 34, 26, 26, pal.light ? '#9aa6bd' : '#46506a', 800);
+      a.trail = a.trail || []; if (a.on && s.wait <= 0 && !calmMotion()) a.trail.push({ x: s.ball.x, y: s.ball.y, t: 0.18 }); a.trail = a.trail.filter((q) => (q.t -= dt) > 0); g.fillStyle = pal.light ? '#5d6a86' : '#fff'; for (const q of a.trail) { g.globalAlpha = q.t * 1.5; g.beginPath(); g.arc(q.x, q.y, RY.R * (0.3 + q.t * 3.4), 0, 7); g.fill(); } g.globalAlpha = 1;
+      g.fillStyle = pal.accent; arRound(g, RY.IN - RY.BAT_W / 2, s.l - RY.BAT_H / 2, RY.BAT_W, RY.BAT_H, 3); g.fill(); g.fillStyle = '#ef6f6c'; arRound(g, RY.W - RY.IN - RY.BAT_W / 2, s.r - RY.BAT_H / 2, RY.BAT_W, RY.BAT_H, 3); g.fill();
+      if (s.wait <= 0 || Math.sin(a.t * 18) > 0) { g.fillStyle = pal.light ? '#1b2233' : '#fff'; g.beginPath(); g.arc(s.ball.x, s.ball.y, RY.R, 0, 7); g.fill(); }
+    },
+  });
+  const CL = Arcade.climb;
+  const climbGame = arRules('climb', 'Climb', CL, {
+    point: true, cls: 'tall', how: '← → or the mouse. It jumps by itself', label: 'Climb. Left and right, or the mouse, steer; it jumps by itself. P pauses', ends: (a) => `${a.s.score} m high`, end: (a) => arEnd(a, 'climbBest', a.s.score),
+    note: (a) => a.say(a.on || a.begun ? `${a.s.score} m` : '← → or the mouse · P pauses', arLast('climbBest', ' m')),
+    on(a, [what, x, y]) { if (what === 'jump') sfx('bounce', 0.2); else if (what === 'spring') { a.spark(x, y, 12, '#81c784', 110, 0.5); sfx('snap'); } else if (what === 'break') { a.spark(x, y, 9, '#c58b5a', 80, 0.5); sfx('click'); } else if (what === 'over') a.shake(8); },
+    draw(a, g) {
+      const s = a.s, pal = a.pal, high = Math.min(1, -s.cam / 9000); if (!a.air) a.air = Array.from({ length: 26 }, () => [Math.random() * CL.W, Math.random() * 640, 14 + Math.random() * 34]);
+      if (a.on && Math.floor(a.t * 6) !== a.said) { a.said = Math.floor(a.t * 6); this.note(a); }
+      const sky = g.createLinearGradient(0, 0, 0, CL.H), mix = (p, q) => p.map((v, i) => Math.round(v + (q[i] - v) * high)).join(); if (pal.light) { sky.addColorStop(0, `rgb(${mix([178, 208, 244], [150, 160, 220])})`); sky.addColorStop(1, `rgb(${mix([232, 240, 252], [214, 216, 246])})`); } else { sky.addColorStop(0, `rgb(${mix([26, 36, 66], [10, 9, 24])})`); sky.addColorStop(1, `rgb(${mix([52, 66, 104], [30, 24, 60])})`); } g.fillStyle = sky; g.fillRect(0, 0, CL.W, CL.H);
+      g.fillStyle = pal.light ? '#ffffff' : '#ffffff'; for (const [x, y, w] of a.air) { const at = (((y - s.cam * 0.25) % 640) + 640) % 640 - 160; g.globalAlpha = pal.light ? 0.5 : 0.07; arRound(g, x - w / 2, at, w, w * 0.32, w * 0.16); g.fill(); } g.globalAlpha = 1;
+      for (const l of s.ledges) { const y = l.y - s.cam; g.globalAlpha = l.gone ? 0.5 : 1; g.fillStyle = { still: pal.accent, moving: '#ffb74d', weak: '#c58b5a', spring: pal.accent }[l.kind]; arRound(g, l.x, y, CL.LEDGE, CL.LEDGE_H, 3.5); g.fill(); g.fillStyle = '#ffffff4d'; g.fillRect(l.x + 4, y + 1.3, CL.LEDGE - 8, 1.5); if (l.kind === 'weak') { g.strokeStyle = '#0005'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(l.x + 18, y); g.lineTo(l.x + 23, y + 4); g.lineTo(l.x + 21, y + 7); g.stroke(); } if (l.kind === 'spring') { g.strokeStyle = '#81c784'; g.lineWidth = 2.4; g.beginPath(); for (let i = 0; i < 4; i++) g.lineTo(l.x + CL.LEDGE / 2 + (i % 2 ? 6 : -6), y - i * 2.6); g.stroke(); } g.globalAlpha = 1; }
+      const q = s.squash, sx = 1 + q * 0.28 - Math.min(0.16, Math.abs(s.vy) / 3200), sy = 1 - q * 0.26 + Math.min(0.2, Math.abs(s.vy) / 2600);
+      for (const ox of [0, s.x < 14 ? CL.W : s.x > CL.W - 14 ? -CL.W : 0]) { g.save(); g.translate(s.x + ox, s.y - s.cam + CL.R); g.scale(sx, sy); g.translate(0, -CL.R); g.fillStyle = '#ff8a65'; g.beginPath(); g.arc(0, 0, CL.R, 0, 7); g.fill(); g.fillStyle = '#fff'; for (const k of [-3.2, 3.2]) { g.beginPath(); g.arc(k + s.face * 1.6, -2, 2.5, 0, 7); g.fill(); } g.fillStyle = '#20242e'; for (const k of [-3.2, 3.2]) { g.beginPath(); g.arc(k + s.face * 2.5, -2 + Math.max(-1, Math.min(1, s.vy / 300)), 1.2, 0, 7); g.fill(); } g.restore(); if (!ox) continue; }
+    },
+  });
+  function arcadePanes() {
+    return [bricksGame, rocksGame, rallyGame, climbGame].map((o) => {
+      const p = pane(o.id);
+      if (o.id === 'rally') { const top = el('div', 'g-top'), level = el('select', 'input wg-mini g-level'); level.setAttribute('aria-label', 'Who plays'); for (const [v, t] of [['easy', 'Computer: easy'], ['good', 'Computer: good'], ['hard', 'Computer: hard'], ['two', 'Two players']]) level.append(new Option(t, v)); level.value = gBest().rallyLevel || 'good'; level.onchange = () => { gBest().rallyLevel = level.value; save(); const a = arUI.all.get('rally'); a.play(false); a.begun = false; o.start(a); a.paint(); a.c.focus(); }; top.append(el('span', 'set-hint', 'First to seven'), level); p.append(top); }
+      const a = arGame(p, o); o.start(a); a.paint(); return p;
+    });
+  }
+  /** The tab of a game was left, or the card changed its size. */
+  function arcadeShown(tab) { for (const [id, a] of arUI.all) { if (id !== tab && a.on) a.play(false); if (id === tab) { a.k = 0; if (!a.on) a.paint(); } } }
+  const arPlaysLarge = () => !!arUI.on && !!game.big;
+  window.heliumDiagnostics.arcade = () => ({ on: arUI.on ? arUI.on.o.id : null, ms: Math.round(arUI.ms * 100) / 100, frames: arUI.frames, games: Object.fromEntries([...arUI.all].map(([id, a]) => [id, { on: a.on, raf: !!a.raf, size: [a.c.width, a.c.height], over: a.o.over(a), score: a.s ? a.s.score : undefined, sparks: a.sparks.length }])) });
+  window.heliumDiagnostics.arcadeState = (id) => { const a = arUI.all.get(id); return a && a.s; };
+  // ---------- Draughts, Reversi and Picture logic (3.8) ----------
+  // Rules and the computer's choices are in games4.js; the computer thinks in a worker (the same file), so nothing on the
+  // screen waits for it. Ownership: bz.worker is ended when neither board is shown; an answer to an older question is dropped.
+  const BZ_MS = 320, BZ_LEAST_MS = 480; // how long the computer may think, and how long it at least seems to
+  const bz = { worker: null, req: 0, wait: 0, rv: null, dr: null, men: [], pick: -1, undo: { rv: [], dr: [] }, pl: null, marks: [], plAt: 0, plEnd: 0, plTimer: 0, cur: 0 };
+  const bzLevel = (k) => (['easy', 'two'].includes(gBest()[k]) ? gBest()[k] : 'good');
+  const bzRec = (k) => { const g = gBest(); g[k] = g[k] && typeof g[k] === 'object' ? g[k] : { w: 0, l: 0, d: 0 }; return g[k]; };
+  function bzStop() { bz.req++; clearTimeout(bz.wait); bz.wait = 0; }
+  function bzThink(name, state, level, done) {
+    bzStop(); const id = bz.req, since = performance.now();
+    const answer = (move) => { if (id === bz.req) bz.wait = setTimeout(() => { bz.wait = 0; if (id === bz.req) done(move); }, Math.max(0, BZ_LEAST_MS - (performance.now() - since))); };
+    const here = () => { bz.wait = setTimeout(() => answer(Games4[name].best(state, level, Math.random, () => performance.now(), 40)), 60); };
+    try { if (!bz.worker) bz.worker = new Worker('games4.js'); } catch { here(); return; }
+    bz.worker.onerror = (e) => { if (e.preventDefault) e.preventDefault(); bz.worker.terminate(); bz.worker = null; if (id === bz.req) here(); };
+    bz.worker.onmessage = (e) => { if (e.data && e.data.id === id) answer(e.data.move); };
+    bz.worker.postMessage({ id, game: name, state, level, ms: BZ_MS });
+  }
+  function bzTop(p, key, text, onNew) {
+    const top = el('div', 'g-top'), level = el('select', 'input wg-mini g-level'); level.setAttribute('aria-label', 'Who plays');
+    for (const [v, t] of [['good', 'Computer: good'], ['easy', 'Computer: easy'], ['two', 'Two players']]) level.append(new Option(t, v)); level.value = bzLevel(key); level.onchange = () => { gBest()[key] = level.value; save(); onNew(); };
+    top.append(el('span', `set-hint ${text}`), level); p.append(top); return top;
+  }
+  function bzFoot(cls, back, onNew) { const foot = el('div', 'fg-foot'), right = el('span', 'g-tools'), u = el('button', `btn ghost wg-mini ${cls}-undo`, 'Undo'); u.type = 'button'; u.onclick = back; right.append(u, fresh(onNew)); foot.append(el('span', `set-hint ${cls}-best`), right); return foot; }
+  // arrow keys go from square to square
+  function bzArrows(grid) { grid.addEventListener('keydown', (e) => { const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -8, ArrowDown: 8 }[e.key], all = [...grid.querySelectorAll('button')], i = all.indexOf(document.activeElement); if (!d || i < 0) return; e.preventDefault(); e.stopPropagation(); const n = i + d; if (n >= 0 && n < 64 && !(Math.abs(d) === 1 && n >> 3 !== i >> 3)) { all[i].tabIndex = -1; all[n].tabIndex = 0; all[n].focus(); } }); }
+
+  // ---- Reversi ----
+  function rvPaint(p, far) {
+    const s = bz.rv, two = bzLevel('reversiLevel') === 'two', mine = !s.over && (two || s.turn === 1), can = mine ? new Set(Games4.reversi.moves(s.b, s.turn)) : new Set(), r = bzRec('reversi');
+    p.querySelectorAll('.rv-sq').forEach((b, i) => {
+      const d = b.firstChild, v = s.b[i]; b.classList.toggle('can', can.has(i)); b.classList.toggle('last', i === s.last); b.setAttribute('aria-disabled', String(!can.has(i)));
+      d.style.setProperty('--late', far && s.flipped.includes(i) ? `${Math.max(Math.abs((i & 7) - (s.last & 7)), Math.abs((i >> 3) - (s.last >> 3))) * 55}ms` : '0ms'); d.className = `rv-d${v ? ` on p${v}` : ''}`;
+      b.setAttribute('aria-label', `${'abcdefgh'[i & 7]}${8 - (i >> 3)}${v ? `, ${v === 1 ? 'black' : 'white'}` : can.has(i) ? ', you can play here' : ', empty'}`);
+    });
+    p.querySelector('.rv-note').textContent = `● ${s.n[1]}  ○ ${s.n[2]} · ${s.over ? (s.n[1] === s.n[2] ? 'A draw.' : two ? `${s.n[1] > s.n[2] ? 'Black' : 'White'} wins!` : s.n[1] > s.n[2] ? 'You win!' : 'The computer wins.') : `${s.passed ? 'No move there: ' : ''}${two ? (s.turn === 1 ? 'Black to play' : 'White to play') : s.turn === 1 ? 'your turn (black)' : 'thinking…'}`}`;
+    p.querySelector('.rv-best').textContent = two ? '' : `Won ${r.w} · lost ${r.l} · drawn ${r.d}`; p.querySelector('.rv-undo').disabled = !bz.undo.rv.length;
+  }
+  function rvPlay(p, i) {
+    const was = bz.rv, s = Games4.reversi.play(was, i), two = bzLevel('reversiLevel') === 'two'; if (s === was) return;
+    if (two || was.turn === 1) bz.undo.rv.push(was); bz.rv = s; sfx('click', 0.6);
+    if (s.over && !two) { const r = bzRec('reversi'), k = s.n[1] - s.n[2]; if (k > 0) { r.w++; petReact('Well played!'); nar('win'); } else if (k < 0) { r.l++; nar('lose'); } else r.d++; save(); } if (s.over) sfx(two || s.n[1] >= s.n[2] ? 'win' : 'lose');
+    rvPaint(p, true); rvNext(p);
+  }
+  function rvNext(p) { const s = bz.rv; if (s.over || s.turn !== 2 || bzLevel('reversiLevel') === 'two') return; bzThink('reversi', s, bzLevel('reversiLevel'), (i) => { if (bz.rv === s && i >= 0) rvPlay(p, i); }); }
+  function rvNew(p) { bzStop(); bz.rv = Games4.reversi.start(); bz.undo.rv = []; rvPaint(p); }
+  function reversiPane() {
+    const p = pane('reversi'), grid = el('div', 'rv-grid'); bzTop(p, 'reversiLevel', 'rv-note', () => rvNew(p));
+    for (let i = 0; i < 64; i++) { const b = el('button', 'rv-sq'); b.type = 'button'; b.tabIndex = i === 19 ? 0 : -1; b.append(el('i', 'rv-d')); b.onclick = () => { if (bzLevel('reversiLevel') === 'two' || bz.rv.turn === 1) rvPlay(p, i); }; grid.append(b); }
+    bzArrows(grid); p.append(grid, bzFoot('rv', () => { if (!bz.undo.rv.length) return; bzStop(); bz.rv = bz.undo.rv.pop(); rvPaint(p); }, () => rvNew(p))); rvNew(p); return p;
+  }
+
+  // ---- Draughts: the men lie over the board and glide from square to square ----
+  function drMen(p) { const layer = p.querySelector('.dr-men'); bz.men = []; layer.replaceChildren(); bz.dr.b.forEach((v, i) => { if (v) { const n = el('i', 'dr-man'); layer.append(n); bz.men.push({ n, at: i, v }); } }); for (const m of bz.men) drPut(m); }
+  const drSpot = (i) => `translate(${(i & 7) * 100}%, ${(i >> 3) * 100}%)`;
+  function drPut(m) { m.n.className = `dr-man ${m.v > 0 ? 'w' : 'b'}${Math.abs(m.v) === 2 ? ' king' : ''}`; m.n.style.transform = drSpot(m.at); }
+  function drPaint(p) {
+    const s = bz.dr, two = bzLevel('draughtsLevel') === 'two', mine = !s.over && (two || s.turn === 1), all = mine ? Games4.draughts.moves(s.b, s.turn) : [], from = new Set(all.map((m) => m.path[0])), to = new Set(all.filter((m) => m.path[0] === bz.pick).map((m) => m.path[m.path.length - 1])), r = bzRec('draughts');
+    p.querySelectorAll('.dr-sq').forEach((b, i) => { const v = s.b[i]; b.className = `dr-sq${Games4.draughts.dark(i) ? ' dark' : ''}${from.has(i) ? ' can' : ''}${i === bz.pick ? ' sel' : ''}${to.has(i) ? ' to' : ''}${s.last && s.last.path.includes(i) ? ' last' : ''}`; b.setAttribute('aria-disabled', String(!from.has(i) && !to.has(i))); b.setAttribute('aria-label', `${'abcdefgh'[i & 7]}${8 - (i >> 3)}${v ? `, ${v > 0 ? 'white' : 'black'} ${Math.abs(v) === 2 ? 'king' : 'man'}` : ''}${to.has(i) ? ', you can go here' : from.has(i) ? ', can move' : ''}`); });
+    const must = all.length && all[0].took.length; p.querySelector('.dr-note').textContent = s.over ? (!s.won ? 'A draw.' : two ? `${s.won > 0 ? 'White' : 'Black'} wins!` : s.won > 0 ? 'You win!' : 'The computer wins.') : `${two ? (s.turn > 0 ? 'White to play' : 'Black to play') : s.turn > 0 ? 'Your turn (white)' : 'Thinking…'}${must ? ': you have to take' : ''}`;
+    p.querySelector('.dr-best').textContent = two ? '' : `Won ${r.w} · lost ${r.l} · drawn ${r.d}`; p.querySelector('.dr-undo').disabled = !bz.undo.dr.length;
+  }
+  function drPlay(p, m) {
+    const was = bz.dr, two = bzLevel('draughtsLevel') === 'two', s = Games4.draughts.play(was, m), man = bz.men.find((x) => x.at === m.path[0]), to = m.path[m.path.length - 1]; if (!man) return;
+    if (two || was.turn === 1) bz.undo.dr.push(was); bz.dr = s; bz.pick = -1; const each = 190, all = each * (m.path.length - 1);
+    man.at = to; man.v = s.b[to]; man.n.style.zIndex = '2';
+    if (!calmMotion()) { man.n.animate(m.path.map((i) => ({ transform: drSpot(i), easing: 'ease-in-out' })), { duration: all }); }
+    m.took.forEach((t, k) => { const x = bz.men.find((y) => y.at === t); if (!x) return; bz.men.splice(bz.men.indexOf(x), 1); const gone = () => x.n.remove(); if (calmMotion()) gone(); else x.n.animate([{ opacity: 1, transform: `${drSpot(t)} scale(1)` }, { opacity: 0, transform: `${drSpot(t)} scale(.4)` }], { duration: 170, delay: each * (k + 0.55), fill: 'forwards' }).finished.then(gone, gone); });
+    man.n.style.transform = drSpot(to); setTimeout(() => { if (man.n.isConnected) { drPut(man); man.n.style.zIndex = ''; } }, calmMotion() ? 0 : all); sfx(m.took.length ? 'snap' : 'click', 0.6);
+    if (s.over && !two) { const r = bzRec('draughts'); if (s.won > 0) { r.w++; petReact('Well played!'); nar('win'); } else if (s.won < 0) { r.l++; nar('lose'); } else r.d++; save(); } if (s.over) sfx(two || s.won >= 0 ? 'win' : 'lose');
+    drPaint(p); drNext(p);
+  }
+  function drNext(p) { const s = bz.dr; if (s.over || s.turn !== -1 || bzLevel('draughtsLevel') === 'two') return; bzThink('draughts', s, bzLevel('draughtsLevel'), (m) => { if (bz.dr === s && m) drPlay(p, m); }); }
+  function drNew(p) { bzStop(); bz.dr = Games4.draughts.start(); bz.undo.dr = []; bz.pick = -1; drMen(p); drPaint(p); }
+  function drClick(p, i) {
+    const s = bz.dr; if (s.over || (s.turn !== 1 && bzLevel('draughtsLevel') !== 'two')) return; const all = Games4.draughts.moves(s.b, s.turn), go = all.filter((m) => m.path[0] === bz.pick && m.path[m.path.length - 1] === i).sort((a, b) => b.took.length - a.took.length)[0];
+    if (go) { drPlay(p, go); return; } bz.pick = all.some((m) => m.path[0] === i) && bz.pick !== i ? i : -1; drPaint(p);
+  }
+  function draughtsPane() {
+    const p = pane('draughts'), board = el('div', 'dr-board'), grid = el('div', 'dr-grid'); bzTop(p, 'draughtsLevel', 'dr-note', () => drNew(p));
+    for (let i = 0; i < 64; i++) { const b = el('button', 'dr-sq'); b.type = 'button'; b.tabIndex = i === 40 ? 0 : -1; b.onclick = () => drClick(p, i); grid.append(b); }
+    bzArrows(grid); board.append(grid, el('div', 'dr-men')); p.append(board, bzFoot('dr', () => { if (!bz.undo.dr.length) return; bzStop(); bz.dr = bz.undo.dr.pop(); bz.pick = -1; drMen(p); drPaint(p); }, () => drNew(p))); drNew(p); return p;
+  }
+
+  // ---- Picture logic ----
+  const plSize = () => (Games4.picture.SIZES.includes(gBest().pictureSize) ? gBest().pictureSize : 10);
+  function plNew(p) {
+    clearInterval(bz.plTimer); const n = plSize(); bz.pl = Games4.picture.make(n, Math.random); bz.marks = Array(n * n).fill(0); bz.plAt = 0; bz.plEnd = 0; bz.cur = 0; bz.plUndo = [];
+    const grid = p.querySelector('.pl-grid'), most = (a) => Math.max(...a.map((x) => x.length)); grid.replaceChildren(); grid.style.setProperty('--n', n); grid.style.setProperty('--left', most(bz.pl.rows)); grid.style.setProperty('--top', most(bz.pl.cols)); grid.classList.remove('done');
+    grid.append(el('span', 'pl-corner')); const clue = (cls, c) => { const x = el('span', cls); x.append(...c.map((v) => el('b', null, String(v)))); return x; };
+    for (let x = 0; x < n; x++) grid.append(clue('pl-col', bz.pl.cols[x])); for (let y = 0; y < n; y++) { grid.append(clue('pl-row', bz.pl.rows[y])); for (let x = 0; x < n; x++) { const c = el('i', `pl-c${x % 5 === 4 && x < n - 1 ? ' r' : ''}${y % 5 === 4 && y < n - 1 ? ' b' : ''}`); c.dataset.i = y * n + x; grid.append(c); } }
+    plPaint(p);
+  }
+  function plPaint(p) {
+    const { n, rows, cols } = bz.pl, m = bz.marks, line = (a, down) => Array.from({ length: n }, (_, b) => (m[down ? b * n + a : a * n + b] === 1 ? 1 : 0)), ok = (c, a, down) => Games4.picture.runs(line(a, down)).join() === c.join();
+    p.querySelectorAll('.pl-c').forEach((c, i) => { c.classList.toggle('on', m[i] === 1); c.classList.toggle('no', m[i] === 2); c.classList.toggle('cur', i === bz.cur && p.querySelector('.pl-grid').classList.contains('keys')); });
+    p.querySelectorAll('.pl-row').forEach((c, a) => c.classList.toggle('ok', ok(rows[a], a))); p.querySelectorAll('.pl-col').forEach((c, a) => c.classList.toggle('ok', ok(cols[a], a, true))); plClock(p);
+    p.querySelector('.pl-undo').disabled = !bz.plUndo.length || !!bz.plEnd; p.querySelector('.pl-grid').setAttribute('aria-label', `Picture logic, ${n} by ${n}. Row ${Math.floor(bz.cur / n) + 1}: ${rows[Math.floor(bz.cur / n)].join(' ')}. Column ${(bz.cur % n) + 1}: ${cols[bz.cur % n].join(' ')}. ${['empty', 'filled', 'crossed out'][m[bz.cur]]}`);
+  }
+  function plClock(p) { const best = (gBest().picture || {})[bz.pl.n], secs = bz.plAt ? Math.floor(((bz.plEnd || Date.now()) - bz.plAt) / 1000) : 0; p.querySelector('.pl-note').textContent = bz.plEnd ? `There it is, in ${fmtSw(secs * 1000, false)}!` : bz.plAt ? fmtSw(secs * 1000, false) : 'Click fills, right-click crosses out'; p.querySelector('.pl-best').textContent = best ? `Best ${fmtSw(best * 1000, false)}` : ''; }
+  function plSet(p, i, v) {
+    if (bz.plEnd || bz.marks[i] === v) return; if (!bz.plAt) { bz.plAt = Date.now(); clearInterval(bz.plTimer); bz.plTimer = setInterval(() => { if (!p.isConnected || bz.plEnd || !gameSeen('picture')) { if (bz.plEnd || !p.isConnected) clearInterval(bz.plTimer); return; } plClock(p); }, 1000); }
+    bz.marks[i] = v; if (v === 1) sfx('tick', 0.3);
+    if (Games4.picture.done(bz.pl, bz.marks)) { bz.plEnd = Date.now(); clearInterval(bz.plTimer); const g = gBest(), secs = Math.max(1, Math.round((bz.plEnd - bz.plAt) / 1000)); g.picture = g.picture && typeof g.picture === 'object' ? g.picture : {}; if (!g.picture[bz.pl.n] || secs < g.picture[bz.pl.n]) g.picture[bz.pl.n] = secs; save(); p.querySelector('.pl-grid').classList.add('done'); petReact('Beautiful!'); sfx('win'); }
+    plPaint(p);
+  }
+  function picturePane() {
+    const p = pane('picture'), top = el('div', 'g-top'), size = el('select', 'input wg-mini g-level'), grid = el('div', 'pl-grid'), foot = el('div', 'fg-foot'), right = el('span', 'g-tools'), undo = el('button', 'btn ghost wg-mini pl-undo', 'Undo'); undo.type = 'button';
+    size.setAttribute('aria-label', 'Size'); for (const n of Games4.picture.SIZES) size.append(new Option(`${n} × ${n}`, String(n))); size.value = String(plSize()); size.onchange = () => { gBest().pictureSize = Number(size.value); save(); plNew(p); gameFit(); };
+    top.append(el('span', 'set-hint', 'The numbers are the lengths of the filled runs'), size); grid.tabIndex = 0; grid.setAttribute('role', 'application');
+    // press and draw over several cells: all of them become what the first one became
+    let draw = null; const at = (e) => { const c = document.elementFromPoint(e.clientX, e.clientY); return c && c.classList.contains('pl-c') && grid.contains(c) ? Number(c.dataset.i) : -1; };
+    grid.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
+    grid.addEventListener('pointerdown', (e) => { const i = at(e); grid.classList.remove('keys'); if (i < 0 || bz.plEnd) return; e.preventDefault(); grid.focus(); grid.setPointerCapture(e.pointerId); const want = e.button === 2 || e.ctrlKey ? 2 : 1; bz.plUndo.push([...bz.marks]); if (bz.plUndo.length > 200) bz.plUndo.shift(); draw = { v: bz.marks[i] === want ? 0 : want, over: bz.marks[i] }; bz.cur = i; plSet(p, i, draw.v); });
+    grid.addEventListener('pointermove', (e) => { if (!draw) return; const i = at(e); if (i < 0 || i === bz.cur) return; bz.cur = i; if (draw.v === 0 ? bz.marks[i] === draw.over : bz.marks[i] === 0) plSet(p, i, draw.v); });
+    for (const t of ['pointerup', 'pointercancel']) grid.addEventListener(t, () => { draw = null; });
+    grid.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return; const n = bz.pl.n, d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -n, ArrowDown: n }[e.key], k = e.key.toLowerCase(); if (!d && ![' ', 'x', 'z'].includes(k)) return; e.preventDefault(); e.stopPropagation(); grid.classList.add('keys');
+      if (d) { const to = bz.cur + d; if (to >= 0 && to < n * n && !(Math.abs(d) === 1 && Math.floor(to / n) !== Math.floor(bz.cur / n))) bz.cur = to; plPaint(p); } else if (k === 'z') undo.click(); else { const want = k === 'x' ? 2 : 1; bz.plUndo.push([...bz.marks]); plSet(p, bz.cur, bz.marks[bz.cur] === want ? 0 : want); }
+    });
+    undo.onclick = () => { const was = bz.plUndo.pop(); if (was && !bz.plEnd) { bz.marks = was; plPaint(p); } }; right.append(undo, fresh(() => plNew(p))); foot.append(el('span', 'set-hint pl-note'), el('span', 'set-hint pl-best'), right); p.append(top, grid, foot);
+    return p; // the first picture is made when the tab is first opened
+  }
+
+  function boardPanes() { return [draughtsPane(), reversiPane(), picturePane()]; }
+  function boardsShown(card, tab) {
+    if (tab === 'picture' && !bz.pl) { const p = card.querySelector('.g-pane[data-game="picture"]'); if (p) plNew(p); }
+    if (tab !== 'reversi' && tab !== 'draughts') { bzStop(); if (bz.worker) { bz.worker.terminate(); bz.worker = null; } return; }
+    const p = card.querySelector(`.g-pane[data-game="${tab}"]`); if (!p) return; bzStop(); if (tab === 'reversi') rvNext(p); else drNext(p); // goes on where the computer left off
+  }
+  window.heliumDiagnostics.boards = () => ({ rv: bz.rv, dr: bz.dr, men: bz.men.map((m) => [m.at, m.v]), pl: bz.pl, marks: [...bz.marks], worker: !!bz.worker, waits: !!bz.wait });
   // ---------- the Desktop's dashboard: the home of the whole app ----------
   // Cards that each show something live from one part of the app and open it with a click. The
   // user picks which cards show (state.desktop.cards.hidden). Everything is built from state on
@@ -18996,7 +19725,7 @@
   // the clock from Widgets, and the places of the world clock beside it
   function hdClockCard() {
     const row = el('div', 'hd-faces'), here = el('span', 'wg-city'); here.append(clockWidget(), el('b', null, 'Here')); row.append(here); // built like the others, so that all stand in one line
-    for (const [name, , tz] of savedCities().slice(0, 3)) { const c = el('span', 'wg-city'); c.append(clockFace('lines', tz), el('b', null, name)); row.append(c); }
+    for (const [name, , tz] of savedCities().slice(0, CARD_CITIES)) { const c = el('span', 'wg-city'); c.append(clockWidget(`${name}|${tz}`), el('b', null, name)); row.append(c); }
     return hdCard('clock', 'Clock', '◷', null, row);
   }
   function hdRow(text, hint, onClick, dot) {
@@ -19727,7 +20456,7 @@
   // one playing card as a button: rank and suit, red or black, or its back
   function pcard(c, opts = {}) {
     const b = el('button', 'pc' + (opts.back ? ' back' : Games3.cards.red(c) ? ' red' : '') + (opts.sel ? ' sel' : ''));
-    b.type = 'button';
+    b.type = 'button'; if (!opts.back) b.dataset.c = String(c);
     if (opts.back) { b.setAttribute('aria-label', opts.label || 'face-down card'); b.tabIndex = opts.focus ? 0 : -1; }
     else {
       const lab = Games3.cards.label(c);
@@ -19746,7 +20475,7 @@
     const s = gz.xo, two = xoTwo(), line = new Set(s.win ? s.win.line : []), rec = czRec(two ? 'xo2' : 'xo', { w: 0, l: 0, d: 0 });
     p.dataset.turn = s.win ? '' : String(s.turn);
     p.querySelectorAll('.xo-cell').forEach((b, i) => {
-      b.textContent = s.b[i] === 1 ? '✕' : s.b[i] === 2 ? '○' : '';
+      const mark = s.b[i] === 1 ? '✕' : s.b[i] === 2 ? '○' : ''; if (mark && !b.textContent) glideIn(b, 'scale(.72)', 200); b.textContent = mark;
       b.className = 'xo-cell' + (s.b[i] ? ` p${s.b[i]}` : '') + (line.has(i) ? ' win' : '');
       b.disabled = !!s.b[i] || !!s.win || (s.turn !== 1 && !two);
       b.setAttribute('aria-label', `Square ${i + 1}: ${s.b[i] ? (two ? (s.b[i] === 1 ? 'cross' : 'nought') : s.b[i] === 1 ? 'yours' : 'the computer’s') : 'empty'}`);
@@ -19758,7 +20487,7 @@
     const s = gz.xo, two = xoTwo();
     if (s.win) {
       const rec = czRec(two ? 'xo2' : 'xo', { w: 0, l: 0, d: 0 });
-      if (two) { if (s.win.who === 1) rec.w++; else if (s.win.who === 2) rec.l++; else rec.d++; sfx('win'); } else if (s.win.who === 1) { rec.w++; sfx('win'); petReact('Three in a row!'); } else if (s.win.who === 2) { rec.l++; sfx('lose'); } else rec.d++;
+      if (two) { if (s.win.who === 1) rec.w++; else if (s.win.who === 2) rec.l++; else rec.d++; sfx('win'); } else if (s.win.who === 1) { rec.w++; sfx('win'); nar('win'); petReact('Three in a row!'); } else if (s.win.who === 2) { rec.l++; sfx('lose'); nar('lose'); } else rec.d++;
       save();
     }
     xoPaint(p);
@@ -19828,7 +20557,7 @@
   }
   function pigEnd() {
     const rec = czRec('pig', { w: 0, l: 0 });
-    if (gz.pig.win === 1) { rec.w++; sfx('win'); petReact('Pig champion!'); } else { rec.l++; sfx('lose'); }
+    if (gz.pig.win === 1) { rec.w++; sfx('win'); nar('win'); petReact('Pig champion!'); } else { rec.l++; sfx('lose'); nar('lose'); }
     save();
   }
   function pigAi(p) {
@@ -19923,7 +20652,15 @@
     if (Games3.klondike.carried(s, from).length) gz.solSel = from;
     solPaint(p);
   }
-  function solPaint(p) {
+  /** Cards that were elsewhere before `paint` glide to where they are after it (3.8). */
+  function cardsGlide(p, paint) {
+    if (calmMotion() || !czSeen(p.dataset.game)) { paint(); return; }
+    const from = new Map(); for (const b of p.querySelectorAll('.pc[data-c]')) from.set(b.dataset.c, b.getBoundingClientRect());
+    const zoom = parseFloat(p.style.zoom) || 1; paint(); let late = 0;
+    for (const b of p.querySelectorAll('.pc[data-c]')) { const a = from.get(b.dataset.c); if (!a) { if (from.size) glideIn(b, 'scaleX(.2)', 170); continue; } const r = b.getBoundingClientRect(), x = (a.left - r.left) / zoom, y = (a.top - r.top) / zoom; if (Math.abs(x) + Math.abs(y) < 2) continue; b.style.zIndex = String(50 + late++); glideIn(b, `translate(${x}px, ${y}px)`, 210); setTimeout(() => { b.style.zIndex = ''; }, 215); }
+  }
+  const solPaint = (p) => cardsGlide(p, () => solDraw(p));
+  function solDraw(p) {
     const s = gz.sol, sel = gz.solSel;
     const isSel = (f) => sel && sel.kind === f.kind && sel.i === f.i && (f.kind !== 'tab' || f.at >= sel.at);
     const top = p.querySelector('.sol-top'), tab = p.querySelector('.sol-tab');
@@ -20011,7 +20748,7 @@
     clearTimeout(gz.snapTimer); gz.snapTimer = 0;
     clearTimeout(gz.snapReact); gz.snapReact = 0;
     const rec = czRec('snap', { w: 0, l: 0 });
-    if (gz.snap.win === 1) { rec.w++; sfx('win'); petReact('Snap!'); } else { rec.l++; sfx('lose'); }
+    if (gz.snap.win === 1) { rec.w++; sfx('win'); nar('win'); petReact('Snap!'); } else { rec.l++; sfx('lose'); nar('lose'); }
     save();
   }
   function snapStop() { gz.snapRun = false; clearTimeout(gz.snapTimer); gz.snapTimer = 0; clearTimeout(gz.snapReact); gz.snapReact = 0; }
@@ -20395,7 +21132,7 @@
     if (st === 'play' || c.mode !== 'computer' || c.scored) return;
     c.scored = true;
     const s = c.stats[c.level];
-    if (st === 'checkmate') { if (chessMine()) { s.lost++; sfx('lose'); } else { s.won++; sfx('win'); petReact('Checkmate!'); } } else s.drawn++;
+    if (st === 'checkmate') { if (chessMine()) { s.lost++; sfx('lose'); nar('lose'); } else { s.won++; sfx('win'); nar('win'); petReact('Checkmate!'); } } else s.drawn++;
     save();
   }
   function chessPlay(p, text) {
@@ -20535,7 +21272,7 @@
       const dest = dests.find((mv) => mv.t === sq);
       b.className = 'ch-sq ' + (dark ? 'dark' : 'light') + (v ? (v > 0 ? ' pw' : ' pb') : '') + (sq === cz2.sel ? ' sel' : '') + (dest ? (dest.c ? ' cap' : ' dest') : '')
         + (last && (sq === last.f || sq === last.t) ? ' last' : '') + (sq === kingInCheck ? ' check' : '');
-      b.textContent = v ? CHESS_GLYPH[Math.abs(v)] : '';
+      if (v) { const n = el('span', 'ch-p', CHESS_GLYPH[Math.abs(v)]); b.replaceChildren(n); if (last && sq === last.t && cz2.glid !== last) { cz2.glid = last; const from = [...cells].findIndex((_, k) => chessSqAt(k) === last.f), w = b.offsetWidth; glideIn(n, `translate(${((from & 7) - (cell & 7)) * w}px, ${((from >> 3) - (cell >> 3)) * w}px)`, 190); } } else b.textContent = '';
       b.dataset.sq = Chess.sqName(sq);
       b.tabIndex = sq === cz2.focus ? 0 : -1;
       b.setAttribute('aria-label', `${Chess.sqName(sq)}${v ? `, ${v > 0 ? 'white' : 'black'} ${CHESS_NAMES[Math.abs(v)]}` : ''}${sq === cz2.sel ? ', picked' : ''}${dest ? (dest.c ? ', can capture here' : ', can move here') : ''}`);
@@ -21284,7 +22021,7 @@
         const b = el('button', 'lab-note-row' + (n.id === labUI.note ? ' on' : ''));
         b.append(el('b', null, (n.locked ? '🔒 ' : '') + (n.title || 'Untitled')), el('span', 'set-hint', `${n.date}${n.tags ? ` · ${n.tags}` : ''}`));
         b.onclick = () => { labUI.note = n.id; renderLab(); };
-        b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [pvHideRow(n.id, () => { if (PV.on && labUI.note === n.id) labUI.note = null; renderLab(); }, 'this entry')]); };
+        b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [pvHideRow(n.id, () => { if (PV.on && labUI.note === n.id) labUI.note = null; renderLab(); }, 'this entry'), boxRow(n.id)]); };
         rows.append(b);
       }
       if (!found.length) rows.append(el('p', 'set-hint', lab().notebook.length ? 'Nothing matches.' : 'No entries yet.'));
@@ -22332,7 +23069,9 @@
   // ----- while unlocked: the readable reminder list, auto-lock -----
   function lockPlainList() {
     const now = Date.now(), until = now + LOCK_AHEAD_DAYS * R.DAY, out = [];
-    const evs = state.events.filter((e) => e.start && e.reminder != null);
+    // 3.8: what has a lock of its own is never named here, open or not: at most that there is a reminder
+    const evs = state.events.filter((e) => e.start && e.reminder != null && !boxHas(e.id));
+    for (const b of state.boxes) if (b.ring) for (const at of b.rings || []) if (at > now && at < until) out.push({ at, title: b.show === 'name' ? `Reminder in “${b.name}”` : 'A reminder', body: 'It is locked. Open it to see what it is.' });
     if (evs.length) {
       for (const o of R.allOccurrences(evs, new Date(now - R.DAY), new Date(until + R.DAY))) {
         const at = reminderTime(o);
@@ -22350,7 +23089,7 @@
         from = new Date(at.getTime() + 1000);
       }
     }
-    for (const t of state.lab.timers) if (t.endsAt && !t.done && t.endsAt < until) out.push({ at: t.endsAt, title: `${t.name} done`, body: 'Lab timer' });
+    for (const t of state.lab.timers) if (!boxHas(t.id) && t.endsAt && !t.done && t.endsAt < until) out.push({ at: t.endsAt, title: `${t.name} done`, body: 'Lab timer' });
     return out.sort((a, b) => a.at - b.at).slice(0, 500);
   }
   // after a save, the list is handed over (at most once every two seconds)
@@ -22361,6 +23100,7 @@
   }
   async function lockNowAction() {
     if (PANE) return paneAsk('lockNowAction');
+    if (boxUI.open.size && !(lockUI.st && lockUI.st.enabled)) return boxShutAll().then(() => toast('Locked.')).catch((e) => toast(`Could not lock: ${String(e && e.message || e)}`)); // only what has a lock of its own
     if (!lockUI.st || !lockUI.st.enabled || !api) return toast('Turn on the workspace lock in Settings › Privacy first.');
     if (lockUI.busy) return;
     lockUI.busy = true;
@@ -22413,7 +23153,7 @@
       const go = el('button', 'btn primary', 'Turn on the lock'); go.type = 'submit';
       foot.append(el('div', 'spacer'), cancel, go);
       box.append(el('p', null, 'Your events, tasks, notes, boards, Lab notebook and settings, your backups and the text Helium keeps from Library files are encrypted on this computer. Helium asks for the password each time it starts.'),
-        el('p', 'set-hint', 'So reminders can still go off while Helium is locked, the times and titles of the next 14 days of reminders stay readable. Library files, pictures and music are not encrypted by this lock; put private files in the Vault.'),
+        el('p', 'set-hint', 'So reminders can still go off while Helium is locked, the times and titles of the next 14 days of reminders stay readable, except those of something with a lock of its own. Library files, pictures, videos and music are encrypted in the background.'),
         p1, p2, msg, foot);
       box.onsubmit = async (e) => {
         e.preventDefault();
@@ -22421,7 +23161,7 @@
         if (p1.value.length < 8) { msg.textContent = 'Use at least 8 characters.'; return; }
         go.disabled = true; msg.textContent = 'Encrypting…';
         try {
-          await flushSave();
+          await flushSave(); await boxSealAll();
           const rec = await api.lockSetup(p1.value, dataDoc());
           box.replaceChildren(lockShowRecovery(rec, 'The lock is on. Helium restarts now to finish.', () => api.lockRestart()));
         } catch (err) { msg.textContent = String(err && err.message || err); go.disabled = false; }
@@ -22464,7 +23204,7 @@
         e.preventDefault();
         go.disabled = true; msg.textContent = 'Decrypting…';
         try {
-          await flushSave();
+          await flushSave(); await boxSealAll();
           if (!(await api.lockDisable(pw.value, dataDoc()))) { msg.textContent = 'That password is not right.'; go.disabled = false; return; }
           api.lockRestart();
         } catch (err) { msg.textContent = String(err && err.message || err); go.disabled = false; }
@@ -25483,6 +26223,7 @@ boxplot(len ~ dose, data = ToothGrowth)
     const host = $('#office-host'); if (!host) return;
     const s = state.mode === 'office' ? ofNow() : null;
     host.hidden = !s; if (state.mode !== 'office') document.body.classList.remove('of-open');
+    if (!s && document.body.classList.contains('of-focus')) ofFocus(false);
     wallRun(); // the moving background rests under an open file (76-looks.js), and goes on after it
     for (const x of ofUI.open.values()) x.box.hidden = x !== s;
   }
@@ -25502,7 +26243,7 @@ boxplot(len ~ dose, data = ToothGrowth)
       bar.append(t);
     }
     const tools = $('#office-tools'), s = ofNow(); tools.replaceChildren(); if (!s || s.state === 'opening') return;
-    const it = libItem(s.id);
+    const it = libItem(s.id); tools.append(...ofMoreButtons(s));
     if (s.kind === 'slides') tools.append(ofBtn('btn primary', 'Present', 'Show the slides full screen (F5)', () => ofPresent(s)), ofBtn('btn ghost', 'Presenter view', 'Slides on the other screen; notes, the next slide and the clock on this one (Alt+F5)', () => ofPresenter(s)));
     if (s.kind !== 'cells') tools.append(ofBtn('btn ghost', 'PDF', 'Save it as a PDF', () => ofPdf(s)));
     tools.append(ofBtn('btn ghost', 'Print', 'Print it (Ctrl+P)', () => ofPrint(s)), ofBtn('btn ghost', '⋯', 'More', (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, ofMenu(it)); }));
@@ -25526,18 +26267,18 @@ boxplot(len ~ dose, data = ToothGrowth)
     for (const [id, label, look] of OF_WORDS) words.append(pick('word', id, label, look));
     for (const [id, t] of Object.entries(Ooxml.THEMES)) decks.append(pick('slides', id, t.label));
     for (const [id, label] of OF_BOOKS) books.append(pick('cells', id, label));
-    top.append(el('h3', 'lib-h', 'New document'), words, el('h3', 'lib-h', 'New presentation'), decks, el('h3', 'lib-h', 'New spreadsheet'), books); w.append(top);
-    const bar = el('div', 'lib-bar of-bar'), q = el('input', 'plain-input'); q.type = 'search'; q.placeholder = 'Find a document, a presentation or a spreadsheet'; q.setAttribute('aria-label', q.placeholder); q.value = ofUI.q; q.oninput = () => { ofUI.q = q.value; list(); };
+    top.append(...ofTemplates()); top.append(el('h3', 'lib-h', 'New document'), words, el('h3', 'lib-h', 'New presentation'), decks, el('h3', 'lib-h', 'New spreadsheet'), books); w.append(top);
+    const bar = el('div', 'lib-bar of-bar'), q = el('input', 'plain-input'); q.type = 'search'; q.placeholder = 'Find a file by its name, or by words inside it'; q.setAttribute('aria-label', q.placeholder); q.value = ofUI.q; q.oninput = () => { ofUI.q = q.value; ofInside(q.value, list); list(); };
     const add = ofBtn('btn ghost', 'Open a file…', 'Put Word, PowerPoint and Excel files of this computer in the Library, and open them here', async () => { const before = new Set(LIB().items.map((x) => x.id)); await importLibrary(); const got = LIB().items.filter((x) => !before.has(x.id) && ofKind(x)); if (got.length) ofOpen(got[0].id); });
     bar.append(q, add); w.append(bar);
     const box = el('div', 'of-files'); w.append(box);
     function list() {
-      const ask = ofUI.q.trim().toLowerCase(), all = ofItems().filter((it) => (ofUI.kind === 'all' || ofKind(it) === ofUI.kind) && (!ask || (!pvItemHidden(it) && String(it.title).toLowerCase().includes(ask)))).sort((a, b) => String(b.opened || b.updated || b.added || '').localeCompare(String(a.opened || a.updated || a.added || '')));
+      const ask = ofUI.q.trim().toLowerCase(), inside = ofUI.inside && ofUI.inside.q === ofUI.q.trim() ? ofUI.inside.hits : new Map(), all = ofItems().filter((it) => (!it.template || ask) && (ofUI.kind === 'all' || ofKind(it) === ofUI.kind) && (!ask || (!pvItemHidden(it) && (String(it.title).toLowerCase().includes(ask) || inside.has(it.file))))).sort((a, b) => String(b.opened || b.updated || b.added || '').localeCompare(String(a.opened || a.updated || a.added || '')));
       box.replaceChildren();
-      if (!all.length) { box.append(el('p', 'set-hint', ask ? 'Nothing with that name.' : 'Nothing here yet. Start a new one above, open a file, or drop a Word, PowerPoint or Excel file anywhere in Helium. They are ordinary .docx, .pptx and .xlsx files: anyone can open what you send.')); return; }
+      if (!all.length) { box.append(el('p', 'set-hint', ask ? 'No file with that name or those words.' : 'Nothing here yet. Start a new one above, open a file, or drop a Word, PowerPoint or Excel file anywhere in Helium. They are ordinary .docx, .pptx and .xlsx files: anyone can open what you send.')); return; }
       for (const it of all) {
         const b = ofBtn('of-file', '', '', () => ofOpen(it.id)), t = el('span', 'of-ftext'); b.dataset.office = it.id;
-        t.append(el('b', null, pvItem(it, it.title)), el('small', null, `${OF_KINDS[ofKind(it)][0]} · ${ofWhen(it)} · ${fmtSize(it.size || 0)}`));
+        t.append(el('b', null, pvItem(it, it.title)), el('small', null, `${OF_KINDS[ofKind(it)][0]} · ${ofWhen(it)} · ${fmtSize(it.size || 0)}`)); const hit = ask && inside.get(it.file); if (hit && hit.snippet && !pvItemHidden(it)) t.append(el('small', 'of-hit', hit.snippet));
         b.append(ofIcon(ofKind(it)), t); if (ofUI.open.has(it.id)) b.append(el('em', null, 'open')); b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, ofMenu(it)); }; box.append(b);
       }
     }
@@ -25553,7 +26294,7 @@ boxplot(len ~ dose, data = ToothGrowth)
   function ofMenu(it) {
     const s = ofUI.open.get(it.id), kind = ofKind(it), hidden = pvItemHidden(it);
     return [!s && { label: 'Open', fn: () => ofOpen(it.id) }, !hidden && { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: it.title, maxLength: 160, onSave: (n) => { it.title = n; save(); if (s && s.ed && s.ed.setName) s.ed.setName(`${ofName(it)}.${it.ext}`); render(); } }) },
-      !hidden && { label: 'Make a copy', fn: () => ofCopy(it) }, pvSensitiveRow([it], render), null,
+      !hidden && { label: 'Make a copy', fn: () => ofCopy(it) }, !hidden && ofTemplateRow(it), pvSensitiveRow([it], render), null,
       { label: { word: 'Make slides of it…', slides: 'Make a handout of it', cells: 'Put this sheet in Helium’s Sheets' }[kind], fn: () => ({ word: ofToSlides, slides: ofToHandout, cells: ofToSheets })[kind](it) },
       { label: 'Save a copy outside Helium…', fn: () => ofExport(it) }, kind !== 'cells' && { label: 'Save as PDF…', fn: () => ofWith(it, ofPdf) }, { label: 'Print…', fn: () => ofWith(it, ofPrint) }, null,
       it.kept && { label: 'Back to the file as it came…', fn: () => ofOriginal(it) }, { label: 'Show in the Library', fn: () => { if (s) ofSave(s); libUI.tab = 'shelves'; libUI.shelf = 'all'; libUI.open = null; setMode('library'); } },
@@ -25568,7 +26309,7 @@ boxplot(len ~ dose, data = ToothGrowth)
     if (!api || !api.officeRead) { toast('Office needs the desktop app.'); return null; }
     if (pvItemHidden(it, 'body')) { toast('That is hidden while Private is on.', undefined, { safe: true }); return null; }
     if (it.ext === 'xls') return ofOldBook(it);
-    const last = ofNow(); if (last && last.id !== id) ofSave(last);
+    const last = ofNow(); if (last && last.id !== id) ofSave(last); if (!last) nar('office');
     let s = ofUI.open.get(id);
     if (!s) {
       if (ofUI.open.size >= OF_MAX_OPEN) await ofClose([...ofUI.open.values()].sort((a, b) => a.use - b.use)[0], { stay: true }); // the one not looked at for longest
@@ -25606,7 +26347,7 @@ boxplot(len ~ dose, data = ToothGrowth)
         onChange: () => ofTouched(s), onPresent: (on) => { if (!on && s.shown) { s.shown(); s.shown = null; } }, onDirty: (d) => { if (d) ofTouched(s); }, onError: (e) => { console.warn('office', e); }, onFileCommand: (e) => ofFileCommand(s, e), print: (html) => ofPrintPages(html),
       });
       if (s.closed) { s.ed.destroy(); return false; }
-      s.box.querySelector('.of-wait').remove(); s.rev = s.kind === 'slides' ? s.ed.revision() : 0; s.dirty = false;
+      s.box.querySelector('.of-wait').remove(); if (document.body.classList.contains('of-focus') && s.ed.calm) s.ed.calm(true); if (it.place && s.ed.backTo) await Promise.resolve(s.ed.backTo(it.place)).catch((e) => console.warn('office place', e)); if (s.closed) return false; s.rev = s.kind === 'slides' ? s.ed.revision() : 0; s.dirty = false;
       it.opened = new Date().toISOString(); save({ quiet: true });
       if (s.kind === 'slides') s.poll = setInterval(() => { if (s.ed.revision() !== s.rev) { s.rev = s.ed.revision(); if (s.ed.isDirty()) ofTouched(s); } }, 1000); // it tells only of the first change
       ofMark(s, 'clean'); if (s.kind === 'word') ofFontsMissing(s, it);
@@ -25630,13 +26371,13 @@ boxplot(len ~ dose, data = ToothGrowth)
   const OF_DROP = /\.(docx|dotx|docm|pptx|potx|pptm|xlsx|xltx|xlsm|xls)$/i;
   function ofWire(s, w) {
     const here = () => { lockUI.last = Date.now(); closeMenu(); };
-    for (const t of ['pointerdown', 'keydown', 'wheel']) w.addEventListener(t, () => { s.last = Date.now(); here(); }, { capture: true, passive: true });
+    for (const t of ['pointerdown', 'keydown', 'wheel']) w.addEventListener(t, () => { s.last = Date.now(); if (t === 'keydown') narUI.key = s.last; here(); }, { capture: true, passive: true });
     w.addEventListener('pointermove', (e) => { if (e.buttons) s.last = Date.now(); }, { capture: true, passive: true });
     w.addEventListener('keydown', (e) => {
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
       const own = mod && !e.altKey && !e.shiftKey && k === 's' ? () => ofSave(s).then((ok) => ok && toast('Saved.')) : mod && !e.shiftKey && !e.altKey && k === 'w' ? () => ofClose(s) : mod && !e.shiftKey && !e.altKey && k === 'p' ? () => ofPrint(s)
         : mod && e.shiftKey && !e.altKey && k === 'p' ? () => openPalette(true) : mod && e.shiftKey && !e.altKey && k === 'l' ? () => lockNowAction() : mod && e.altKey && !e.shiftKey && k === 'c' && s.kind === 'word' ? () => ofCite(s)
-          : e.key === 'F11' ? () => api.toggleFullscreen() : e.key === 'F5' && s.kind === 'slides' && !mod && !e.shiftKey ? () => (e.altKey ? ofPresenter(s) : ofPresent(s)) : null;
+          : mod && e.altKey && !e.shiftKey && k === 'f' ? () => ofFocus() : mod && e.altKey && !e.shiftKey && e.code === 'Space' ? () => ofAloud(s) : e.altKey && !mod && !e.shiftKey && e.code === 'Backquote' && s.kind === 'word' ? () => ofDictate(s) : e.key === 'F11' ? () => api.toggleFullscreen() : e.key === 'F5' && s.kind === 'slides' && !mod && !e.shiftKey ? () => (e.altKey ? ofPresenter(s) : ofPresent(s)) : null;
       if (own) { e.preventDefault(); e.stopImmediatePropagation(); own(); }
     }, true);
     // Word, PowerPoint and Excel files dropped on an open one are opened beside it; pictures are the editor's. What nobody
@@ -25729,6 +26470,7 @@ boxplot(len ~ dose, data = ToothGrowth)
       for (let i = 0; i < 3 && s.dirty && s.state !== 'conflict'; i++) await ofSave(s);
       if (s.dirty) { if (s.state !== 'conflict') toast('It is not closed, because it could not be saved.', { label: 'Close without saving', fn: () => ofClose(s, { drop: true }) }); else ofConflict(s); return false; }
     }
+    ofPlace(s); if (ofUI.reading === s.id) { ofUI.reading = null; raStop(); }
     s.closed = true; clearTimeout(s.timer); clearInterval(s.poll); ofUI.open.delete(s.id);
     try { if (s.ed) s.ed.destroy(); } catch (e) { console.warn('office close', e); }
     s.box.remove(); s.ed = s.frame = null; ofNoted();
@@ -26122,6 +26864,348 @@ boxplot(len ~ dose, data = ToothGrowth)
     const name = ofFree(title || 'Untitled'), blocks = [{ t: 'h', l: 0, runs: [{ text: title || 'Untitled' }] }, ...await ofBlocks(html, opts)];
     return ofAdd(name, 'docx', await Ooxml.docx(blocks, { look: 'clean', title: name, author: state.settings.officeName || '', when: new Date().toISOString().slice(0, 19) + 'Z' }));
   }
+  // ---------- Office: reading aloud, dictation, a quiet page, templates of your own, words inside files (3.8) ----------
+  // Read aloud and dictation are the same offline ones as everywhere in Helium (65-read-aloud.js, 42-speech.js).
+  // A template is an ordinary file of the Library with `template: true`: it is never opened for writing from the
+  // row of templates, a copy of it is. `place` keeps where you were in a file: { p, y } in a document, { s } the slide or sheet.
+  const OF_INSIDE_WAIT_MS = 250, OF_INSIDE_MIN = 2;
+
+  function ofAloud(s) {
+    if (ofUI.reading && ra.bar) { ofUI.reading = null; raStop(); return; }
+    const text = s.ed && s.ed.aloud ? s.ed.aloud() : ''; if (!text) return void toast(s.kind === 'slides' ? 'There are no words on this slide.' : 'There is nothing to read from here on. Click where it should start.');
+    ofUI.reading = s.id; raStart(text, s.kind === 'slides' ? 'This slide' : 'Reading the document');
+  }
+  /** Speak, and the words stand where the caret is. Pressed again: it stops and writes. */
+  function ofDictate(s) {
+    const b = $('#of-dictate') || el('button'), was = sttUI.job;
+    dictateInto(s.box, b, (text) => { if (!s.closed && s.ed) { s.ed.dictated(text); s.ed.focus(); } });
+    if (sttUI.job !== was && was !== 'dictate') ofUI.speaking = s.id;
+  }
+  /** Only the page: Helium's bars and the ribbon step aside until you press it again. */
+  function ofFocus(on = !document.body.classList.contains('of-focus')) {
+    const s = ofNow(); if (on && (!s || !s.ed)) return;
+    document.body.classList.toggle('of-focus', on);
+    for (const x of ofUI.open.values()) if (x.ed && x.ed.calm) x.ed.calm(on);
+    let out = $('#of-unfocus');
+    if (on && !out) { out = ofBtn('btn', 'Leave focus', 'Bring the ribbon and the bars back (Ctrl+Alt+F)', () => ofFocus(false)); out.id = 'of-unfocus'; $('#office-host').append(out); } else if (!on && out) out.remove();
+    if (on) toast('Only the page. Ctrl + Alt + F, or the button at the top, brings everything back.');
+    if (s && s.ed && s.ed.focus) s.ed.focus();
+  }
+  function ofMoreButtons(s) {
+    const out = [];
+    if (s.kind === 'word') { const live = sttUI.job === 'dictate' && ofUI.speaking === s.id, b = ofBtn(`btn ghost${live ? ' on' : ''}`, live ? '■ Stop dictating' : '🎙 Dictate', 'Speak and the words are written where the caret is, offline (Alt+`)', () => ofDictate(s)); b.id = 'of-dictate'; b.setAttribute('aria-pressed', String(live)); b.onmousedown = (e) => e.preventDefault(); out.push(b); }
+    if (s.kind !== 'cells') { const b = ofBtn('btn ghost', '🔊', s.kind === 'slides' ? 'Read this slide and its notes aloud (Ctrl+Alt+Space)' : 'Read aloud from the caret, or what is selected (Ctrl+Alt+Space)', () => ofAloud(s)); b.id = 'of-aloud'; b.onmousedown = (e) => e.preventDefault(); out.push(b); }
+    out.push(ofBtn('btn ghost', 'Focus', 'Only the page, without the ribbon and the bars (Ctrl+Alt+F)', () => ofFocus(true)));
+    return out;
+  }
+
+  // ----- where you were -----
+  function ofPlace(s) { const it = libItem(s.id); if (!it || !s.ed || !s.ed.place) return; try { it.place = s.ed.place(); } catch { /* it never got as far as showing the file */ } }
+
+  // ----- templates of your own -----
+  function ofTemplateRow(it) {
+    return it.template ? { label: 'No longer a template', fn: () => { delete it.template; save(); render(); } }
+      : { label: 'Use as a template', fn: () => { it.template = true; save(); render(); toast(`“${it.title}” is in Office › Your templates now. A press there starts a copy of it.`); } };
+  }
+  function ofTemplates() {
+    const all = ofItems().filter((it) => it.template && !pvItemHidden(it)); if (!all.length) return [];
+    const row = el('div', 'of-row of-mine');
+    for (const it of all) {
+      const b = ofBtn(`of-pick ${ofKind(it)}`, '', `A new file that starts as “${it.title}”`, async () => { b.disabled = true; try { await ofAdd(ofFree(it.title), it.ext, await ofBytes(it)); } catch (e) { toast(`Could not make it: ${ofSay(e)}`); } finally { b.disabled = false; } });
+      const p = el('span', 'of-sheet own'); p.append(ofIcon(ofKind(it))); b.dataset.template = it.id; b.append(p, el('span', null, it.title)); b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Change the template itself', fn: () => ofOpen(it.id) }, ofTemplateRow(it)]); }; row.append(b);
+    }
+    return [el('h3', 'lib-h', 'Your templates'), row];
+  }
+
+  // ----- words inside the files -----
+  let ofInsideTimer = 0;
+  function ofInside(text, then) {
+    clearTimeout(ofInsideTimer); const q = text.trim(); if (q.length < OF_INSIDE_MIN || !api || !api.librarySearch) return;
+    ofInsideTimer = setTimeout(async () => { try { const hits = await api.librarySearch(q); if (ofUI.q.trim() === q) { ofUI.inside = { q, hits: new Map(hits.map((h) => [h.file, h])) }; then(); } } catch { /* the names are still searched */ } }, OF_INSIDE_WAIT_MS);
+  }
+  // ---------- the screen of an iPhone or iPad in Helium (3.8, decision 078; phone.rs, web/phone.js) ----------
+  // Needs Wi-Fi, no internet: the phone sends its screen by AirPlay (Screen Mirroring) to a free program on this
+  // computer, that one hands it to phone.rs on 127.0.0.1, and here it is decoded (WebCodecs) and drawn. Only shown:
+  // AirPlay has no way to press anything on the phone. Nothing is recorded, unless you press Save a picture.
+  // Ownership: phUI.run is one session with its decoder; phStop ends both, and the program. The panel is phUI.box.
+  const PH_PROGRAM = 'https://github.com/leapbtw/uxplay-windows/releases/latest', PH_WAIT_MS = 5000, PH_W = 300, PH_MIN = 180, PH_BUSY = 40;
+  const phUI = { box: null, run: null, st: null, tick: 0 };
+  const phPrefs = () => (state.settings.phone && typeof state.settings.phone === 'object' ? state.settings.phone : {});
+
+  async function phOpen() {
+    if (PANE) return paneAsk('phOpen');
+    if (!api || !api.phoneStatus) return toast('This needs the desktop app.');
+    if (phUI.box) { phUI.box.querySelector('button').focus(); return undefined; }
+    const box = el('section', 'ph-win'), head = el('div', 'ph-head'), body = el('div', 'ph-body'), grip = el('span', 'ph-grip'); box.setAttribute('aria-label', 'iPhone screen');
+    const b = (label, tip, fn, id) => { const x = el('button', 'icon-btn', label); x.type = 'button'; x.title = tip; x.setAttribute('aria-label', tip); x.onclick = fn; x.dataset.ph = id; return x; };
+    head.append(el('b', 'ph-title', 'iPhone'), b('📷', 'Save or copy a picture of it', phShot, 'shot'), b('⤢', 'As large as Helium, or small again', () => phBig(), 'big'), b('✕', 'Stop and close', phClose, 'close'));
+    box.append(head, body, grip); document.body.append(box); phUI.box = box; phMove(head, grip);
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (box.classList.contains('big')) phBig(false); else phClose(); } });
+    phPlace(); await phLook(); return undefined;
+  }
+  /** What to show: the steps that are left, or the picture. */
+  async function phLook() {
+    if (!phUI.box) return;
+    try { phUI.st = await api.phoneStatus(); } catch (e) { phUI.st = { os: '', program: false, err: ofSay(e) }; }
+    if (!phUI.box) return;
+    if (typeof VideoDecoder === 'undefined') return phSay('This computer’s web view cannot show it', 'It has no video decoder for pages (WebCodecs). On Windows, updating Microsoft Edge WebView2 brings it.');
+    if (phUI.st.os === 'macos' && !phUI.st.program) return phSay('Your Mac can do this by itself', 'System Settings › General › AirDrop & Handoff › AirPlay Receiver: on. Then choose the Mac in Control Centre › Screen Mirroring on the iPhone.');
+    if (phUI.st.program) return phStart();
+    const body = phUI.box.querySelector('.ph-body'), steps = el('ol', 'ph-steps'), step = (t, ...more) => { const l = el('li', null, t); l.append(...more); steps.append(l); }, btn = (label, fn, cls = 'btn') => { const x = el('button', cls, label); x.type = 'button'; x.onclick = fn; return x; };
+    step('An iPhone only gives its screen away by AirPlay. A free program, uxplay-windows, receives it; its licence does not let Helium bring it along. ', btn('Its page (needs internet)', () => api.openExternal(PH_PROGRAM).catch(() => toast('Could not open the page.')), 'btn primary'));
+    step('Install it. Windows warns that it is not signed; it is made by volunteers, not by Helium U Studios, so whether you trust it is your choice. Let it through the firewall on private networks. It asks once for permission to add a small service that lets the phone find this computer.');
+    step('Then press ', btn('Look again', () => phLook()), document.createTextNode(' or '), btn('I put it somewhere else…', async () => { try { if (await api.phoneChoose()) phLook(); } catch (e) { toast(ofSay(e)); } }, 'btn ghost'));
+    body.replaceChildren(el('h3', null, 'Once, to set it up'), steps, el('p', 'set-hint', 'Both need the same Wi-Fi. No internet, no cable. Bluetooth is too slow for a moving picture; it only helps the phone find the computer.'));
+    return undefined;
+  }
+  function phSay(title, text, ...more) {
+    if (!phUI.box) return; const body = phUI.box.querySelector('.ph-body'); body.replaceChildren(el('h3', null, title), el('p', null, text), ...more); body.setAttribute('role', 'status');
+  }
+
+  // ----- a session -----
+  async function phStart() {
+    phEnd(); if (!phUI.box) return;
+    const canvas = el('canvas', 'ph-canvas'), run = phUI.run = { canvas, g: canvas.getContext('2d', { alpha: false }), dec: null, sets: null, codec: '', at: Phone.clock(), last: null, raf: 0, shown: 0, lost: 0, since: 0, waits: true, over: false };
+    phSay('On your iPhone', 'Open the Control Centre (swipe down from the top right), press Screen Mirroring (the two rectangles), and choose “Helium”.', el('p', 'set-hint', 'It is not in the list? Both need the same Wi-Fi, and Windows has to let uxplay-windows through the firewall. Turning the phone’s Wi-Fi off and on makes it look again.'));
+    try { await api.phoneStart((bytes) => { if (!run.over) phTake(run, bytes); }); } catch (e) { if (!run.over) { phEnd(); phSay('It could not start', ofSay(e), phAgain()); } return; }
+    if (run.over) { api.phoneStop().catch(() => {}); return; }
+    clearInterval(phUI.tick); phUI.tick = setInterval(() => phCheck(run), 1000);
+  }
+  const phAgain = () => { const b = el('button', 'btn primary', 'Try again'); b.type = 'button'; b.onclick = () => phLook(); return b; };
+  function phTake(run, bytes) {
+    const m = Phone.read(bytes); if (!m) return;
+    if (m.words) {
+      phEnd();
+      if (m.words === 'soon') phSay('uxplay-windows is running already', 'It has to be started by Helium. Right-click its icon beside the Windows clock, choose Quit, and press Try again.', phAgain());
+      else phSay('uxplay-windows was closed', 'So nothing can come from the phone any more.', phAgain());
+      return;
+    }
+    if (m.lost) run.lost++;
+    if (m.key) {
+      const s = Phone.start(m.data);
+      if (s && (!Phone.same(s.sets, run.sets) || !run.dec)) { run.sets = s.sets; run.codec = s.codec; phDecoder(run); }
+      if (run.dec && !s) { const whole = new Uint8Array(run.sets.length + m.data.length); whole.set(run.sets); whole.set(m.data, run.sets.length); m.data = whole; }
+      if (run.dec) run.waits = false;
+    }
+    if (!run.dec || run.waits) { if (!run.since) run.since = Date.now(); return; }
+    try { run.dec.decode(new EncodedVideoChunk({ type: m.key ? 'key' : 'delta', timestamp: run.at(m.time), data: m.data })); } catch (e) { phLostIt(run, e); }
+  }
+  function phDecoder(run) {
+    if (run.dec && run.dec.state !== 'closed') run.dec.close();
+    run.dec = null;
+    const dec = new VideoDecoder({ output: (f) => { if (run.over || run.dec !== dec) { f.close(); return; } if (run.last) run.last.close(); run.last = f; if (!run.raf) run.raf = requestAnimationFrame(() => phDraw(run)); }, error: (e) => { if (run.dec === dec) phLostIt(run, e); } });
+    try { dec.configure({ codec: run.codec, optimizeForLatency: true }); run.dec = dec; } catch (e) { console.warn('phone', e); phSay('This picture cannot be shown', `The web view does not know ${run.codec}.`, phAgain()); }
+  }
+  // the decoder gave up: it can only go on with a picture that needs none before it
+  function phLostIt(run, e) { console.warn('phone', e); if (run.dec && run.dec.state !== 'closed') { try { run.dec.close(); } catch { /* closed */ } } run.dec = null; run.waits = true; run.since = Date.now(); }
+  function phDraw(run) {
+    run.raf = 0; const f = run.last; run.last = null; if (!f) return;
+    if (run.over || !phUI.box) { f.close(); return; }
+    const w = f.displayWidth, h = f.displayHeight, turned = run.canvas.width !== w || run.canvas.height !== h; if (turned) { run.canvas.width = w; run.canvas.height = h; }
+    run.g.drawImage(f, 0, 0, w, h); f.close(); run.since = 0;
+    if (!run.shown++) { const body = phUI.box.querySelector('.ph-body'); body.removeAttribute('role'); body.replaceChildren(run.canvas); phUI.box.classList.add('live'); }
+    if (turned) phPlace();
+  }
+  /** Once a second: a picture that does not come back by itself is said in words, not left standing. */
+  function phCheck(run) {
+    if (run.over || !phUI.box) return;
+    phUI.box.classList.toggle('hid', PV.on);
+    const lost = run.since && Date.now() - run.since > PH_WAIT_MS && (!run.dec || run.waits || run.dec.decodeQueueSize > PH_BUSY); let note = phUI.box.querySelector('.ph-note');
+    if (lost && !note) { note = el('p', 'ph-note', 'A part went missing on the way. On the iPhone: Screen Mirroring › Stop, then choose “Helium” again.'); note.setAttribute('role', 'alert'); phUI.box.append(note); } else if (!lost && note) note.remove();
+  }
+  function phEnd() {
+    clearInterval(phUI.tick); phUI.tick = 0; const run = phUI.run; phUI.run = null; if (phUI.box) { phUI.box.classList.remove('live', 'hid'); const n = phUI.box.querySelector('.ph-note'); if (n) n.remove(); }
+    if (!run) return; run.over = true; cancelAnimationFrame(run.raf); if (run.last) { run.last.close(); run.last = null; }
+    if (run.dec && run.dec.state !== 'closed') { try { run.dec.close(); } catch { /* closed by itself */ } } run.dec = null; run.canvas.width = run.canvas.height = 0;
+    if (api && api.phoneStop) api.phoneStop().catch((e) => console.warn('phone stop', e));
+  }
+  function phClose() { phEnd(); if (phUI.box) { phUI.box.remove(); phUI.box = null; } }
+
+  // ----- the panel -----
+  /** Its place and size, inside the window; the picture keeps its shape. */
+  function phPlace() {
+    const box = phUI.box; if (!box) return; const p = phPrefs(), c = phUI.run && phUI.run.shown ? phUI.run.canvas : null;
+    const big = box.classList.contains('big'), head = 34, top = big ? 0 : 60, W = innerWidth - (big ? 0 : 24), H = innerHeight - top - head - (big ? 0 : 16);
+    const long = Math.max(PH_MIN, p.size || PH_W * 2), want = c ? Phone.fit(c.width, c.height, big ? W : Math.min(W, long), big ? H : Math.min(H, long)) : { w: Math.min(W, 380), h: 0 };
+    box.style.width = big ? '' : `${want.w}px`; box.querySelector('.ph-body').style.height = c ? `${big ? H : want.h}px` : '';
+    if (c) { c.style.width = `${want.w}px`; c.style.height = `${want.h}px`; }
+    if (big) { box.style.left = box.style.top = ''; return; }
+    const w = box.offsetWidth, h = box.offsetHeight, x = Number.isFinite(p.x) ? p.x : innerWidth - w - 28, y = Number.isFinite(p.y) ? p.y : 70;
+    box.style.left = `${Math.max(6, Math.min(innerWidth - w - 6, x))}px`; box.style.top = `${Math.max(top - 6, Math.min(Math.max(top - 6, innerHeight - h - 6), y))}px`;
+  }
+  function phKeep(patch) { state.settings.phone = { ...phPrefs(), ...patch }; save({ quiet: true }); }
+  function phMove(head, grip) {
+    const drag = (node, begin, move, end) => {
+      node.addEventListener('pointerdown', (e) => {
+        if (e.button || e.target.closest('button') || phUI.box.classList.contains('big')) return; e.preventDefault(); node.setPointerCapture(e.pointerId); const at = begin(e);
+        const go = (m) => move(m, at), done = () => { node.removeEventListener('pointermove', go); for (const t of ['pointerup', 'pointercancel']) node.removeEventListener(t, done); if (phUI.box) end(); };
+        node.addEventListener('pointermove', go); for (const t of ['pointerup', 'pointercancel']) node.addEventListener(t, done);
+      });
+    };
+    let now = {};
+    drag(head, (e) => ({ dx: e.clientX - phUI.box.offsetLeft, dy: e.clientY - phUI.box.offsetTop }), (m, at) => { now = { x: m.clientX - at.dx, y: m.clientY - at.dy }; state.settings.phone = { ...phPrefs(), ...now }; phPlace(); }, () => phKeep(now));
+    drag(grip, (e) => ({ x: e.clientX, y: e.clientY, s: Math.max(phUI.box.offsetWidth, phUI.box.querySelector('.ph-body').offsetHeight) }), (m, at) => { now = { size: Math.round(Math.max(PH_MIN, at.s + Math.max(m.clientX - at.x, m.clientY - at.y))) }; state.settings.phone = { ...phPrefs(), ...now }; phPlace(); }, () => phKeep(now));
+  }
+  function phBig(on = !phUI.box.classList.contains('big')) { phUI.box.classList.toggle('big', on); phPlace(); }
+  function phShot(e) {
+    const run = phUI.run; if (!run || !run.shown) return void toast('There is no picture yet.');
+    if (PV.on) return void toast('That is hidden while Private is on.', undefined, { safe: true });
+    const url = run.canvas.toDataURL('image/png'), r = e.currentTarget.getBoundingClientRect(); // as it is at this moment, not when the menu is pressed
+    showMenu(r.left, r.bottom + 4, [{ label: 'Save this picture…', fn: () => api.saveFile({ name: `iPhone ${stampName()}.png`, dataUrl: url }).then((ok) => ok && toast('Saved.')).catch((x) => toast(ofSay(x))) }, { label: 'Copy this picture', fn: () => api.copyImage(url.split(',')[1]).then(() => toast('Copied.')).catch((x) => toast(ofSay(x))) }]);
+  }
+  function wirePhone() {
+    if (!api || !api.phoneStop || PANE) return;
+    api.phoneStop().catch(() => {}); // one left over from before this page was loaded again (a lock, a restore)
+    window.addEventListener('resize', phPlace);
+  }
+  window.heliumDiagnostics.phone = () => ({ open: !!phUI.box, decoder: typeof VideoDecoder !== 'undefined', st: phUI.st, shown: phUI.run ? phUI.run.shown : 0, lost: phUI.run ? phUI.run.lost : 0, codec: phUI.run ? phUI.run.codec : '', size: phUI.run ? [phUI.run.canvas.width, phUI.run.canvas.height] : [] });
+  // ---------- the narrator (3.8, decision 080) ----------
+  // A voice that now and then remarks on what happens here. What it says and when it may is in narrator.js (pure); the
+  // sounds were made beforehand and come with Helium (narrator.rs), so nothing is sent and nothing has to be worked out.
+  // The rest of Helium only says what happened: nar('done'). A remark that cannot be made now is never made later.
+  // Ownership: one sound and one object URL while it speaks, and a timer that looks every quarter of a second whether it
+  // has to stop; one slow timer (NAR_TICK_MS) while it is on. All of it is let go by narHush() and narApply().
+  const NAR_TICK_MS = 20000, NAR_WATCH_MS = 250;
+  const NAR_BREATH_MS = 1100; // after something happened, before a word is said: whoever types on is left alone
+  const NAR_TYPED_MS = 5000; // no typing for this long before it speaks by itself
+  const NAR_ALERT_MS = 12000; // a reminder that has just come has the floor; one that is left lying there has not
+  const NAR_START_MS = 6000; // after Helium has opened
+  const NAR_DUCK = 0.3; // how loud other sounds are while it speaks
+  const NAR_IDLE = 10 * MIN, NAR_HOUR = 60 * MIN, NAR_STILL_HERE = 4 * MIN, NAR_BLANK = 10 * MIN;
+  const narUI = { sound: null, url: '', line: null, watch: 0, tick: 0, wait: 0, run: 0, key: 0, alert: 0, at: 0, mode: '', idled: false, done: { day: '', n: 0 }, blank: 0, night: '', test: null, log: [],
+    again: Narrator.counter(4, 3 * MIN), later: Narrator.counter(3, 60 * 24 * 3600e3) };
+  const NAR_HELLO = ['morning', 'afternoon', 'evening'];
+  const narNow = () => (narUI.test && narUI.test.at ? new Date(narUI.test.at) : new Date()); // the in-app tests bring their own clock
+  const narSince = (t) => { const d = Date.now() - t; return d >= 0 ? d : Infinity; }; // the clock was set back: long ago, not for ever "just now"
+  const NAR = () => Narrator.clean(state.settings.narrator);
+  function narKeep(patch) { state.settings.narrator = { ...NAR(), ...patch }; save({ quiet: true }); }
+
+  /** What must never be talked into; it also ends a remark that has begun. '' when there is nothing. */
+  function narBusy() {
+    const media = [...document.querySelectorAll('video, audio')].some((m) => m !== narUI.sound && !m.paused && !m.muted && !m.ended && m.volume > 0);
+    return PV.on ? 'private' : lockUI.st && lockUI.st.locked ? 'locked' : boxUI.open.size ? 'a lock is open'
+      : voice || cap.stream || sttUI.job === 'dictate' ? 'recording' : ra.bar ? 'reading aloud' : media ? 'a film or sound'
+        : document.body.classList.contains('of-show') ? 'presenting' : document.body.classList.contains('stage') || state.mode === 'watch' ? 'watching' : phUI.box ? 'the phone is shown'
+          : ringing || narSince(narUI.alert) < NAR_ALERT_MS ? 'an alarm or reminder' : FOCUS().running && FOCUS().phase === 'work' ? 'focus time' : appIsFullscreen() ? 'full screen' : '';
+  }
+  // these only keep it from beginning
+  const narAway = () => (narUI.test ? '' : document.hidden || !document.hasFocus() ? 'nobody is looking' : '');
+
+  /** Something happened. `key` is for what only counts when it is repeated (a task put off, a section opened). */
+  function nar(when, key = '') {
+    if (PANE) return paneAsk('nar', when, key);
+    const s = state.settings.narrator; if (!s || s.on !== true || readOnly || !api || !api.narratorLine) return undefined;
+    if (when === 'later' && !narUI.later(key, Date.now())) return undefined;
+    if (when === 'done') { const d = today(); if (narUI.done.day !== d) narUI.done = { day: d, n: 0 }; if (++narUI.done.n === 10) when = 'ten'; }
+    return narMaybe(when, true);
+  }
+  /** Says something about `when`, if nothing is against it. `fresh`: it has only just happened, so a moment is waited. */
+  function narMaybe(when, fresh) {
+    const why = () => Narrator.whyNot(NAR(), when, narNow(), narBusy() || narAway()), no = why(), began = Date.now();
+    narNote(when, no); if (no || narUI.line || narUI.wait) return false;
+    narUI.wait = setTimeout(async () => {
+      let still = why() || (narSince(narUI.key) < (fresh ? narSince(began) : NAR_TYPED_MS) ? 'typing' : '');
+      if (!still) { try { if (await api.narratorCall()) still = 'a call'; } catch { /* not known: as if there were none */ } }
+      narUI.wait = 0; still = still || why(); narNote(when, still);
+      if (!still) { const s = NAR(), line = Narrator.pick(s.said, when, narUI.test && narUI.test.random || Math.random); if (line) { const day = R.fmtDate(narNow()); if (when === 'late') narUI.night = day; narKeep({ said: Narrator.remember(s.said, line), last: narNow().getTime(), ...(NAR_HELLO.includes(when) ? { day } : {}) }); narSay(line); } }
+    }, fresh ? NAR_BREATH_MS : 0);
+    return true;
+  }
+  function narNote(when, why) { narUI.log.push(`${when}: ${why || 'yes'}`); if (narUI.log.length > 40) narUI.log.shift(); }
+
+  /** Says a line at once. `voice` tries another one. */
+  async function narSay(line, voice) {
+    narHush(); const run = ++narUI.run, s = NAR(); narUI.line = line;
+    let blob = null; try { blob = await api.narratorLine(voice || s.voice, line.id); } catch (e) { console.warn('narrator', e); }
+    if (run !== narUI.run) return;
+    if (!blob) { narHush(); if (voice) toast('The narrator’s voice could not be loaded.'); return; }
+    const sound = new Audio(); narUI.sound = sound; narUI.url = URL.createObjectURL(blob); sound.volume = s.volume; sound.src = narUI.url;
+    const end = () => { if (run === narUI.run) narHush(); };
+    sound.onended = end; sound.onerror = end;
+    if (s.words) narWords(line.text);
+    narDuck(true);
+    const born = performance.now(); let at = -1, moved = born;
+    narUI.watch = setInterval(() => {
+      const now = performance.now(); if (sound.currentTime !== at) { at = sound.currentTime; moved = now; }
+      if ((!voice && narBusy()) || (voice && PV.on) || sound.ended || now - moved > 3000 || now - born > 60000) end(); // no sound device: the words do not stay for ever
+    }, NAR_WATCH_MS);
+    sound.play().catch((e) => { if (e.name !== 'AbortError') { console.warn('narrator', e); if (!s.words) end(); } });
+  }
+  function narWords(text) {
+    const box = el('div', 'nar-say'), p = el('p', null, text), x = el('button', 'icon-btn'); x.type = 'button'; x.append(icon('x', 14)); x.setAttribute('aria-label', 'Silence the narrator (Esc)'); x.title = 'Silence (Esc)'; x.onclick = narHush;
+    box.append(p, x); document.body.append(box);
+    const dock = $('#view .dock'), top = dock && dock.offsetHeight ? dock.getBoundingClientRect().top : 0; if (top) box.style.bottom = `${Math.round(innerHeight - top + 14)}px`; // above the Dock, not over it
+  }
+  /** Silent at once, and everything of the remark let go. */
+  function narHush() {
+    clearInterval(narUI.watch); clearTimeout(narUI.wait); narUI.watch = narUI.wait = 0; narUI.run++; narUI.line = null;
+    if (narUI.sound) { narUI.sound.onended = narUI.sound.onerror = null; narUI.sound.pause(); narUI.sound.removeAttribute('src'); narUI.sound = null; narDuck(false); }
+    if (narUI.url) { URL.revokeObjectURL(narUI.url); narUI.url = ''; }
+    document.querySelectorAll('.nar-say').forEach((n) => n.remove());
+  }
+  // the music, YouTube and the ambient sounds, softer while it speaks and then as they were set
+  function narDuck(on) {
+    const k = on ? NAR_DUCK : 1;
+    try { Music.setVolume(state.settings.musicVolume * k); if (yt.item) ytSend('setVolume', [Math.round(ytVolume() * k)]); if (amb.ctx && amb.master && !amb.held.size && !amb.fading) amb.master.gain.setTargetAtTime(ambMix().master * k, amb.ctx.currentTime, 0.12); } catch (e) { console.warn('narrator', e); }
+  }
+
+  // ----- what is only seen by looking now and then -----
+  function narMode(m) {
+    if (PANE) return; const now = Date.now(); if (narUI.mode !== m) { narUI.mode = m; narUI.at = now; }
+    if (m !== 'desktop' && NAR().on && narUI.again(m, now)) nar('again');
+  }
+  function narTick() {
+    const s = NAR(); if (!s.on) return undefined; if (narAway()) { narUI.at = Date.now(); return undefined; } // an hour counts only while Helium is in front
+    const at = narNow(), now = Date.now(), quiet = Math.min(narSince(lockUI.last || 0), narSince(narUI.key)), day = R.fmtDate(at);
+    if (s.day !== day && at.getHours() >= 5) return narMaybe(Narrator.greeting(at.getHours()), false); // once a day
+    if (at.getHours() < 5 && narUI.night !== day && quiet < NAR_STILL_HERE) return narMaybe('late', false);
+    if (quiet < NAR_IDLE) narUI.idled = false;
+    else if (!narUI.idled) { narUI.idled = true; return narMaybe('idle', false); }
+    const title = $('#view .doc-title'), body = title && $('#view .doc-body, #view .rt-body, #view [contenteditable="true"]');
+    if (title && title.value.trim() && body && !body.textContent.trim() && !body.querySelector('img, table')) { narUI.blank = narUI.blank || now; if (now - narUI.blank > NAR_BLANK) { narUI.blank = now + NAR_HOUR; return narMaybe('title', false); } } else narUI.blank = 0;
+    if (now - narUI.at > NAR_HOUR && quiet < NAR_STILL_HERE && !['desktop', 'settings'].includes(state.mode)) { narUI.at = now; return narMaybe('hour', false); }
+    return undefined;
+  }
+  /** After a change of the settings: its timer runs only while it is on. */
+  function narApply() {
+    if (PANE) return; const on = NAR().on && !!api && !!api.narratorLine;
+    if (on && !narUI.tick) { narUI.at = Date.now(); narUI.mode = state.mode; narUI.tick = setInterval(narTick, NAR_TICK_MS); }
+    if (!on) { clearInterval(narUI.tick); narUI.tick = 0; narHush(); }
+  }
+  function narSet(patch) { narKeep(patch); narApply(); if (state.mode === 'settings') render(); ccPaint(); }
+  /** Lets a voice be heard, whatever the time and however often. Not while Private is on. */
+  function narTry(voice = NAR().voice) { if (PV.on) return void toast('The narrator is silent while Private is on.', undefined, { safe: true }); narSay(Narrator.byId.get(voice === NAR().voice && NAR().on ? 'morning-1' : 'intro-1'), voice); }
+  function narSwitch(on = !NAR().on) {
+    if (PANE) return paneAsk('narSwitch', on);
+    narSet({ on, ...(on ? { last: narNow().getTime(), day: R.fmtDate(narNow()) } : {}) }); // the introduction is the first remark
+    if (on && !PV.on) narSay(Narrator.byId.get('intro-1'), NAR().voice); // asked for, so only Private stops it
+    return undefined;
+  }
+  function narSettingsRows() {
+    if (!api || !api.narratorLine) return []; const s = NAR(), hours = Array.from({ length: 24 }, (_, h) => { const v = `${String(h).padStart(2, '0')}:00`; return [v, state.settings.h12 ? `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}` : v]; });
+    const pick = (key, label, options, hint) => ({ label, hint, options, get: () => NAR()[key], set: (v) => narSet({ [key]: v }) });
+    return [
+      { label: 'Narrator', hint: 'A dry, calm voice that remarks on what happens here, now and then. Works offline. It never says a name or a title, and is silent with Private on, while a lock is open, in calls (seen on Windows only), with films, Read aloud, presenting, focus time, full screen, and while you type. Esc silences it', options: [[false, 'Off'], [true, 'On']], get: () => NAR().on, set: (v) => narSwitch(v) },
+      { label: 'Its voice', hint: (Narrator.VOICES.find((v) => v.id === s.voice) || {}).who, options: Narrator.VOICES.map((v) => [v.id, `${v.name} (${v.who.split(',')[0].toLowerCase()})`]), get: () => NAR().voice, set: (v) => { narSet({ voice: v }); narTry(v); } },
+      { label: 'Hear it', hint: 'One line in the voice chosen above', button: 'Play', action: () => narTry() },
+      ...(s.on ? [pick('often', 'How often', Object.entries(Narrator.OFTEN).map(([id, o]) => [id, `${o.name} (at most every ${o.gap} minutes)`])),
+        pick('volume', 'How loud', [[0.35, 'Soft'], [0.6, 'Medium'], [0.8, 'Normal'], [1, 'Loud']], 'Music goes down while it speaks'),
+        pick('words', 'Show its words', [[true, 'Yes'], [false, 'No']], 'At the bottom of the window while it speaks'),
+        pick('night', 'Quiet hours', [[false, 'None'], [true, 'Silent for a part of the day']]),
+        ...(s.night ? [pick('from', 'Silent from', hours), pick('to', 'Until', hours)] : [])] : []),
+    ];
+  }
+  function wireNarrator() {
+    if (PANE) return;
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (narUI.line) narHush(); } else if (e.key.length === 1 || e.key === 'Backspace') narUI.key = Date.now(); }, { capture: true, passive: true });
+    narApply();
+    setTimeout(() => {
+      const v = upd.about ? upd.about.version : '', s = NAR(); if (!s.on || !v) return; const was = s.version; if (was !== v) narKeep({ version: v });
+      if (was && was !== v) narMaybe('updated', false); else narTick();
+    }, NAR_START_MS);
+  }
+  window.heliumDiagnostics.narrator = () => ({ ...NAR(), speaking: narUI.line ? narUI.line.id : '', sound: !!narUI.sound, at: narUI.sound ? narUI.sound.currentTime : 0, url: !!narUI.url, watch: !!narUI.watch, tick: !!narUI.tick, busy: narBusy(), log: [...narUI.log] });
+  window.heliumDiagnostics.narratorDo = (what, ...a) => ({ test: (t) => { narUI.test = t; }, set: narSet, nar, tick: narTick, hush: narHush, priv: pvSet, alert: () => { narUI.alert = Date.now(); }, idle: () => { lockUI.last = narUI.key = Date.now() - NAR_IDLE - 1000; } })[what](...a);
   // ---------- Watch (2.8, collections and sleep in 2.9): sites you add yourself, each a real browser view ----------
   // Nothing is preset or suggested; the list starts empty. Each open tab is a child webview that
   // Rust lays over the .watch-stage box (watch.rs): its pages get no access to Helium, keep their
@@ -29780,12 +30864,12 @@ boxplot(len ~ dose, data = ToothGrowth)
   }
   // may this be given out? (the hide-list is applied whether or not Private is on)
   const asstShare = {
-    ev: (e) => !e.sensitive && !e.locked && !pvAlways(() => pvGoneEv(e)) && !(e.board && (findBoard(e.board) || {}).sensitive),
-    note: (n) => !n.sensitive && !n.locked && !n.kind && !pvAlways(() => pvGoneNote(n)),
-    post: (p) => !p.sensitive && !p.locked && !pvAlways(() => pvGonePost(p)),
-    page: (p) => !p.sensitive && !p.locked && !pvAlways(() => pvGonePage(p)),
-    lib: (x) => !x.sensitive && !x.locked && !pvAlways(() => pvGoneLib(x)),
-    board: (b, w) => !b.sensitive && !pvAlways(() => pvGoneBoard(b, w)),
+    ev: (e) => !boxHas(e.id) && !e.sensitive && !e.locked && !pvAlways(() => pvGoneEv(e)) && !(e.board && (findBoard(e.board) || {}).sensitive),
+    note: (n) => !boxHas(n.id) && !n.sensitive && !n.locked && !n.kind && !pvAlways(() => pvGoneNote(n)),
+    post: (p) => !boxHas(p.id) && !p.sensitive && !p.locked && !pvAlways(() => pvGonePost(p)),
+    page: (p) => !boxHas(p.id) && !p.sensitive && !p.locked && !pvAlways(() => pvGonePage(p)),
+    lib: (x) => !boxHas(x.id) && !x.sensitive && !x.locked && !pvAlways(() => pvGoneLib(x)),
+    board: (b, w) => !boxHas(b.id) && !boxHas(w && w.id) && !b.sensitive && !pvAlways(() => pvGoneBoard(b, w)),
   };
   const asstStr = (v, max) => (typeof v === 'string' ? [...v].filter((ch) => { const c = ch.charCodeAt(0); return c >= 32 || c === 9 || c === 10 || c === 13; }).join('').trim().slice(0, max) : '');
   const asstDay = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(R.parse(v).getTime()) ? v : null);
@@ -30246,7 +31330,7 @@ boxplot(len ~ dose, data = ToothGrowth)
   }
   // may an item of this kind be given out? The answer is the same whether or not Private is on.
   function asstShared(kind, it, d) {
-    if (!it) return false;
+    if (!it || boxHas(it.id)) return false; // it has a lock of its own: never, open or not
     const gone = (...a) => pvAlways(() => pvGone(...a));
     switch (kind) {
       case 'event': case 'task': case 'card': case 'milestone': return asstShare.ev(it);
@@ -30255,7 +31339,7 @@ boxplot(len ~ dose, data = ToothGrowth)
       case 'board': return asstShare.board(it, (d.workspaces.find((w) => w.boards.some((b) => b.id === it.id)) || null));
       case 'list': { const w = d.workspaces.find((x) => x.boards.some((b) => b.lists.includes(it))); return !!w && asstShare.board(w.boards.find((b) => b.lists.includes(it)), w); }
       case 'page': return asstShare.page(it);
-      case 'page_column': { const w = d.workspaces.find((x) => (x.docColumns || []).includes(it)); return !!w && !pvAlways(() => pvGoneWs(w)); }
+      case 'page_column': { const w = d.workspaces.find((x) => (x.docColumns || []).includes(it)); return !!w && !boxHas(w.id) && !pvAlways(() => pvGoneWs(w)); }
       case 'sticky_note': return asstShare.note(it);
       case 'note_link': return [it.from, it.to].every((id) => { const n = d.notes.find((x) => x.id === id); return n && asstShare.note(n); });
       case 'life_note': return asstShare.post(it);
@@ -30579,7 +31663,7 @@ boxplot(len ~ dose, data = ToothGrowth)
   const SPLIT_MODES = ['desktop', 'calendar', 'boards', 'notes', 'library', 'office', 'lab', 'portfolio', 'watch', 'settings'];
   // the data every part shares with the host, by reference
   const SPLIT_SHARED = ['events', 'categories', 'workspaces', 'pages', 'notes', 'links', 'alarms', 'reminders', 'strokes', 'stopwatch', 'weather', 'online', 'library', 'life', 'flash', 'focus', 'focusLog',
-    'lit', 'downloads', 'seqRuns', 'lab', 'habits', 'templates', 'folios', 'sheets', 'desktop', 'settings', 'hideUncat'];
+    'lit', 'downloads', 'seqRuns', 'lab', 'habits', 'templates', 'folios', 'boxes', 'sheets', 'desktop', 'settings', 'hideUncat'];
   // where a section was, kept with the host so a part opens where you left that section
   const SPLIT_PLACE = { calendar: ['view', 'tab'], boards: ['boardId', 'projectId', 'projTab'], notes: ['notesView'] };
   const SPLIT_DRAG_PX = 7; // how far a press moves before it is a drag
@@ -31014,8 +32098,8 @@ boxplot(len ~ dose, data = ToothGrowth)
   // part asks for them
   const SPLIT_RUN = {
     openWidgets, closeWidgets, openTaskManager, openMission, ccOpen, openAlarms, openMusic, musicToggle, openReminders, openCalc, openPalette, agendaOpen, openQuick, yrOpen, undo, redo, flushSave, lockNowAction, petReact, petApply,
-    labSchedule, labTimersStart, seqSchedule, gmailSchedule, applySettings, pvSet, pvToggle, appFullscreen, checkReminders, splitBack, splitMenu,
-    seen: () => { lockUI.last = Date.now(); },
+    labSchedule, labTimersStart, seqSchedule, gmailSchedule, applySettings, pvSet, pvToggle, appFullscreen, checkReminders, splitBack, splitMenu, boxNew, boxAsk, boxMenu, boxRekey, boxFace, boxShutAll, phOpen, nar, narSwitch,
+    seen: (ev) => { lockUI.last = Date.now(); if (ev === 'keydown') narUI.key = lockUI.last; },
     // a press inside a part is a press outside whatever this page has open: the clock, music, Widgets
     outside: () => { for (const type of ['pointerdown', 'mousedown']) $('#view').dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); },
   };
@@ -31052,6 +32136,7 @@ boxplot(len ~ dose, data = ToothGrowth)
       take: (id, label) => { for (const p of splitUI.parts) if (p && p.pane && p.id !== id) p.pane.lost(label); },
       keepTabs: (t) => watchTakeOver(t),
       lock: () => lockUI.st,
+      boxes: () => boxUI,
       readOnly: () => readOnly,
     };
   }
@@ -31115,7 +32200,7 @@ boxplot(len ~ dose, data = ToothGrowth)
     document.body.classList.add('pane');
     document.addEventListener('focusout', () => { if (paneUI.dirty) paneRedraw(); });
     // being used here counts as using Helium (the workspace lock's timer), and closes the host's menus
-    for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, () => paneAsk('seen'), { capture: true, passive: true });
+    for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, () => paneAsk('seen', ev), { capture: true, passive: true });
     document.addEventListener('pointerdown', () => paneAsk('outside'), true);
     HOST.ready(PANE, {
       adopt: (refs) => { Object.assign(state, refs); dataVersion++; memo.clear(); paneRedraw(); },
@@ -31989,7 +33074,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   // The living wallpaper's clock: wherever it can be seen, and motion is allowed. Nothing
   // you do stops it, another window neither (it may be beside Helium, or be a dialog of Helium's own). Stage and the lock screen cover it whole,
   // and an open Office file leaves only its edge: there it stands still, so that all of the machine is there for the file (3.7.4).
-  const wallFront = () => !!wall.box && wall.box.isConnected && !document.hidden && !calmMotion() && !document.querySelector('body.stage, body.of-open, .lock-screen');
+  const wallFront = () => !!wall.box && wall.box.isConnected && !document.hidden && !calmMotion() && !document.querySelector('body.stage, body.of-open, .lock-screen') && !arPlaysLarge(); // a game played large covers it: all of the PC is for the game
   const wallMoves = () => !!wall.gl && ['live', 'video'].includes(wallBg().kind) && wallFront();
   function wallRun() {
     clearInterval(wall.day);
@@ -33395,6 +34480,8 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
     wall: 'M3.500 16c2.500 0 2.500-2 5-2s2.500 2 5 2 2.500-2 5-2 2 1 2 1M3.500 11c2.500 0 2.500-2 5-2s2.500 2 5 2 2.500-2 5-2 2 1 2 1',
     mission: 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z', split: 'M4 5h16v14H4zM12 5v14', shot: 'M4 8h4l1.500-2h5L16 8h4v11H4zM12 10.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
     quick: 'M5 19l1-4L16 5l3 3L9 18zM14 7l3 3', calc: 'M6 4h12v16H6zM9 7.500h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01', task: 'M4 5h16v14H4zM7 15l3-4 2.500 3L15 9l2 3', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
+    phone: 'M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15A1.500 1.500 0 0 1 16 21H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3zM11 5.500h2M10.500 18.500h3',
+    voice: 'M4 5h16v11h-8l-4 4v-4H4zM8 9h8M8 12.500h5',
     clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.500l3 2',
   };
   function ccIcon(id) {
@@ -33430,6 +34517,7 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
       sw('notify', 'bell', 'Notifications', s.notify ? 'On' : 'Silent', !!s.notify, () => set('notify', !s.notify)),
       sw('full', 'full', 'Full screen', appIsFullscreen() ? 'On' : 'Off', appIsFullscreen(), () => { appFullscreen(!appIsFullscreen()); setTimeout(ccPaint, 300); }),
       sw('wall', 'wall', 'Living wallpaper', live ? Wall.nameOf(wallBg().live, wallLight()) : 'Off', live, () => { const bg = wallBg(); if (live) setDeskBg({ kind: s.deskBgWas || 'default' }); else { s.deskBgWas = bg.kind; setDeskBg({ kind: 'live' }); } if (state.mode === 'desktop') renderDesktop(); ccPaint(); }));
+    if (api && api.narratorLine) switches.append(sw('narrator', 'voice', 'Narrator', NAR().on ? Narrator.OFTEN[NAR().often].name : 'Off', NAR().on, () => narSwitch()));
     // the focus timer
     const f = FOCUS(), idle = f.phase === 'idle';
     const go = el('button', 'cc-round'); go.type = 'button'; go.dataset.cc = 'focus'; go.append(icon(f.running ? 'pause' : 'play', 18));
@@ -33470,6 +34558,7 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
     act('calc', 'calc', 'Calculator', () => openCalc(true));
     act('clock', 'clock', 'Alarms', () => openAlarms(true, 'alarms'));
     act('task', 'task', taskManagerName(), () => openTaskManager());
+    if (api && api.phoneStatus) act('phone', 'phone', 'iPhone screen', () => phOpen());
     act('lock', 'lock', 'Lock Helium', () => lockNowAction());
     // the sheet behind the tiles (#cc-pop::before) does not scroll: only .cc-scroll does. So the blur stays as it is while
     // the tiles move (3.7.2)
@@ -34110,20 +35199,46 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
     g.append(hand('f-h', 100, 52, 43200, (h % 12) * 3600 + m * 60 + sec), hand('f-m', 100, 22, 3600, m * 60 + sec), SVG('circle', { cx: 100, cy: 100, r: 6, class: 'f-hub' }), hand('f-s', 118, 14, 60, sec), SVG('circle', { cx: 100, cy: 100, r: 3.4, class: 'f-pin' }));
     return g;
   }
-  function digitalFace() {
-    const n = el('div', 'face-dig'), now = new Date();
-    n.append(el('b', null, R.pad(now.getHours() % (state.settings.h12 ? 12 : 24) || (state.settings.h12 ? 12 : 0))), el('b', 'dim', R.pad(now.getMinutes())), el('span', null, now.toLocaleDateString(undefined, { weekday: 'long' })));
+  function digitalFace(tz) {
+    const n = el('div', 'face-dig'), h12 = state.settings.h12, b = el('b'), m = el('b', 'dim'), d = el('span');
+    n.append(b, m, d);
+    // one timeout to the next minute, for as long as it is on screen
+    const paint = () => {
+      const now = new Date(), p = new Intl.DateTimeFormat('en-GB', { ...(tz ? { timeZone: tz } : {}), hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(now), at = (k) => Number((p.find((x) => x.type === k) || {}).value) || 0, h = at('hour');
+      b.textContent = R.pad(h12 ? h % 12 || 12 : h); m.textContent = R.pad(at('minute')); d.textContent = now.toLocaleDateString(undefined, { ...(tz ? { timeZone: tz } : {}), weekday: 'long' });
+      setTimeout(() => { if (n.isConnected) paint(); }, 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 50);
+    };
+    paint();
     return n;
   }
-  // press it for the next face
-  function clockWidget() {
-    const b = el('button', 'wg wg-sq wg-clock'), f = faceNow();
-    b.type = 'button'; b.dataset.wg = 'clock';
-    b.title = `${FACES.find(([k]) => k === f)[1]} · click for another face`; b.setAttribute('aria-label', `Clock, ${b.title}`);
-    b.append(f === 'digital' ? digitalFace() : clockFace(f));
-    b.onclick = () => { state.settings.clockFace = FACES[(FACES.findIndex(([k]) => k === f) + 1) % FACES.length][0]; save(); const again = clockWidget(); b.replaceWith(again); again.focus(); if (state.mode === 'desktop' && !$('#widgets').hidden) renderDesktop(); };
+  /**
+   * One clock: a press shows the next face, a right-click all of them. Each clock keeps its own face:
+   * settings.clockFace for the time here, settings.cityFaces[place] for the others.
+   * `place` is a key of settings.worldClocks ("Oslo|Europe/Oslo"), left out for the time here.
+   */
+  function clockWidget(place) {
+    const [name, tz] = place ? place.split('|') : ['Clock'], f = place ? cityFace(place) : faceNow();
+    const b = el('button', 'wg wg-sq wg-clock');
+    b.type = 'button'; if (place) b.dataset.place = place; else b.dataset.wg = 'clock';
+    b.title = `${FACES.find(([k]) => k === f)[1]} · click for another face, right-click to choose`; b.setAttribute('aria-label', `${name}, ${b.title}`);
+    b.append(f === 'digital' ? digitalFace(tz) : clockFace(f, tz));
+    const show = (face) => {
+      if (place) state.settings.cityFaces = { ...(state.settings.cityFaces || {}), [place]: face }; else state.settings.clockFace = face;
+      save(); const again = clockWidget(place); b.replaceWith(again); again.focus(); if (state.mode === 'desktop' && !$('#widgets').hidden) renderDesktop();
+    };
+    b.onclick = () => show(FACES[(FACES.findIndex(([k]) => k === f) + 1) % FACES.length][0]);
+    b.oncontextmenu = (e) => {
+      if (b.inert || widgetEdit) return;
+      e.preventDefault(); e.stopPropagation();
+      const at = b.getBoundingClientRect(), all = state.settings.worldClocks || [], i = all.indexOf(place);
+      // the places that are saved but not shown change places with this one
+      const others = i < 0 ? [] : all.slice(CARD_CITIES).map((k) => ({ label: `Show ${k.split('|')[0]} here`, fn: () => { state.settings.worldClocks = all.map((x) => (x === place ? k : x === k ? place : x)); save(); renderDesktop(); } }));
+      showMenu(e.clientX || at.left + 20, e.clientY || at.top + 20, [...FACES.map(([k, label]) => ({ label: `${label}${k === f ? '  ✓' : ''}`, fn: () => show(k) })), null, ...others, { label: 'Add or remove places…', fn: () => { closeWidgets(); openAlarms(true, 'world'); } }]);
+    };
     return b;
   }
+  const CARD_CITIES = 3; // places beside the time here on the Desktop's card
+  const cityFace = (place) => { const f = (state.settings.cityFaces || {})[place]; return FACES.some(([k]) => k === f) ? f : 'lines'; };
   // day of the week, a big number, and what is on
   function dayWidget() {
     const b = el('button', 'wg wg-sq wg-day'), now = new Date();
@@ -34206,7 +35321,7 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
 
   // ----- which widgets show, and in what order (settings.widgets: [id, …]; those left out are off) -----
   const WIDGETS = [
-    ['clock', 'Clock', clockWidget], ['day', 'Today’s date', dayWidget], ['controls', 'Controls: Wi-Fi, sound, brightness', () => sysCard('controls', 'Controls')], ['weather', 'Weather', () => weatherCard()], ['mixer', 'Sound mixer', () => sysCard('mixer', 'Sound mixer')],
+    ['clock', 'Clock', () => clockWidget()], ['day', 'Today’s date', dayWidget], ['controls', 'Controls: Wi-Fi, sound, brightness', () => sysCard('controls', 'Controls')], ['weather', 'Weather', () => weatherCard()], ['mixer', 'Sound mixer', () => sysCard('mixer', 'Sound mixer')],
     ['month', 'Month', monthWidget], ['next', 'Next up', nextWidget], ['rings', 'Battery and computer', () => sysCard('rings', '')], ['progress', 'Your day: tasks, focus, habits', progressWidget], ['world', 'World clock', () => worldFaces() || worldCardSmall()],
     ['search', 'Web search', () => webSearchCard()], ['self', 'Note to self', () => noteToSelfCard()], ['habits', 'Habits', () => habitsCard()], ['reminders', 'Reminders', () => remindersCard()], ['calc', 'Calculator', () => calcCard()],
     ['news', 'News', () => newsCard()], ['gmail', 'Gmail', () => gmailCard()], ['stt', 'Dictation', () => sttCard()], ['fidget', 'Fidget', () => fidgetCard()], ['pet', 'Pet', () => petCard()], ['games', 'Games', () => gamesCard()], ['ambient', 'Ambient sounds', () => ambientCard()],
@@ -34524,6 +35639,9 @@ vec3 afloat(vec3 w, vec2 p, float into, float ice){ return w; }`;
     if (!['off', 'mute', 'keep'].includes(state.settings.ytReroute)) state.settings.ytReroute = 'off';
     if (state.settings.ytReroute !== 'off') setTimeout(() => rerouteAutoStart(), 1500); // after WebView2 has started its audio; not after a crash
     wireLock();
+    wireBoxes();
+    wirePhone();
+    wireNarrator();
     wireOffice();
     appFullscreenInit(); // the window can already be full screen before the page draws
     labTimersStart(); // lab timers carry on; any that ended while Helium was closed are marked done

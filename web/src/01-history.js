@@ -35,6 +35,8 @@
     future = [];
   }
   const scheduleHistory = () => { if (!restoring) { clearTimeout(historyTimer); historyTimer = setTimeout(recordHistory, 450); } };
+  // Starts afresh: nothing before now can be undone (when something is locked or opened, 41c-boxes.js)
+  function historyReset() { clearTimeout(historyTimer); historyTimer = 0; past = []; future = []; pastChars = 0; present = null; recordHistory(); }
   function applySnapshot(snap) {
     restoring = true;
     // a reminder that already fired must not fire again because an older copy came back
@@ -54,7 +56,7 @@
     present = past.pop();
     pastChars -= present.snap.length;
     applySnapshot(present.snap);
-    toast('Undone. Ctrl + Y redoes it.');
+    toast('Undone. Ctrl + Y redoes it.'); nar('undo');
   }
   function redo() {
     if (PANE) return paneAsk('redo');

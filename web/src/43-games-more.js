@@ -1,51 +1,73 @@
   // ---------- the second set of games: Sudoku, Blocks, Four in a row, Words, Spot it ----------
   // Rules are in games2.js. Each is a pane of the Games card, built once with it. Results are kept
-  // in settings.games (sudokuBest, blocksBest, four, words, spotBest). Blocks runs one timer, only
-  // while it is played and can be seen; Four in a row's reply waits on one timeout.
-  const gy = { su: null, suPick: -1, suAt: 0, suEnd: 0, suTimer: 0, bl: null, blTimer: 0, blRun: false, fo: null, foTimer: 0, wo: null, woTyped: '', sp: null, spLives: 0 };
+  // in settings.games (sudokuBest, blocksBest, four, words, spotBest). Four in a row's reply waits on one timeout.
+  const gy = { su: null, suPick: -1, suNotes: false, suAt: 0, suEnd: 0, suTimer: 0, bl: null, blTimer: false, blRun: false, blAt: 0, fo: null, foTimer: 0, wo: null, woTyped: '', sp: null, spLives: 0 };
   const FOUR_THINK_MS = 250;
   const SPOT_LIVES = 3;
   const WORD_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-  const blSeen = () => gameSeen('blocks');
   const pane = (id) => { const p = el('div', 'g-pane'); p.dataset.game = id; return p; };
+  /** Lets something come to its place from `from` (a transform). */
+  const glideIn = (n, from, ms, easing = 'cubic-bezier(.2,.8,.2,1)') => { if (n && !calmMotion() && n.animate) n.animate([{ transform: from }, { transform: 'none' }], { duration: ms, easing }); };
   const fresh = (fn) => { const b = el('button', 'btn ghost wg-mini', 'New game'); b.onclick = fn; return b; };
 
   // ---- Sudoku ----
+  const SU_UNDO = 200; // steps kept for Undo
+  const SU_SAYS = { easy: 'Plenty of numbers to start from', medium: 'Fewer numbers, one step at a time', hard: 'Few numbers, still one step at a time', expert: 'Needs pairs and triples: use the notes', master: 'Needs patterns over several rows, such as an X-wing', extreme: 'Needs long chains of thought. Take your time' };
+  const suName = (l) => l[0].toUpperCase() + l.slice(1);
   function suNew(p, level) {
     clearInterval(gy.suTimer);
-    gy.su = { ...Games2.sudoku.make(level, Math.random), board: null };
+    gy.su = { ...Games2.sudoku.make(level, Math.random), board: null, notes: Array(81).fill(0), undo: [] };
     gy.su.board = [...gy.su.puzzle];
     gy.suPick = gy.su.puzzle.findIndex((v) => !v);
-    gy.suAt = Date.now(); gy.suEnd = 0;
-    gy.suTimer = setInterval(() => { if (!p.isConnected || gy.suEnd) { clearInterval(gy.suTimer); return; } suPaint(p); }, 1000);
+    gy.suAt = Date.now(); gy.suEnd = 0; if (level === 'extreme') nar('extreme');
+    gy.suTimer = setInterval(() => { if (!p.isConnected || gy.suEnd) { clearInterval(gy.suTimer); return; } suClock(p); }, 1000);
     suPaint(p);
+  }
+  function suClock(p) {
+    const s = gy.su, secs = Math.floor(((gy.suEnd || Date.now()) - gy.suAt) / 1000);
+    p.querySelector('.su-note').textContent = gy.suEnd ? `Solved in ${fmtSw(secs * 1000, false)}!` : `${fmtSw(secs * 1000, false)}${Games2.sudoku.clashes(s.board).size ? ' · clashes in red' : ''}`;
   }
   function suPaint(p) {
     const s = gy.su, clash = Games2.sudoku.clashes(s.board);
     const pickedV = gy.suPick >= 0 ? s.board[gy.suPick] : 0;
     p.querySelectorAll('.su-cell').forEach((b, i) => {
       const given = !!s.puzzle[i];
-      b.textContent = s.board[i] ? String(s.board[i]) : '';
+      const notes = s.board[i] ? 0 : s.notes[i];
+      if (notes) { const n = el('span', 'su-notes'); for (let v = 1; v <= 9; v++) n.append(el('i', pickedV === v ? 'same' : '', notes & (1 << (v - 1)) ? String(v) : '')); b.replaceChildren(n); } else b.textContent = s.board[i] ? String(s.board[i]) : '';
       b.className = 'su-cell' + (given ? ' given' : '') + (i === gy.suPick ? ' pick' : '') + (clash.has(i) ? ' clash' : '') + (pickedV && s.board[i] === pickedV ? ' same' : '');
-      b.setAttribute('aria-label', `row ${Math.floor(i / 9) + 1}, column ${(i % 9) + 1}: ${s.board[i] || 'empty'}${given ? ', given' : ''}`);
+      b.setAttribute('aria-label', `row ${Math.floor(i / 9) + 1}, column ${(i % 9) + 1}: ${s.board[i] || (notes ? `notes ${[1, 2, 3, 4, 5, 6, 7, 8, 9].filter((v) => notes & (1 << (v - 1))).join(' ')}` : 'empty')}${given ? ', given' : ''}`);
       b.tabIndex = i === gy.suPick ? 0 : -1;
     });
-    const secs = Math.floor(((gy.suEnd || Date.now()) - gy.suAt) / 1000);
     const best = (gBest().sudokuBest || {})[s.level];
-    p.querySelector('.su-note').textContent = gy.suEnd ? `Solved in ${fmtSw(secs * 1000, false)}!` : `${fmtSw(secs * 1000, false)}${clash.size ? ' · clashes in red' : ''}`;
     p.querySelector('.su-best').textContent = best ? `Best ${fmtSw(best * 1000, false)}` : '';
+    p.querySelector('.su-says').textContent = SU_SAYS[s.level];
+    p.querySelector('.su-pen').setAttribute('aria-pressed', String(gy.suNotes)); p.querySelector('.su-back').disabled = !s.undo.length || !!gy.suEnd;
+    suClock(p);
+  }
+  const suKeep = (s) => { s.undo.push([[...s.board], [...s.notes]]); if (s.undo.length > SU_UNDO) s.undo.shift(); };
+  function suUndo(p) { const s = gy.su, was = !gy.suEnd && s.undo.pop(); if (was) { [s.board, s.notes] = was; suPaint(p); } }
+  function suPen(p) { gy.suNotes = !gy.suNotes; suPaint(p); }
+  // every number that still fits, in every empty cell
+  function suAllNotes(p) {
+    const s = gy.su; if (gy.suEnd) return;
+    suKeep(s); s.notes = s.board.map((x, i) => (x ? 0 : [1, 2, 3, 4, 5, 6, 7, 8, 9].reduce((m, v) => m | (Games2.sudoku.fits(s.board, i, v) ? 1 << (v - 1) : 0), 0))); suPaint(p);
   }
   function suPut(p, v) {
     const s = gy.su, i = gy.suPick;
     if (i < 0 || s.puzzle[i] || gy.suEnd) return;
+    if (gy.suNotes && v) { if (s.board[i]) return; suKeep(s); s.notes[i] ^= 1 << (v - 1); return suPaint(p); }
+    if (!v && !s.board[i] && !s.notes[i]) return;
+    suKeep(s);
+    if (!v && !s.board[i]) s.notes[i] = 0;
     s.board[i] = v;
+    if (v) for (const j of Games2.sudoku.seen(i)) s.notes[j] &= ~(1 << (v - 1)); // it cannot stand in what this cell sees
     if (Games2.sudoku.solved(s.board)) {
       gy.suEnd = Date.now();
       clearInterval(gy.suTimer);
       const secs = Math.max(1, Math.round((gy.suEnd - gy.suAt) / 1000)), g = gBest();
       g.sudokuBest = g.sudokuBest && typeof g.sudokuBest === 'object' ? g.sudokuBest : {};
       if (!g.sudokuBest[s.level] || secs < g.sudokuBest[s.level]) { g.sudokuBest[s.level] = secs; save(); }
-      petReact('Solved!');
+      petReact('Solved!'); nar('solved');
     }
     suPaint(p);
   }
@@ -54,10 +76,10 @@
     const top = el('div', 'g-top');
     const lvl = el('select', 'lib-sort su-level');
     lvl.setAttribute('aria-label', 'Level');
-    for (const l of Games2.sudoku.LEVELS) lvl.append(new Option(l[0].toUpperCase() + l.slice(1), l));
-    lvl.value = gBest().sudokuLevel || 'easy';
+    for (const l of Games2.sudoku.LEVELS) { const o = new Option(suName(l), l); o.title = SU_SAYS[l]; lvl.append(o); }
+    lvl.value = Games2.sudoku.LEVELS.includes(gBest().sudokuLevel) ? gBest().sudokuLevel : 'easy';
     lvl.onchange = () => { gBest().sudokuLevel = lvl.value; save(); suNew(p, lvl.value); };
-    top.append(el('span', 'set-hint', 'Arrows move · 1–9 · Backspace clears'), lvl);
+    top.append(el('span', 'set-hint su-says'), lvl);
     const grid = el('div', 'su-grid');
     grid.setAttribute('role', 'grid');
     grid.setAttribute('aria-label', 'Sudoku');
@@ -73,6 +95,8 @@
       if (mv) { e.preventDefault(); e.stopPropagation(); const n = gy.suPick + mv; if (n >= 0 && n < 81 && !(Math.abs(mv) === 1 && Math.floor(n / 9) !== Math.floor(gy.suPick / 9))) gy.suPick = n; suPaint(p); grid.children[gy.suPick].focus(); return; }
       if (/^[1-9]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); return suPut(p, Number(e.key)); }
       if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') { e.preventDefault(); e.stopPropagation(); return suPut(p, 0); }
+      if (e.key.toLowerCase() === 'n') { e.preventDefault(); e.stopPropagation(); return suPen(p); }
+      if (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'u') { e.preventDefault(); e.stopPropagation(); return suUndo(p); }
     });
     const pad = el('div', 'su-pad');
     for (let v = 1; v <= 10; v++) {
@@ -81,78 +105,15 @@
       b.onclick = () => suPut(p, v === 10 ? 0 : v);
       pad.append(b);
     }
+    const tools = el('div', 'su-pad su-tools'), tool = (label, cls, tip, fn) => { const b = el('button', `btn ghost wg-mini ${cls}`, label); b.type = 'button'; b.title = tip; b.onclick = fn; tools.append(b); return b; };
+    tool('✎ Notes', 'su-pen', 'Write small numbers that could stand in a cell (N)', () => suPen(p)); tool('Fill notes', 'su-all', 'Every number that still fits, in every empty cell', () => suAllNotes(p)); tool('↶ Undo', 'su-back', 'Take back the last step (Z)', () => suUndo(p));
     const foot = el('div', 'fg-foot');
     foot.append(el('span', 'set-hint su-note'), el('span', 'set-hint su-best'), fresh(() => suNew(p, lvl.value)));
-    p.append(top, grid, pad, foot);
+    p.append(top, grid, pad, tools, foot);
     return p;
   }
 
-  // ---- Blocks ----
-  function blPaint(p) {
-    const s = gy.bl, ghost = new Set(Games2.blocks.cellsOf(Games2.blocks.ghost(s)).map(([x, y]) => y * s.w + x));
-    const live = new Map(Games2.blocks.cellsOf(s.piece).map(([x, y]) => [y * s.w + x, Games2.blocks.TYPES.indexOf(s.piece.t) + 1]));
-    p.querySelectorAll('.bl-cell').forEach((c, i) => {
-      const v = live.get(i) || s.cells[i];
-      c.className = 'bl-cell' + (v ? ` c${v}` : ghost.has(i) && !s.over ? ' ghost' : '');
-    });
-    const best = gBest().blocksBest || 0;
-    p.querySelector('.bl-note').textContent = s.over ? `Game over: ${s.score}. Space to play again` : gy.blRun ? `${s.score} · ${s.lines} lines · next ${s.next}` : 'Click the board, then arrows; ↑ turns, Space drops, P pauses';
-    p.querySelector('.bl-best').textContent = `Best ${best}`;
-  }
-  function blTick(p) {
-    gy.blTimer = 0;
-    if (!gy.blRun || !blSeen()) { gy.blRun = false; blPaint(p); return; }
-    gy.bl = Games2.blocks.step(gy.bl, Math.random);
-    blAfter(p);
-  }
-  function blAfter(p) {
-    if (gy.bl.over) {
-      gy.blRun = false;
-      clearTimeout(gy.blTimer); gy.blTimer = 0;
-      const g = gBest();
-      if (gy.bl.score > (g.blocksBest || 0)) { g.blocksBest = gy.bl.score; save(); petReact('New record!'); }
-    } else if (gy.blRun && !gy.blTimer) gy.blTimer = setTimeout(() => blTick(p), Games2.blocks.delay(gy.bl));
-    blPaint(p);
-  }
-  function blPlay(p, on) {
-    clearTimeout(gy.blTimer); gy.blTimer = 0;
-    if (on && gy.bl.over) gy.bl = Games2.blocks.start(Math.random);
-    gy.blRun = on;
-    if (on) gy.blTimer = setTimeout(() => blTick(p), Games2.blocks.delay(gy.bl));
-    blPaint(p);
-  }
-  function blocksPane() {
-    const p = pane('blocks');
-    const grid = el('div', 'bl-grid');
-    grid.tabIndex = 0;
-    grid.setAttribute('role', 'application');
-    grid.setAttribute('aria-label', 'Blocks. Left and right move, Up turns, Down drops a row, Space drops, P pauses');
-    for (let i = 0; i < 200; i++) grid.append(el('div', 'bl-cell'));
-    grid.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const k = e.key, B = Games2.blocks;
-      const act = { ArrowLeft: (s) => B.move(s, -1), a: (s) => B.move(s, -1), ArrowRight: (s) => B.move(s, 1), d: (s) => B.move(s, 1), ArrowUp: B.rotate, w: B.rotate, ArrowDown: (s) => B.step(s, Math.random), s: (s) => B.step(s, Math.random) }[k];
-      if (k === 'p' || k === 'P') { e.preventDefault(); e.stopPropagation(); return blPlay(p, !gy.blRun && !gy.bl.over); }
-      if (k === ' ') {
-        e.preventDefault(); e.stopPropagation();
-        if (!gy.blRun) return blPlay(p, true);
-        gy.bl = B.drop(gy.bl, Math.random);
-        return blAfter(p);
-      }
-      if (!act) return;
-      e.preventDefault(); e.stopPropagation();
-      if (!gy.blRun) { if (gy.bl.over) return; blPlay(p, true); }
-      gy.bl = act(gy.bl);
-      blAfter(p);
-    });
-    grid.addEventListener('pointerdown', () => grid.focus());
-    const foot = el('div', 'fg-foot');
-    foot.append(el('span', 'set-hint bl-note'), el('span', 'set-hint bl-best'));
-    p.append(grid, foot);
-    gy.bl = Games2.blocks.start(Math.random);
-    blPaint(p);
-    return p;
-  }
+  // Blocks is in 43b-arcade.js since 3.8
 
   // ---- Four in a row ----
   // Against the computer (easy or good), or two people taking turns at one board (3.7.0)
@@ -162,6 +123,8 @@
     const s = gy.fo, two = foTwo(), wins = new Set(s.win ? s.win.cells : []);
     p.dataset.turn = s.win ? '' : String(s.turn);
     p.querySelectorAll('.fo-cell').forEach((c, i) => { c.className = 'fo-cell' + (s.b[i] ? ` p${s.b[i]}` : '') + (wins.has(i) ? ' win' : '') + (i === s.last ? ' last' : ''); });
+    if (s.last >= 0 && gy.foShown !== s.last && s.b[s.last]) glideIn(p.querySelectorAll('.fo-cell')[s.last], `translateY(${-(Math.floor(s.last / 7) + 1) * 112}%)`, 150 + Math.floor(s.last / 7) * 55, 'cubic-bezier(.5,0,.9,.6)'); // it falls (3.8)
+    gy.foShown = s.last;
     p.querySelectorAll('.fo-col').forEach((b, c) => { b.disabled = !Games2.four.open(s, c) || (s.turn !== 1 && !two); });
     const sc = foScore();
     p.querySelector('.fo-note').textContent = two ? (s.win ? (s.win.who ? `${s.win.who === 1 ? 'Yellow' : 'Red'} wins!` : 'A draw.') : `${s.turn === 1 ? 'Yellow' : 'Red'} to play`) : s.win ? (s.win.who === 1 ? 'You win!' : s.win.who === 2 ? 'The computer wins.' : 'A draw.') : s.turn === 1 ? 'Your turn (you are yellow): click a column or press 1–7' : 'Thinking…';
@@ -351,7 +314,6 @@
   }
   // called when the Games card changes tab
   function moreTabShown(card, tab) {
-    if (tab !== 'blocks' && gy.blRun) { gy.blRun = false; clearTimeout(gy.blTimer); gy.blTimer = 0; }
     if (tab === 'sudoku' && !gy.su) { const p = card.querySelector('.g-pane[data-game="sudoku"]'); if (p) suNew(p, gBest().sudokuLevel || 'easy'); }
   }
   window.heliumDiagnostics.games2 = () => ({ su: gy.su && { level: gy.su.level, empty: gy.su.board.filter((v) => !v).length, pick: gy.suPick, solved: !!gy.suEnd }, bl: gy.bl && { score: gy.bl.score, lines: gy.bl.lines, over: gy.bl.over, run: gy.blRun, timer: !!gy.blTimer }, fo: gy.fo && { moves: gy.fo.moves, turn: gy.fo.turn, win: gy.fo.win && gy.fo.win.who }, wo: gy.wo && { guesses: gy.wo.guesses.length, done: gy.wo.done, won: gy.wo.won }, sp: gy.sp && { level: gy.sp.level, lives: gy.spLives } });

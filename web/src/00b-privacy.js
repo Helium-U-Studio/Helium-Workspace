@@ -22,7 +22,7 @@
   function pvText(text, kind = 'personal') { return pvHides(kind) ? PV_BAR : text; }
   // an item's own text: censored when Private is on and the item is Sensitive or locked, or at
   // Strict for its title. `part` is 'title' or 'body'.
-  const pvItemHidden = (it, part = 'title') => PV.on && !!it && (it.sensitive === true || it.locked === true || (part === 'title' && PV.level === 'strict'));
+  const pvItemHidden = (it, part = 'title') => PV.on && !!it && (it.sensitive === true || it.locked === true || boxHas(it.id) || (part === 'title' && PV.level === 'strict'));
   function pvItem(it, text, part = 'title') { return pvItemHidden(it, part) ? PV_BAR : text; }
   // an attribute (title=, aria-label=, placeholder): the words, not the blocks
   const pvAttr = (text, kind = 'personal') => (pvHides(kind) ? PV_SPOKEN : text);

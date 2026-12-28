@@ -22,31 +22,124 @@
     return out;
   })();
   const GIVENS = { easy: 40, medium: 32, hard: 26 };
+  // How few numbers are given says little about how hard a puzzle is, so each level also has the thinking it needs
+  // (see grade). Up to 3.7.4 "medium" and "hard" were told apart by the count alone, and some could not be solved
+  // without long chains.
+  const NEEDS = { easy: 1, medium: 1, hard: 1, expert: 2, master: 3, extreme: 4 };
+  const TRIES = 400;
+  const BY_NEED_GIVENS = 24; // taking away stops here at the latest, or when nothing more can go
+  const UNITS = (() => {
+    const out = [];
+    for (let k = 0; k < 9; k++) {
+      out.push([...Array(9).keys()].map((n) => k * 9 + n), [...Array(9).keys()].map((n) => n * 9 + k));
+      out.push([...Array(9).keys()].map((n) => (Math.floor(k / 3) * 3 + Math.floor(n / 3)) * 9 + (k % 3) * 3 + (n % 3)));
+    }
+    return out;
+  })();
+  const BITS = Array.from({ length: 512 }, (_, m) => m.toString(2).replace(/0/g, '').length);
+  // every way to take `k` things from a list
+  function choose(list, k, from = 0, got = [], out = []) {
+    if (got.length === k) { out.push([...got]); return out; }
+    for (let i = from; i <= list.length - (k - got.length); i++) { got.push(list[i]); choose(list, k, i + 1, got, out); got.pop(); }
+    return out;
+  }
+  // The number of solutions up to `limit`, with a set of bits for each row, column and box: this is what makes
+  // the hard levels quick enough to be made while you wait.
+  function solutions(b, limit) {
+    const row = Array(9).fill(0), col = Array(9).fill(0), box = Array(9).fill(0), free = [];
+    for (let i = 0; i < 81; i++) {
+      const r = Math.floor(i / 9), c = i % 9, x = Math.floor(r / 3) * 3 + Math.floor(c / 3);
+      if (!b[i]) { free.push([r, c, x]); continue; }
+      const bit = 1 << (b[i] - 1);
+      if ((row[r] | col[c] | box[x]) & bit) return 0;
+      row[r] |= bit; col[c] |= bit; box[x] |= bit;
+    }
+    let n = 0;
+    const go = (left) => {
+      if (!left) { n++; return; }
+      let at = -1, most = 0, few = 10;
+      for (let i = 0; i < left; i++) {
+        const [r, c, x] = free[i], m = 511 & ~(row[r] | col[c] | box[x]), k = BITS[m];
+        if (k < few) { at = i; most = m; few = k; if (k < 2) break; }
+      }
+      if (!few) return;
+      const cell = free[at], [r, c, x] = cell;
+      free[at] = free[left - 1]; free[left - 1] = cell;
+      for (let m = most; m && n < limit; m &= m - 1) { const bit = m & -m; row[r] |= bit; col[c] |= bit; box[x] |= bit; go(left - 1); row[r] ^= bit; col[c] ^= bit; box[x] ^= bit; }
+      free[left - 1] = free[at]; free[at] = cell;
+    };
+    go(free.length);
+    return n;
+  }
+  /**
+   * How hard a puzzle is to think through, by the hardest step it needs:
+   * 1 one number fits a cell, or one cell a number; 2 pairs, triples, and numbers confined to a line of a box;
+   * 3 patterns over several rows and columns (X-wing, swordfish, XY-wing); 4 none of these is enough.
+   */
+  function grade(puzzle) {
+    const cand = Array(81).fill(511); let left = 81, worst = 1;
+    const put = (i, bit) => { cand[i] = 0; left--; for (const j of PEERS[i]) cand[j] &= ~bit; };
+    for (let i = 0; i < 81; i++) if (puzzle[i]) put(i, 1 << (puzzle[i] - 1));
+    const drop = (cells, bits, but) => { let any = false; for (const i of cells) if (!but.includes(i) && cand[i] & bits) { cand[i] &= ~bits; any = true; } return any; };
+    const singles = () => {
+      for (let i = 0; i < 81; i++) if (cand[i] && BITS[cand[i]] === 1) { put(i, cand[i]); return true; }
+      for (const u of UNITS) for (let bit = 1; bit < 512; bit <<= 1) { const at = u.filter((i) => cand[i] & bit); if (at.length === 1) { put(at[0], bit); return true; } }
+      return false;
+    };
+    const groups = () => {
+      // a number that in one unit stands only where another unit crosses it goes from the rest of that one
+      for (const u of UNITS) for (let bit = 1; bit < 512; bit <<= 1) {
+        const at = u.filter((i) => cand[i] & bit); if (at.length < 2 || at.length > 3) continue;
+        for (const v of UNITS) if (v !== u && at.every((i) => v.includes(i)) && drop(v, bit, at)) return true;
+      }
+      // two or three cells that share two or three numbers between them
+      for (const u of UNITS) {
+        const open = u.filter((i) => cand[i]);
+        for (const k of [2, 3]) if (open.length > k) for (const set of choose(open, k)) { const m = set.reduce((a, i) => a | cand[i], 0); if (BITS[m] === k && drop(open, m, set)) return true; }
+        // and the same seen from the numbers: two or three that fit only two or three cells
+        const nums = [...Array(9).keys()].map((d) => 1 << d).filter((bit) => open.some((i) => cand[i] & bit));
+        for (const k of [2, 3]) if (nums.length > k) for (const set of choose(nums, k)) { const m = set.reduce((a, x) => a | x, 0), at = open.filter((i) => cand[i] & m); if (at.length === k && drop(at, 511 & ~m, [])) return true; }
+      }
+      return false;
+    };
+    const patterns = () => {
+      for (let bit = 1; bit < 512; bit <<= 1) for (const turned of [false, true]) {
+        const cell = (a, b) => (turned ? b * 9 + a : a * 9 + b), lines = [];
+        for (let a = 0; a < 9; a++) { const m = [...Array(9).keys()].reduce((x, b) => x | (cand[cell(a, b)] & bit ? 1 << b : 0), 0); if (BITS[m] === 2 || BITS[m] === 3) lines.push([a, m]); }
+        for (const k of [2, 3]) for (const set of choose(lines, k)) {
+          const m = set.reduce((x, l) => x | l[1], 0); if (BITS[m] !== k) continue;
+          let any = false;
+          for (let a = 0; a < 9; a++) if (!set.some((l) => l[0] === a)) for (let b = 0; b < 9; b++) if (m & (1 << b) && cand[cell(a, b)] & bit) { cand[cell(a, b)] &= ~bit; any = true; }
+          if (any) return true;
+        }
+      }
+      // XY-wing: a cell with two numbers that sees two others, each with one of them and the same third
+      for (let i = 0; i < 81; i++) if (BITS[cand[i]] === 2) {
+        const near = PEERS[i].filter((j) => BITS[cand[j]] === 2 && BITS[cand[j] & cand[i]] === 1);
+        for (const [a, b] of choose(near, 2)) {
+          const z = cand[a] & cand[b] & ~cand[i];
+          if ((cand[a] & cand[i]) !== (cand[b] & cand[i]) && z && drop(PEERS[a].filter((j) => PEERS[b].includes(j)), z, [i, a, b])) return true;
+        }
+      }
+      return false;
+    };
+    while (left) {
+      if (singles()) continue;
+      if (groups()) { worst = Math.max(worst, 2); continue; }
+      if (patterns()) { worst = 3; continue; }
+      return 4;
+    }
+    return worst;
+  }
   const sudoku = {
-    LEVELS: Object.keys(GIVENS),
+    LEVELS: Object.keys(NEEDS),
+    grade,
+    // the cells in the same row, column and box as i
+    seen: (i) => PEERS[i],
     // whether v can go at i given the rest of the board
     fits(b, i, v) { return PEERS[i].every((j) => b[j] !== v); },
     // the number of solutions, counting no further than `limit`
-    count(b, limit = 2) {
-      const a = [...b];
-      let n = 0;
-      const go = () => {
-        // the empty cell with the fewest options goes first: fast enough for 81 removals
-        let best = -1, opts = null;
-        for (let i = 0; i < 81; i++) {
-          if (a[i]) continue;
-          const o = [];
-          for (let v = 1; v <= 9; v++) if (sudoku.fits(a, i, v)) o.push(v);
-          if (!o.length) return;
-          if (!opts || o.length < opts.length) { best = i; opts = o; if (o.length === 1) break; }
-        }
-        if (best < 0) { n++; return; }
-        for (const v of opts) { a[best] = v; go(); if (n >= limit) break; }
-        a[best] = 0;
-      };
-      go();
-      return n;
-    },
+    count: (b, limit = 2) => solutions(b, limit),
     // a full, valid board in a random order
     fill(rnd) {
       const a = Array(81).fill(0);
@@ -60,18 +153,27 @@
       return a;
     },
     // { puzzle, solution, level }: cells are taken away while the solution stays unique
-    make(level, rnd) {
-      const want = GIVENS[level] || GIVENS.easy;
-      const solution = sudoku.fill(rnd);
-      const puzzle = [...solution];
+    dig(want, rnd) {
+      const solution = sudoku.fill(rnd), puzzle = [...solution];
       let left = 81;
       for (const i of shuffled([...Array(81).keys()], rnd)) {
         if (left <= want) break;
         const keep = puzzle[i];
         puzzle[i] = 0;
-        if (sudoku.count(puzzle, 2) !== 1) puzzle[i] = keep; else left--;
+        if (solutions(puzzle, 2) !== 1) puzzle[i] = keep; else left--;
       }
-      return { puzzle, solution, level: GIVENS[level] ? level : 'easy' };
+      return { puzzle, solution };
+    },
+    make(level, rnd) {
+      if (!NEEDS[level]) level = 'easy';
+      // made anew until one needs just this much thinking; the closest one, should none turn up
+      let best = null, off = 9;
+      for (let i = 0; i < TRIES; i++) {
+        const p = sudoku.dig(GIVENS[level] || BY_NEED_GIVENS, rnd), d = Math.abs(grade(p.puzzle) - NEEDS[level]);
+        if (d < off) { best = p; off = d; }
+        if (!d) break;
+      }
+      return { ...best, level };
     },
     // cells whose number clashes with another in its row, column or box
     clashes(b) {

@@ -14,6 +14,9 @@
     { title: 'New task', hint: 'K', fn: () => { setMode('calendar'); openEditor(null, defaultSlot(state.cursor, 'task')); } },
     { title: 'New reminder', hint: 'R', fn: () => openReminders() },
     { title: 'Quick capture', hint: 'Ctrl+Alt+H', fn: () => openQuick('') },
+    ...(api && api.boxMake ? [{ title: 'Open something locked…', fn: () => boxAsk() }, ...(boxUI.open.size ? [{ title: 'Lock everything that is open now', hint: 'Ctrl+Shift+L', fn: () => boxShutAll().then(() => toast('Locked.')) }] : [])] : []),
+    ...(api && api.phoneStatus ? [{ title: 'Show my iPhone’s screen here (needs Wi-Fi, no internet)', fn: () => phOpen() }] : []),
+    ...(api && api.narratorLine ? [{ title: NAR().on ? 'Turn the narrator off' : 'Turn the narrator on', fn: () => narSwitch() }] : []),
     { title: 'What’s new and what’s coming', fn: () => openNews('changes') },
     { title: 'Check for updates (needs internet)', fn: () => { setMode('settings'); updCheck(false); } },
     { title: 'Show or hide the online player', fn: () => (onlineNow ? tuckDock(!dockTucked()) : toast('Nothing is playing from YouTube or Spotify.')) },
@@ -269,6 +272,8 @@
       }
     }
     if (!rows) rows = searchTitles(text);
+    // what has a lock of its own is never in the index on the disk: while it is open its titles are found here
+    if (boxUI.open.size) rows = [...rows.filter((r) => !boxHas(r.id)), ...searchTitles(text).filter((r) => boxHas(r.id))];
     rows = byKind(rows.filter((r) => !palHidden(r))); // Stream privacy: hidden items are not offered at all
     // web searches (shown unless switched off in Settings): they hand the words to the browser, nothing is fetched here.
     // With nothing found in the workspace they come first, so Enter goes straight to the web.

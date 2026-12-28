@@ -70,6 +70,10 @@ const MENDS = [
   [/ooxml-ui\/dist\/chunk-KSA3W7OP\.js$/, 'storyOptions\n      ),\n      lineNumbers', 'storyOptions\n      )),\n      lineNumbers'],
   // A page is a world of its own: what changes in one is not worked out for the others. (Not content-visibility: it made scrolling late.)
   [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, '.dve-print-page {\n\tposition: relative;', '.dve-print-page {\n\tcontain: layout paint style;\n\tposition: relative;'],
+  // The caret had the colour of the app's own letters: nearly white on the white page in the dark look (3.8). The page is
+  // always paper, so the caret is always black, with a thin light edge that only shows where the text has a dark fill.
+  [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, '.dve-print-caret {\n\tbackground: currentColor;', '.dve-print-caret {\n\tbackground: #000;\n\tbox-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.75);'],
+  [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, 'width: `${caret ? 1 : rect.width / (scale || 1)}px`,', 'width: `${caret ? 1.5 / (scale || 1) : rect.width / (scale || 1)}px`,'],
   // The caret follows each key at once; the ribbon a moment after the last key, not between two of them.
   [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, 'this.refreshControls(), remote && leftOut.count > this.leftOutSeen', 'this.heliumFollow(docChanged), remote && leftOut.count > this.leftOutSeen'],
   [/ooxml-ui\/dist\/chunk-DAV4VNWU\.js$/, '    () => core.refreshControls(),\n    () => core.reviewDisplayMode,', '    () => core.heliumFollow(false),\n    () => core.reviewDisplayMode,'],

@@ -104,6 +104,15 @@ export function openSlides(host, o) {
       if (back && id) { v.selectElements([id]); v.editor.getEditActions().sendToBack(); v.clearSelection(); }
       return id;
     },
+    calm: (on) => { v.setRibbonDisplay(on ? 'fullScreen' : 'always'); },
+    place: () => ({ s: v.getActiveSlideIndex() }),
+    async backTo({ s = 0 } = {}) { if (s > 0 && s < v.getSlideCount()) v.setActiveSlideIndex(s); },
+    /** What Read aloud says: the words of this slide from top to bottom, then its notes. */
+    aloud() {
+      const s = v.getSlides()[v.getActiveSlideIndex()]; if (!s) return '';
+      const words = [...(s.elements || [])].filter((e) => e.textSegments && !/^(sldnum|dt|ftr|hdr)$/i.test(String(e.placeholderType || ''))).sort((a, b) => a.y - b.y || a.x - b.x).map((e) => e.textSegments.filter((x) => !marker(x)).map((x) => (x.isParagraphBreak ? '\n' : x.text || '')).join(''));
+      return [...words, String(s.notes || '')].map((x) => x.trim()).filter(Boolean).join('\n');
+    },
     size() { const s = v.store ? v.store.get() : null, c = s && s.canvasSize; return c && c.width ? { w: c.width, h: c.height } : { w: 1280, h: 720 }; },
     pictures(prefix) { const out = []; each((e, i) => { if (String(e.name || '').startsWith(prefix)) out.push({ mark: e.name, alt: e.altText || '', id: e.id, slide: i }); }); return out; },
     pictureHere() { const id = v.getSelectedElementIds()[0], e = id && v.getElementById(id); return e && /image|picture/.test(e.type) ? { mark: e.name || '', alt: e.altText || '' } : null; },

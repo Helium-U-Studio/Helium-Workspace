@@ -417,6 +417,7 @@ Rust packages:
   - symphonia-codec-vorbis 0.5.5 (MPL-2.0) https://github.com/pdeljanov/Symphonia
   - symphonia-core 0.5.5 (MPL-2.0) https://github.com/pdeljanov/Symphonia
   - symphonia-format-isomp4 0.5.5 (MPL-2.0) https://github.com/pdeljanov/Symphonia
+  - symphonia-format-ogg 0.5.5 (MPL-2.0) https://github.com/pdeljanov/Symphonia
   - symphonia-format-riff 0.5.5 (MPL-2.0) https://github.com/pdeljanov/Symphonia
   - symphonia-metadata 0.5.5 (MPL-2.0) https://github.com/pdeljanov/Symphonia
   - symphonia-utils-xiph 0.5.5 (MPL-2.0) https://github.com/pdeljanov/Symphonia
@@ -659,6 +660,7 @@ These carry no licence file of their own; the licence named above applies, held 
   symphonia-codec-vorbis 0.5.5: Philip Deljanov
   symphonia-core 0.5.5: Philip Deljanov
   symphonia-format-isomp4 0.5.5: Philip Deljanov
+  symphonia-format-ogg 0.5.5: Philip Deljanov
   symphonia-format-riff 0.5.5: Philip Deljanov, dedobbin
   symphonia-metadata 0.5.5: Philip Deljanov
   symphonia-utils-xiph 0.5.5: Philip Deljanov

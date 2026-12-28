@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::{fmt, fs, io::Write, path::Path};
 
 /// Schema this build writes. History is in docs/DATA.md.
-pub const SCHEMA_VERSION: u64 = 9;
+pub const SCHEMA_VERSION: u64 = 10;
 pub const DATA_FILE: &str = "calendar-data.json";
 const BAK_FILE: &str = "calendar-data.json.bak";
 const TMP_FILE: &str = "calendar-data.json.tmp";
@@ -115,6 +115,9 @@ pub fn migrate(mut data: Value) -> Result<(Value, Option<u64>), StorageError> {
     // columns it is arranged in on the workspace. The page fills in the first columns itself. The
     // number goes up so that an older build opens the file read-only: it would drop `pages`.
     ensure("pages", json!([]));
+    // 10 (3.8): things with a lock of their own, sealed (boxes.rs). The number goes up so that an older build opens
+    // the file read-only: it would drop `boxes`, and with them everything locked.
+    ensure("boxes", json!([]));
     if let Some(library) = obj.get_mut("library").and_then(Value::as_object_mut) {
         if !library.get("cases").is_some_and(Value::is_array) {
             library.insert("cases".into(), json!([]));
@@ -339,6 +342,7 @@ mod tests {
     fn round_trip_keeps_everything() {
         let d = TempDir::new("roundtrip");
         let data = json!({ "version": SCHEMA_VERSION, "events": [{ "id": "a", "title": "Ünïcode ✓" }], "settings": { "prefs": { "theme": "dark" } },
+            "boxes": [{ "id": "0123456789abcdef", "show": "hidden", "ring": false, "rings": [], "head": { "v": 1 }, "enc": "c2VhbGVk" }],
             "workspaces": [], "pages": [{ "id": "p", "ws": "w", "title": "Ünïcode ✓", "banner": "17.png", "html": "<p>x</p>" }], "notes": [{ "id": "n" }], "links": [], "alarms": [], "online": [], "weather": { "places": [], "current": null, "cache": {} },
             "desktop": { "items": [{ "id": "i", "kind": "app", "name": "Steam", "path": "C:\\x\\Steam.lnk", "parent": null }], "seeded": true }, "sheets": [{ "id": "s", "name": "OD", "cells": { "A1": "=SUM(B1:B2)" } }], "seqRuns": [{ "id": "q", "name": "Isolate 3", "seq": "ACGT", "status": "done" }], "lab": { "timers": [], "plates": [], "notebook": [{ "id": "e", "title": "Plates", "date": "2026-12-17", "body": "Aim:" }] }, "habits": [{ "id": "h", "name": "Read", "days": [], "created": "2026-12-01", "log": ["2026-12-16"] }],
             "templates": [{ "id": "t", "kind": "life", "name": "Lab day", "data": { "title": "Lab day", "html": "<h2>Aim</h2>", "tags": [] } }],
@@ -492,8 +496,29 @@ mod tests {
         assert_eq!(
             (again, from),
             (with, None),
-            "a version 9 file is left alone"
+            "a file with pages is left alone"
         );
+    }
+
+    /// 9 -> 10 (3.8): nothing changes but an empty list of locks; a file with locks is left alone.
+    #[test]
+    fn version_10_adds_locks_and_keeps_the_rest() {
+        let old = json!({ "version": 9, "events": [{ "id": "e", "category": "c" }],
+            "pages": [{ "id": "p", "ws": "w", "title": "Notes" }], "settings": { "categories": [{ "id": "c", "name": "Work" }] } });
+        let (v, from) = migrate(old.clone()).expect("migrate");
+        assert_eq!(from, Some(9));
+        assert_eq!(v["boxes"], json!([]));
+        for key in ["events", "pages", "settings"] {
+            assert_eq!(v[key], old[key], "{key}");
+        }
+        let mut with = v.clone();
+        with["boxes"] =
+            json!([{ "id": "0123456789abcdef", "head": { "v": 1 }, "enc": "c2VhbGVk" }]);
+        let (again, from) = migrate(with.clone()).expect("migrate");
+        assert_eq!((again, from), (with, None), "locks stay as they are");
+        // a damaged list never stops the rest from opening
+        let (v, _) = migrate(json!({ "version": 10, "boxes": "oops" })).expect("migrate");
+        assert_eq!(v["boxes"], json!([]));
     }
 
     #[test]

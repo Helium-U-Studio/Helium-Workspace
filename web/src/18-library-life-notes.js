@@ -93,7 +93,7 @@
       if (!p) return null;
       return [{ label: 'Open', fn: () => { lifeUI.post = p.id; renderLibrary(); } }, { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'life', id: p.id }) }, { label: p.pinned ? 'Unpin' : 'Pin', fn: () => { p.pinned = !p.pinned; save(); renderLibrary(); } }, null,
         ...vTopics().filter((tp) => tp.id !== p.topic).map((tp) => ({ label: `Move to: ${tp.name}`, fn: () => { p.topic = tp.id; save(); renderLibrary(); } })), null,
-        pvSensitiveRow([p], renderLibrary), pvHideRow(p.id, renderLibrary, 'this note'),
+        pvSensitiveRow([p], renderLibrary), pvHideRow(p.id, renderLibrary, 'this note'), boxRow(p.id),
         { label: 'Delete', key: 'Del', danger: true, fn: () => deleteLifePost(p.id) }];
     }
     const topic = t.closest('.lib-shelf[data-topic]');
@@ -140,7 +140,7 @@
       return [one && { label: 'Open', fn: () => openLibrary(it.id) }, one && ofKind(it) && it.ext !== 'xls' && !pvItemHidden(it, 'body') && { label: 'Read as plain text', fn: () => { libUI.open = it.id; renderLibrary(); } },
         one && isWritten(it) && !pvItemHidden(it, 'body') && { label: 'Make a Word document of it', fn: () => ofFromHtml(it.title, it.html) }, one && { label: 'Quick Look', key: 'Space', fn: () => qlOpen({ kind: 'lib', id: it.id }) },
         one && { label: 'Open in its usual program', fn: () => api && api.libraryOpen(it.file).catch((e) => toast('Could not open it: ' + e)) },
-        pvSensitiveRow(ids.map(libItem), renderLibrary), one && pvHideRow(it.id, () => { if (PV.on && libUI.open === it.id) libUI.open = null; renderLibrary(); }, 'this item'),
+        pvSensitiveRow(ids.map(libItem), renderLibrary), one && pvHideRow(it.id, () => { if (PV.on && libUI.open === it.id) libUI.open = null; renderLibrary(); }, 'this item'), boxRow(one && it.id),
         one && !pvItemHidden(it) && { label: 'Rename…', fn: () => askName({ heading: 'Rename', name: it.title, maxLength: 160, onSave: (n) => { it.title = n; save(); renderLibrary(); } }) },
         { label: one ? 'Tags…' : `Tags for ${ids.length} items…`, fn: () => askName({ heading: 'Tags (separate with commas)', name: one ? (it.tags || []).join(', ') : '', maxLength: 200, placeholder: 'e.g. philosophy, to read', onSave: (v) => {
           const tags = [...new Set(v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean))].slice(0, 12);
@@ -172,6 +172,10 @@
 
   // ----- the side list (shelves, or Life Notes topics)
   function renderLibrarySide() {
+    librarySideNow();
+    $('#side-library').append(...boxStubs({ shelves: ['item'], life: ['post'], cards: ['deck'], sheets: ['sheet'] }[libUI.tab] || [])); // what is locked with its name shown
+  }
+  function librarySideNow() {
     const side = $('#side-library');
     side.replaceChildren();
     const row = (label, count, active, data, onClick, color) => {

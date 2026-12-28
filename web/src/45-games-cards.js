@@ -18,7 +18,7 @@
   // one playing card as a button: rank and suit, red or black, or its back
   function pcard(c, opts = {}) {
     const b = el('button', 'pc' + (opts.back ? ' back' : Games3.cards.red(c) ? ' red' : '') + (opts.sel ? ' sel' : ''));
-    b.type = 'button';
+    b.type = 'button'; if (!opts.back) b.dataset.c = String(c);
     if (opts.back) { b.setAttribute('aria-label', opts.label || 'face-down card'); b.tabIndex = opts.focus ? 0 : -1; }
     else {
       const lab = Games3.cards.label(c);
@@ -37,7 +37,7 @@
     const s = gz.xo, two = xoTwo(), line = new Set(s.win ? s.win.line : []), rec = czRec(two ? 'xo2' : 'xo', { w: 0, l: 0, d: 0 });
     p.dataset.turn = s.win ? '' : String(s.turn);
     p.querySelectorAll('.xo-cell').forEach((b, i) => {
-      b.textContent = s.b[i] === 1 ? '✕' : s.b[i] === 2 ? '○' : '';
+      const mark = s.b[i] === 1 ? '✕' : s.b[i] === 2 ? '○' : ''; if (mark && !b.textContent) glideIn(b, 'scale(.72)', 200); b.textContent = mark;
       b.className = 'xo-cell' + (s.b[i] ? ` p${s.b[i]}` : '') + (line.has(i) ? ' win' : '');
       b.disabled = !!s.b[i] || !!s.win || (s.turn !== 1 && !two);
       b.setAttribute('aria-label', `Square ${i + 1}: ${s.b[i] ? (two ? (s.b[i] === 1 ? 'cross' : 'nought') : s.b[i] === 1 ? 'yours' : 'the computer’s') : 'empty'}`);
@@ -49,7 +49,7 @@
     const s = gz.xo, two = xoTwo();
     if (s.win) {
       const rec = czRec(two ? 'xo2' : 'xo', { w: 0, l: 0, d: 0 });
-      if (two) { if (s.win.who === 1) rec.w++; else if (s.win.who === 2) rec.l++; else rec.d++; sfx('win'); } else if (s.win.who === 1) { rec.w++; sfx('win'); petReact('Three in a row!'); } else if (s.win.who === 2) { rec.l++; sfx('lose'); } else rec.d++;
+      if (two) { if (s.win.who === 1) rec.w++; else if (s.win.who === 2) rec.l++; else rec.d++; sfx('win'); } else if (s.win.who === 1) { rec.w++; sfx('win'); nar('win'); petReact('Three in a row!'); } else if (s.win.who === 2) { rec.l++; sfx('lose'); nar('lose'); } else rec.d++;
       save();
     }
     xoPaint(p);
@@ -119,7 +119,7 @@
   }
   function pigEnd() {
     const rec = czRec('pig', { w: 0, l: 0 });
-    if (gz.pig.win === 1) { rec.w++; sfx('win'); petReact('Pig champion!'); } else { rec.l++; sfx('lose'); }
+    if (gz.pig.win === 1) { rec.w++; sfx('win'); nar('win'); petReact('Pig champion!'); } else { rec.l++; sfx('lose'); nar('lose'); }
     save();
   }
   function pigAi(p) {
@@ -214,7 +214,15 @@
     if (Games3.klondike.carried(s, from).length) gz.solSel = from;
     solPaint(p);
   }
-  function solPaint(p) {
+  /** Cards that were elsewhere before `paint` glide to where they are after it (3.8). */
+  function cardsGlide(p, paint) {
+    if (calmMotion() || !czSeen(p.dataset.game)) { paint(); return; }
+    const from = new Map(); for (const b of p.querySelectorAll('.pc[data-c]')) from.set(b.dataset.c, b.getBoundingClientRect());
+    const zoom = parseFloat(p.style.zoom) || 1; paint(); let late = 0;
+    for (const b of p.querySelectorAll('.pc[data-c]')) { const a = from.get(b.dataset.c); if (!a) { if (from.size) glideIn(b, 'scaleX(.2)', 170); continue; } const r = b.getBoundingClientRect(), x = (a.left - r.left) / zoom, y = (a.top - r.top) / zoom; if (Math.abs(x) + Math.abs(y) < 2) continue; b.style.zIndex = String(50 + late++); glideIn(b, `translate(${x}px, ${y}px)`, 210); setTimeout(() => { b.style.zIndex = ''; }, 215); }
+  }
+  const solPaint = (p) => cardsGlide(p, () => solDraw(p));
+  function solDraw(p) {
     const s = gz.sol, sel = gz.solSel;
     const isSel = (f) => sel && sel.kind === f.kind && sel.i === f.i && (f.kind !== 'tab' || f.at >= sel.at);
     const top = p.querySelector('.sol-top'), tab = p.querySelector('.sol-tab');
@@ -302,7 +310,7 @@
     clearTimeout(gz.snapTimer); gz.snapTimer = 0;
     clearTimeout(gz.snapReact); gz.snapReact = 0;
     const rec = czRec('snap', { w: 0, l: 0 });
-    if (gz.snap.win === 1) { rec.w++; sfx('win'); petReact('Snap!'); } else { rec.l++; sfx('lose'); }
+    if (gz.snap.win === 1) { rec.w++; sfx('win'); nar('win'); petReact('Snap!'); } else { rec.l++; sfx('lose'); nar('lose'); }
     save();
   }
   function snapStop() { gz.snapRun = false; clearTimeout(gz.snapTimer); gz.snapTimer = 0; clearTimeout(gz.snapReact); gz.snapReact = 0; }

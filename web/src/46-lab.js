@@ -603,7 +603,7 @@
         const b = el('button', 'lab-note-row' + (n.id === labUI.note ? ' on' : ''));
         b.append(el('b', null, (n.locked ? '🔒 ' : '') + (n.title || 'Untitled')), el('span', 'set-hint', `${n.date}${n.tags ? ` · ${n.tags}` : ''}`));
         b.onclick = () => { labUI.note = n.id; renderLab(); };
-        b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [pvHideRow(n.id, () => { if (PV.on && labUI.note === n.id) labUI.note = null; renderLab(); }, 'this entry')]); };
+        b.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [pvHideRow(n.id, () => { if (PV.on && labUI.note === n.id) labUI.note = null; renderLab(); }, 'this entry'), boxRow(n.id)]); };
         rows.append(b);
       }
       if (!found.length) rows.append(el('p', 'set-hint', lab().notebook.length ? 'Nothing matches.' : 'No entries yet.'));

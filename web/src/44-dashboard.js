@@ -42,7 +42,7 @@
   // the clock from Widgets, and the places of the world clock beside it
   function hdClockCard() {
     const row = el('div', 'hd-faces'), here = el('span', 'wg-city'); here.append(clockWidget(), el('b', null, 'Here')); row.append(here); // built like the others, so that all stand in one line
-    for (const [name, , tz] of savedCities().slice(0, 3)) { const c = el('span', 'wg-city'); c.append(clockFace('lines', tz), el('b', null, name)); row.append(c); }
+    for (const [name, , tz] of savedCities().slice(0, CARD_CITIES)) { const c = el('span', 'wg-city'); c.append(clockWidget(`${name}|${tz}`), el('b', null, name)); row.append(c); }
     return hdCard('clock', 'Clock', '◷', null, row);
   }
   function hdRow(text, hint, onClick, dot) {

@@ -1,9 +1,9 @@
   // ---------- more games for the Games card: Minesweeper, Snake, Pairs ----------
   // Rules are in games.js. Each game is one pane, built once with the card. Best results are
-  // kept in settings.games. Snake runs one timer only while it is being played and can be seen.
+  // kept in settings.games.
   const PAIRS_SYMBOLS = ['🍓', '🐙', '🌙', '🌵', '🎲', '🐝', '🍄', '⭐'];
   const PAIRS_FLIP_MS = 900; // a wrong pair stays face up this long
-  const gx = { mines: null, minesAt: 0, minesTimer: 0, snake: null, snakeTimer: 0, snakeRun: false, pairs: null, pairsTimer: 0 };
+  const gx = { mines: null, minesAt: 0, minesTimer: 0, snake: null, snakeTimer: false, snakeRun: false, snakeTurns: [], snakeAt: 0, pairs: null, pairsTimer: 0 };
   const gBest = () => gameState(); // the same settings.games object 2048 uses
 
   // ---- Minesweeper ----
@@ -61,60 +61,7 @@
     return pane;
   }
 
-  // ---- Snake ----
-  const snakeSeen = () => gameSeen('snake');
-  function snakePaint(pane) {
-    const s = gx.snake, body = new Set(s.body);
-    pane.querySelectorAll('.s-cell').forEach((c, i) => { c.className = 's-cell' + (i === s.body[0] ? ' head' : body.has(i) ? ' body' : i === s.food ? ' food' : ''); });
-    const best = gBest().snakeBest || 0;
-    pane.querySelector('.s-note').textContent = s.over ? (s.won ? `You filled the board! ${s.score}` : `Game over: ${s.score}. Space to play again`) : gx.snakeRun ? `Score ${s.score}` : 'Click the board, then arrows or W A S D. Space pauses';
-    pane.querySelector('.s-best').textContent = `Best ${best}`;
-  }
-  function snakeTick(pane) {
-    gx.snakeTimer = 0;
-    if (!gx.snakeRun || !snakeSeen()) { gx.snakeRun = false; snakePaint(pane); return; } // paused whenever it can't be seen
-    gx.snake = Games.snake.step(gx.snake, Math.random);
-    if (gx.snake.over) {
-      gx.snakeRun = false;
-      const g = gBest();
-      if (gx.snake.score > (g.snakeBest || 0)) { g.snakeBest = gx.snake.score; save(); petReact('New record!'); }
-    } else gx.snakeTimer = setTimeout(() => snakeTick(pane), Games.snake.delay(gx.snake));
-    snakePaint(pane);
-  }
-  function snakePlay(pane, on) {
-    clearTimeout(gx.snakeTimer);
-    gx.snakeTimer = 0;
-    if (on && gx.snake.over) gx.snake = Games.snake.start(16, 12, Math.random);
-    gx.snakeRun = on;
-    if (on) gx.snakeTimer = setTimeout(() => snakeTick(pane), Games.snake.delay(gx.snake));
-    snakePaint(pane);
-  }
-  function snakePane() {
-    const pane = el('div', 'g-pane');
-    pane.dataset.game = 'snake';
-    const grid = el('div', 's-grid');
-    grid.tabIndex = 0;
-    grid.setAttribute('role', 'application');
-    grid.setAttribute('aria-label', 'Snake. Arrow keys steer, Space starts and pauses');
-    for (let i = 0; i < 16 * 12; i++) grid.append(el('div', 's-cell'));
-    const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down' };
-    grid.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === ' ') { e.preventDefault(); e.stopPropagation(); return snakePlay(pane, !gx.snakeRun); }
-      const dir = KEYS[e.key];
-      if (!dir) return;
-      e.preventDefault(); e.stopPropagation();
-      gx.snake = Games.snake.turn(gx.snake, dir);
-      if (!gx.snakeRun && !gx.snake.over) snakePlay(pane, true);
-    });
-    grid.addEventListener('pointerdown', () => grid.focus());
-    const foot = el('div', 'fg-foot');
-    foot.append(el('span', 'set-hint s-note'), el('span', 'set-hint s-best'));
-    pane.append(grid, foot);
-    gx.snake = Games.snake.start(16, 12, Math.random);
-    snakePaint(pane);
-    return pane;
-  }
+  // Snake is in 43b-arcade.js since 3.8
 
   // ---- Pairs (memory) ----
   function pairsPaint(pane) {
@@ -122,7 +69,7 @@
     pane.querySelectorAll('.p-card').forEach((b, i) => {
       const face = s.up[i] || s.done[i];
       b.className = 'p-card' + (face ? ' up' : '') + (s.done[i] ? ' done' : '');
-      b.textContent = face ? s.cards[i] : '';
+      const text = face ? s.cards[i] : ''; if (b.textContent !== text && b.dataset.seen) glideIn(b, 'perspective(300px) rotateY(90deg)', 200); b.dataset.seen = '1'; b.textContent = text;
       b.setAttribute('aria-label', face ? `card ${s.cards[i]}` : 'face down');
     });
     const best = gBest().pairsBest;
@@ -160,11 +107,11 @@
   }
 
   // ---- the tabs across the Games card ----
-  // sixteen games in four groups (2.7; Chess 3.0.1 test 3): a row of groups, then the games of the group shown
-  const GAME_TABS = [['2048', '2048', 'puzzles'], ['mines', 'Mines', 'puzzles'], ['sudoku', 'Sudoku', 'puzzles'], ['words', 'Words', 'puzzles'], ['pairs', 'Pairs', 'puzzles'], ['spot', 'Spot it', 'puzzles'], ['quiz', 'Quiz', 'puzzles'],
-    ['xo', 'Tic-tac-toe', 'board'], ['four', 'Four in a row', 'board'], ['chess', 'Chess', 'board'], ['dice', 'Dice', 'board'],
+  // twenty-three games in four groups (2.7; Chess 3.0.1; seven more in 3.8): a row of groups, then the games of the group shown
+  const GAME_TABS = [['2048', '2048', 'puzzles'], ['mines', 'Mines', 'puzzles'], ['sudoku', 'Sudoku', 'puzzles'], ['words', 'Words', 'puzzles'], ['pairs', 'Pairs', 'puzzles'], ['picture', 'Picture logic', 'puzzles'], ['spot', 'Spot it', 'puzzles'], ['quiz', 'Quiz', 'puzzles'],
+    ['xo', 'Tic-tac-toe', 'board'], ['four', 'Four in a row', 'board'], ['chess', 'Chess', 'board'], ['draughts', 'Draughts', 'board'], ['reversi', 'Reversi', 'board'], ['dice', 'Dice', 'board'],
     ['sol', 'Solitaire', 'cards'], ['snap', 'Snap', 'cards'], ['hearts', 'Hearts', 'cards'],
-    ['snake', 'Snake', 'arcade'], ['blocks', 'Blocks', 'arcade']];
+    ['snake', 'Snake', 'arcade'], ['blocks', 'Blocks', 'arcade'], ['bricks', 'Bricks', 'arcade'], ['rocks', 'Rocks', 'arcade'], ['rally', 'Rally', 'arcade'], ['climb', 'Climb', 'arcade']];
   const GAME_GROUPS = [['puzzles', 'Puzzles'], ['board', 'Board'], ['cards', 'Cards'], ['arcade', 'Arcade']];
   const gameGroup = (tab) => (GAME_TABS.find(([id]) => id === tab) || GAME_TABS[0])[2];
   function gamesShow(card, tab) {
@@ -176,7 +123,8 @@
     card.querySelectorAll('.g-group').forEach((b) => { b.classList.toggle('on', b.dataset.group === group); b.setAttribute('aria-pressed', String(b.dataset.group === group)); });
     card.querySelectorAll('.g-tab').forEach((b) => { b.hidden = gameGroup(b.dataset.game) !== group; b.classList.toggle('on', b.dataset.game === g.tab); b.setAttribute('aria-selected', b.dataset.game === g.tab ? 'true' : 'false'); });
     card.querySelectorAll('.g-pane').forEach((p) => { p.hidden = p.dataset.game !== g.tab; });
-    if (g.tab !== 'snake' && gx.snakeRun) { gx.snakeRun = false; clearTimeout(gx.snakeTimer); gx.snakeTimer = 0; }
+    arcadeShown(g.tab);
+    boardsShown(card, g.tab);
     moreTabShown(card, g.tab);
     cardsTabShown(card, g.tab);
     chessTabShown(card, g.tab);
@@ -205,5 +153,5 @@
     }
     return wrap;
   }
-  window.heliumDiagnostics.games = () => ({ tab: gameState().tab, snake: gx.snake && { ...gx.snake, body: [...gx.snake.body] }, snakeRun: gx.snakeRun, snakeTimer: !!gx.snakeTimer, mines: gx.mines && { over: gx.mines.over, won: gx.mines.won, open: gx.mines.open.filter(Boolean).length, flags: gx.mines.flag.filter(Boolean).length }, pairs: gx.pairs && { moves: gx.pairs.moves, done: gx.pairs.done.filter(Boolean).length, up: gx.pairs.up.filter(Boolean).length } });
+  window.heliumDiagnostics.games = () => ({ tab: gameState().tab, snake: gx.snake && { ...gx.snake, body: [...gx.snake.body] }, snakeRun: gx.snakeRun, snakeTimer: gx.snakeRun && gx.snakeTimer, mines: gx.mines && { over: gx.mines.over, won: gx.mines.won, open: gx.mines.open.filter(Boolean).length, flags: gx.mines.flag.filter(Boolean).length }, pairs: gx.pairs && { moves: gx.pairs.moves, done: gx.pairs.done.filter(Boolean).length, up: gx.pairs.up.filter(Boolean).length } });
   window.heliumDiagnostics.gamesTest = (patch) => { if (patch.snake) gx.snake = { ...gx.snake, ...patch.snake }; if (patch.pairsCards && gx.pairs) gx.pairs = { ...gx.pairs, cards: patch.pairsCards }; };

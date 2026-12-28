@@ -247,6 +247,7 @@
     });
     save();
     render();
+    if (changedList && isDoneList(list)) nar('card');
   }
 
   function renderWorkspaces(active) {
@@ -268,7 +269,7 @@
       if (onShow) name.setAttribute('aria-current', 'true');
       name.onclick = () => prOpen(w);
       head.append(name, edit, add);
-      head.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Rename or delete…', fn: () => editWorkspace(w) }, pvHideRow(w.id, render, 'this project, its boards and its pages')]); };
+      head.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Rename or delete…', fn: () => editWorkspace(w) }, pvHideRow(w.id, render, 'this project, its boards and its pages'), boxRow(w.id)]); };
       box.append(head);
       if (!w.boards.length) box.append(el('div', 'ws-empty', 'No boards yet'));
       for (const b of w.boards) {
@@ -284,13 +285,14 @@
         row.tabIndex = 0;
         row.setAttribute('role', 'button');
         row.onkeydown = (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); prOpenBoard(b.id); } };
-        row.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Rename or delete…', fn: () => editBoard(w, b) }, pvSensitiveRow([b], render), pvHideRow(b.id, render, 'this board and its cards')]); };
+        row.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ label: 'Rename or delete…', fn: () => editBoard(w, b) }, pvSensitiveRow([b], render), pvHideRow(b.id, render, 'this board and its cards'), boxRow(b.id)]); };
         box.append(row);
       }
-      box.append(pgSideRow(w));
+      box.append(...boxStubs(['board'], w.id), pgSideRow(w), ...boxStubs(['page'], w.id));
       if (onShow && state.projTab === 'docs') box.append(pgTree(w));
       root.append(box);
     }
+    root.append(...boxStubs(['project']));
   }
 
   const cardCount = (boardIds) => state.events.filter((e) => boardIds.includes(e.board)).length;

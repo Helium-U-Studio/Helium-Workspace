@@ -84,7 +84,7 @@ Desktop › **Background**.
 - **Customise › Lay the cards out by themselves** goes back to the usual layout. On a narrow window the cards line up by themselves.
 
 ## Control Centre, Mission Control and Quick Look (3.3.2)
-- **Control Centre** (Q, or the button beside Music): Private, notifications, full screen, living wallpaper, the focus timer, music and its volume, theme, look, shortcuts to the tools and, since 3.4, the computer's own switches.
+- **Control Centre** (Q, or the button beside Music): Private, notifications, full screen, living wallpaper, the focus timer, music and its volume, theme, look, shortcuts to the tools, your iPhone's screen (3.8) and, since 3.4, the computer's own switches.
 - **Mission Control** (F3, the button at the top on a wide window, or the Control Centre): the pictures show each section as you left it. Click one, or press its number. The pictures are only in memory and are dropped when you switch Private on or off or lock Helium.
 - **Quick Look** (Space): point at a file on the Desktop, an item in the Library, a Life Note, a sticky note, a card or event, or a paper in Library › Online, and press Space. PDFs show page by page. Nothing is changed or marked as read. On the notes space, tap Space; holding it still moves you around.
 
@@ -99,6 +99,7 @@ Desktop › **Background**.
 - **Sound mixer**: one slider for each program that plays sound. Windows only.
 - On a Mac there is no Bluetooth, brightness or mixer.
 - Clock, Controls and Mixer can also be cards on the Desktop: Customise › turn them on.
+- **Clock card** (3.8): every clock keeps a face of its own. Click one for the next face; right-click it to choose a face, to show another of your places there, or to add places.
 
 ## Weather (Widgets, needs internet; new card in 3.5)
 - Off until you turn it on. **+ Place** adds a town. Right-click a place, or press Delete on it, to remove it.
@@ -372,7 +373,7 @@ The music button at the top has stations that Helium plays by itself, without in
 
 ## Character, games and Updates
 - **Character** (Widgets → Character): pick one, or switch it on, and a bear appears at the bottom of the window. Click it (or press Enter on it) to pet it. Drag it to carry it; let go to drop it, or let go while moving to throw it. It bounces, squashes and settles. The characters are **Mika** and **Rin** (hair and coat swing as they move; their faces change when they are carried, pleased, startled or cross), **Bear** and **Panda**; move the pointer over one and it notices. Pick one of them or **My own picture** (a PNG, JPEG, GIF or WebP; the eyes and expressions only exist on the built-in two). **Size** makes the whole character bigger or smaller (60% to 300%; it never grows past most of the window). **Call it over** brings it to the middle. It naps after a minute and a half alone (sooner late at night) and wakes when touched. With "reduce motion" on in your system it does not wander, bounce or jiggle.
-- **Games** (Widgets → Games), nine tabs. **2048**: click the board, then arrow keys, W A S D, or swipe; **Undo** (or Z) takes back one move. **Mines**: click to open, right-click or F to flag; the first click is always safe. **Snake**: click the board, arrow keys or W A S D; Space pauses; it pauses by itself when you close the panel. **Pairs**: find the 8 pairs in as few moves as you can. **Sudoku**: Easy, Medium or Hard; click a cell (or use the arrow keys) and type 1–9, Backspace clears; clashes show in red; every puzzle has exactly one solution. **Blocks**: click the board; Left and Right move, Up turns, Down drops one row, Space drops all the way, P pauses (it also pauses when you close the panel or change tab). **Four in a row**: you are yellow; click a column or press 1–7; the computer answers; who starts takes turns. **Words**: guess the five-letter word in six tries: green is the right letter in the right place, gold is in the word elsewhere; type on your keyboard or click the letters. **Spot it**: click the tile that is a little lighter or darker; each level has more tiles and a smaller difference; three misses end the game. Each game keeps its best.
+- **Games** (Widgets → Games). **2048**: click the board, then arrow keys, W A S D, or swipe; **Undo** (or Z) takes back one move. **Mines**: click to open, right-click or F to flag; the first click is always safe. **Snake**: click the board, arrow keys or W A S D; Space pauses; it pauses by itself when you close the panel. **Pairs**: find the 8 pairs in as few moves as you can. **Sudoku**: click a cell (or use the arrow keys) and type 1–9, Backspace clears; clashes show in red; every puzzle has exactly one solution. Six levels, by the thinking they need: Easy, Medium and Hard go one step at a time with fewer and fewer numbers; Expert needs pairs and triples; Master needs patterns over several rows; Extreme needs long chains. **Notes** (N) writes small numbers in a cell, **Fill notes** writes all that still fit, and a number you put in goes from the notes it rules out. **Undo** (Z) takes back a step. **Blocks**: click the board; Left and Right move, Up turns, Down drops one row, Space drops all the way, P pauses (it also pauses when you close the panel or change tab). Hold Left, Right or Down to go on. **Four in a row**: you are yellow; click a column or press 1–7; the computer answers; who starts takes turns. **Words**: guess the five-letter word in six tries: green is the right letter in the right place, gold is in the word elsewhere; type on your keyboard or click the letters. **Spot it**: click the tile that is a little lighter or darker; each level has more tiles and a smaller difference; three misses end the game. Each game keeps its best.
 - **News** (Widgets → News, needs internet): switch it on to see headlines from your feeds in one list, newest first, each with its source, how old it is and a line of summary. The chips under the buttons pick a single source (**All** goes back to everything) and × on a chip removes that feed, with Undo. **+ Feed** adds the https address of any RSS or Atom feed (up to 12). **more** shows ten more. Headlines refresh when you open the panel after 30 minutes, or with **Refresh**. Clicking one opens your browser. Only the feed addresses are contacted. The **Desktop** has a News card with the five latest headlines; **Customise** can hide it.
 - **Updates** (Settings → Updates → Open, or Ctrl+K): what changed in each version, and what is planned.
 
@@ -620,13 +621,23 @@ Word documents (.docx), PowerPoint presentations (.pptx) and Excel spreadsheets 
 
 **Spreadsheets** have Excel's ribbon, formula bar and sheets: formulas, charts, tables, filters, conditional formatting, PivotTables, sparklines, freezing and printing. **Helium › To Sheets** puts the sheet in front into Library › Sheets, for graphs with error bars, statistics and R; a formula Sheets does not know arrives as its value. **Excel file** in Sheets goes the other way. An old .xls file is kept as it is, and an .xlsx is made of it that opens from then on. For a PDF, press **Print** and choose “Save as PDF”.
 
+**New in 3.8**:
+- **🔊** reads aloud from the cursor, or what is selected; in a presentation, the slide in front and its notes. **🎙 Dictate** (Alt + `) writes what you say where the cursor is. Both are offline; dictation needs the speech model (Settings › Speech to text).
+- **Focus** (Ctrl + Alt + F) leaves only the page. The same keys, or the button at the top right, bring everything back.
+- **Your templates**: right-click a file › **Use as a template**. It stands above Helium's own, and a press starts a copy. Right-click it there to change the template itself, or to make it an ordinary file again.
+- **The search** on the first page finds words inside the files too, and shows them.
+- A file opens **where you left it**.
+
 **From what you have written in Helium**: open a document or a project page, press ⋯ (or right-click it) › **Make a Word document of it**. The original stays as it is.
 
-**Good to know**: a living background stands still while a file is open, so that the PC is free for your work, and goes on when you leave the file. Macros in a file are kept but never run. Pictures that a file only links to are not fetched. A font that is not on your PC is shown as a similar one; the file keeps its name. Lines can break a little differently than in Word. There are no passwords on files here: use the workspace lock or the Vault. What Excel fetches from the internet or another file is shown with its last values.
+**Good to know**: a living background stands still while a file is open, so that the PC is free for your work, and goes on when you leave the file. Macros in a file are kept but never run. Pictures that a file only links to are not fetched. A font that is not on your PC is shown as a similar one; the file keeps its name. Lines can break a little differently than in Word. A password inside the file itself is not possible here: lock the file in Helium (right-click › Lock with a password), or use the workspace lock or the Vault. What Excel fetches from the internet or another file is shown with its last values.
 
 | Keys in Office | |
 |---|---|
 | Ctrl+S | save now |
+| Ctrl+Alt+F | only the page, and back |
+| Ctrl+Alt+Space | read aloud, and stop |
+| Alt+` | dictate, and stop |
 | Ctrl+W | close the file |
 | Ctrl+P | print |
 | Ctrl+Alt+C | cite |
@@ -677,14 +688,54 @@ The built-in R is slower than an installed one, uses up to 4 GB of memory, and h
 - **Turn on…** asks for a password (8 or more characters) and shows a **recovery key once**: save it somewhere other than this computer. Helium restarts.
 - From then on Helium starts at a lock screen. **Lock now**, **Ctrl + Shift + L**, **Lock after** (5 minutes to 1 hour without typing or clicking) and **Lock when minimised** lock it again.
 - Forgot the password: **Use your recovery key** on the lock screen, then choose a new password (you get a new recovery key).
-- Encrypted: your events, tasks, notes, boards, Lab, settings, backups and the text Helium keeps from Library files. Not encrypted by this lock: Library files, pictures and music (use the Vault for private files), and the times and titles of the next 14 days of reminders, which stay readable so reminders can go off while Helium is locked.
+- Encrypted: your events, tasks, notes, boards, Lab, settings, backups, the text Helium keeps from Library files, and, in the background, the Library files, pictures, videos and music themselves. Not encrypted: the times and titles of the next 14 days of reminders, which stay readable so reminders can go off while Helium is locked. Of something with a lock of its own (below) they say only “A reminder”, and only if you asked for it.
 - **Lock a note**: in a Lab notebook entry or a Life Note, **Lock…**. Its title stays visible; the text needs your password and is left out of search.
+
+## A lock for one thing (3.8)
+For what others should not see while Helium is open. Each lock has **a password of its own**.
+- **Lock**: right-click a calendar category, a project, a board, a page of a project, a Library file, document, sheet or deck, a sticky note, a Life Note, a notebook entry or a portfolio › **Lock with a password…**. You type the password twice and get a **recovery key once**: save it somewhere other than this computer. Without either nobody can open it again.
+- **What others see** is your choice for each: **Hide it completely**, or **Show its name with a padlock**.
+- **While it is locked** it is encrypted on this computer, with its files, and is not in the search, backups in plain text, shares, undo or anything assistants see. Tick **Take it out of my older backups** (it is on) for the copies made before.
+- **Open**: click the padlock, or for something hidden press Ctrl + K › **Open something locked** and type its password. Everything hidden that it fits opens.
+- **Lock again**: the padlock at the top right, **Ctrl + Shift + L**, or by itself after ten minutes without use (Settings › Privacy › Lock them again after). Closing Helium locks everything too.
+- **Its lock…** in the right-click menu: change the password, show or hide the name, ring its reminders without words, or take the lock off.
+- **Good to know**: a page with its own lock inside a locked project needs the project open first. What you exported, shared or copied before is outside Helium, delete it yourself. With Private on, something open counts as Sensitive.
+
+## Your iPhone's screen in Helium (3.8, needs Wi-Fi, no internet)
+**Control Centre (Q) › iPhone screen**, or Ctrl + K › Show my iPhone's screen.
+1. **Once:** an iPhone gives its screen away only by AirPlay, and a free program, uxplay-windows, receives it. Its licence does not let Helium bring it along. Press **Its page**, download and install it. Windows warns that it is not signed. It is made by volunteers, so whether you trust it is your choice. Let it through the firewall on private networks, then press **Look again**.
+2. On the iPhone, in the same Wi-Fi: open the Control Centre, **Screen Mirroring**, choose **Helium**.
+3. The picture appears in a small window: drag it by its top, resize it at the corner, **⤢** fills Helium, **📷** saves or copies a picture. It turns with the phone. Esc or **✕** stops it.
+- It only shows the phone; nothing can be pressed from here. Bluetooth is too slow for a moving picture. Nothing is recorded.
+- The sound plays through uxplay-windows. While Private is on, the picture is hidden.
+- While the panel is open, anyone in the same Wi-Fi can choose “Helium” too and show their screen here. In a Wi-Fi you share with strangers, close it when you are done.
+- On a Mac, the Mac does this itself: System Settings › General › AirDrop & Handoff › AirPlay Receiver.
+
+## The narrator (3.8)
+**Settings › Narrator**, the Control Centre (Q), or Ctrl + K › Turn the narrator on. It is off until you do.
+- **Its voice**: Grace, Ruby, Willow, Florence, Ivy and Violet (women; Florence and Violet sound British, Willow almost whispers), Fable, George, Lewis and Daniel (men). Choosing one plays a line of it.
+- **How often**: after a remark it is silent for at least 20 minutes (Rarely), 8 (Sometimes) or 3 (Often). A moment that is missed is not made up for later. A line comes back only when all others of its kind have been said.
+- **What it notices**: the start of the day, tasks added, ticked and put off again and again, snoozing, a new appointment or note, undo, a document with a title and nothing else, an hour in one place, going back and forth, a new background, games won and lost, a hard Sudoku, petting the character, late nights, long pauses, a new version of Helium.
+- **When it is silent**: while you type, with Private on, while something locked is open, while recording, dictating, reading aloud, presenting or watching, when a reminder has just come or an alarm rings, in focus time, in full screen, when Helium is not in front, and on Windows while any program uses your default microphone, as in a call. After midnight there are only a few gentle lines. **Quiet hours** silence it for a part of the day.
+- **Esc** or ✕ silences it at once. Its words stand at the bottom of the window while it speaks; Show its words turns that off. Music goes down meanwhile.
+- It never says a name, a title or anything else of yours, and nothing is sent: what it says was recorded beforehand and comes with Helium.
 
 ## Sharing an item as a file (2.7)
 Share dialog › **Helium file…** (events and tasks), right-click a board or a deck › **Share as a file…**, **Share…** on a Life Note, notebook entry, portfolio or documentation page. Tick **Protect it with a password** for a `.helium-enc` file, and tell your friend the password another way. To open one: the **Import** button in the side panel › Helium share file, or Settings › Data.
 
 ## Games (Widgets › Games)
-Sixteen games in four groups: **Puzzles** (2048, Mines, Sudoku, Words, Pairs, Spot it, Quiz), **Board** (Tic-tac-toe, Four in a row, Chess, Dice with Pig), **Cards** (Solitaire, Snap, Hearts) and **Arcade** (Snake, Blocks). The **Quiz** asks ten questions from your flashcards. Sounds can be turned off with the Fidget card's Sound button.
+Twenty-three games in four groups: **Puzzles** (2048, Mines, Sudoku, Words, Pairs, Picture logic, Spot it, Quiz), **Board** (Tic-tac-toe, Four in a row, Chess, Draughts, Reversi, Dice with Pig), **Cards** (Solitaire, Snap, Hearts) and **Arcade** (Snake, Blocks, Bricks, Rocks, Rally, Climb). The arrows beside the title play them large.
+
+New in 3.8:
+- **Bricks**: the mouse or ← → moves the paddle, Space sends the ball off. Where it lands on the paddle says where it goes. Falling pieces make the paddle wider, give more balls, slow them down or give a life.
+- **Rocks**: ← → turn, ↑ pushes, Space shoots. Large rocks break into smaller ones.
+- **Rally**: the mouse, W and S or ↑ ↓; first to seven. Three strengths of the computer, or two people: W and S against ↑ and ↓.
+- **Climb**: it jumps by itself, you steer with ← → or the mouse. Brown ledges break, orange ones move, springs throw you high. The sides lead to each other.
+- **Draughts** (English rules): click a man, then where it goes. You have to take when you can. **Reversi**: dots show where you can play.
+- **Picture logic**: the numbers are the lengths of the filled runs in each row and column. Click fills, right-click crosses out, press and draw for several; arrows, Space and X on the keyboard. It never needs guessing.
+- In all of them P pauses, and they pause by themselves when you look elsewhere.
+
+The **Quiz** asks ten questions from your flashcards. Sounds can be turned off with the Fidget card's Sound button.
 
 - **⤢** plays the game large (3.7.0). Esc or ⤡ puts it back, with the game as it was. The boards also grow when you make the Widgets panel wider.
 - **Two players** in the list of Tic-tac-toe, Four in a row and Chess: take turns on this computer. Those games have a score of their own.

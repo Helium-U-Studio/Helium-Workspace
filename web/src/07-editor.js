@@ -429,6 +429,7 @@
 
     if (old) state.events = state.events.map((x) => (x.id === old.id ? item : x));
     else state.events.push(item);
+    if (!old) nar(item.type === 'task' ? 'add' : 'event'); else if (item.type === 'task' && old.start && item.start && item.start.slice(0, 10) > old.start.slice(0, 10)) nar('later', item.id);
     // the streaming hide-list holds ids, not a field on the item (00b-privacy.js)
     const hl = pvHideList(), listed = hl.ids.includes(item.id);
     if (f('streamhide').checked !== listed) { hl.ids = listed ? hl.ids.filter((x) => x !== item.id) : [...hl.ids, item.id].slice(-PV_HIDE_IDS_MAX); pvHideVer++; }

@@ -40,12 +40,12 @@
   }
   // may this be given out? (the hide-list is applied whether or not Private is on)
   const asstShare = {
-    ev: (e) => !e.sensitive && !e.locked && !pvAlways(() => pvGoneEv(e)) && !(e.board && (findBoard(e.board) || {}).sensitive),
-    note: (n) => !n.sensitive && !n.locked && !n.kind && !pvAlways(() => pvGoneNote(n)),
-    post: (p) => !p.sensitive && !p.locked && !pvAlways(() => pvGonePost(p)),
-    page: (p) => !p.sensitive && !p.locked && !pvAlways(() => pvGonePage(p)),
-    lib: (x) => !x.sensitive && !x.locked && !pvAlways(() => pvGoneLib(x)),
-    board: (b, w) => !b.sensitive && !pvAlways(() => pvGoneBoard(b, w)),
+    ev: (e) => !boxHas(e.id) && !e.sensitive && !e.locked && !pvAlways(() => pvGoneEv(e)) && !(e.board && (findBoard(e.board) || {}).sensitive),
+    note: (n) => !boxHas(n.id) && !n.sensitive && !n.locked && !n.kind && !pvAlways(() => pvGoneNote(n)),
+    post: (p) => !boxHas(p.id) && !p.sensitive && !p.locked && !pvAlways(() => pvGonePost(p)),
+    page: (p) => !boxHas(p.id) && !p.sensitive && !p.locked && !pvAlways(() => pvGonePage(p)),
+    lib: (x) => !boxHas(x.id) && !x.sensitive && !x.locked && !pvAlways(() => pvGoneLib(x)),
+    board: (b, w) => !boxHas(b.id) && !boxHas(w && w.id) && !b.sensitive && !pvAlways(() => pvGoneBoard(b, w)),
   };
   const asstStr = (v, max) => (typeof v === 'string' ? [...v].filter((ch) => { const c = ch.charCodeAt(0); return c >= 32 || c === 9 || c === 10 || c === 13; }).join('').trim().slice(0, max) : '');
   const asstDay = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(R.parse(v).getTime()) ? v : null);

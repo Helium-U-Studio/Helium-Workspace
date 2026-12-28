@@ -2,6 +2,10 @@
 
 Shown inside the app (Settings → Updates). Short and plain: what is planned, in rough order. Nothing here is built yet.
 
+## The narrator
+- Small stories over several remarks, which notice whether you do what the narrator says
+- More lines
+
 ## The next look update
 - The accent colour taken from your background (first: it makes Glass and Water look more different from each other)
 - A Notification Centre with alerts in stacks

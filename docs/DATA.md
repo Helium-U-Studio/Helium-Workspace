@@ -14,24 +14,26 @@ music) live beside it and are referenced by file name.
 | 7 | 2.5.0-alpha.2 | Adds `library.cases` (bookcases); library items may be documents written in the app (`written`, `html`); Life Notes posts may carry `attach`; `settings.calc`, `settings.focus`; new top-level `flash` and `focusLog`; tasks may carry `focusMin`. Migration from 6 creates empty `cases`, `flash` and `focusLog` |
 | 8 | 2.5.0-alpha.4 | Nothing new is required. Optional additions: `tz` on an item in `events`, `notes` on a Library item, `library.templates`, `play` and `titles` on an `online` item, `settings.prefs.onlineEmail` and `quickCapture`. The number is raised so that an older build opens the file read-only instead of showing zoned events at the wrong time |
 | 9 | 3.1.0-alpha.1 | Adds `pages` (project documentation). Migration from 8 creates an empty list; nothing else changes. Optional: `docColumns` and `about` on a workspace, `roadmap` and `reached` on an event, `milestone` on a card, `settings.projectId` and `settings.projTab`. The number is raised because an older build would drop `pages` when it saved |
+| 10 | 3.8.0 | Adds `boxes` (things with a lock of their own, decision 077). Migration from 9 creates an empty list; nothing else changes. The number is raised because an older build would drop `boxes`, and with it what is locked, when it saved |
 
 Migration (`storage::migrate`) is idempotent: it creates missing sections, repairs sections of the
 wrong type, and sets `version`. `categories` and `life` are deliberately left absent when missing;
 the page then creates its starting set. Before the first migration of a file, the original is
-copied to `calendar-data.v<N>.backup.json`. A file with a version above 9 is opened read-only.
+copied to `calendar-data.v<N>.backup.json`. A file with a version above 10 is opened read-only.
 
 Going back: an older build treats a newer file as "from a newer version" and opens it read-only;
 restore the matching `calendar-data.v<N>.backup.json` to return to it. For example, 2.3.0 treats a version 5 file as "from a newer version" and opens it read-only. To
 return to 2.3.0, restore `calendar-data.v4.backup.json` (written once, when 2.4.0 first opened
 the file); reminders are the only thing that copy lacks.
 
-## Top-level keys (version 9)
+## Top-level keys (version 10)
 
 2.8.0-alpha.3 to alpha.5 add only optional fields (and documents may now hold tables and `<mark>`), so the schema stays 8 (the plan said 9; nothing in an older file needs changing, and a new number would stop 2.7 opening the file).
 
 | Key | Type | Notes |
 |---|---|---|
 | `version` | number | schema version |
+| `boxes` | array | 3.8.0: one for each lock: `{ id (16 hex digits), show: "hidden"\|"name", kind, name, parent, color (only with "name"), ring, rings (times of its reminders in ms, only while `ring` is on; no words), head (the key, wrapped by the password and by the recovery key: Argon2id settings, salts, sealed keys), enc (the contents: AES-256-GCM, base64) }`. Inside `enc`: `{ data: { kind, id, lists, … }, was: [[folder, name now, name before], …] }`. What is in a box is in no other key of the file. A box that cannot be read is kept as it is |
 | `events` | array | events and tasks; a task has `type: "task"`; a card is a task with `board` and `list`. Optional `attach: [{ file, kind "image"\|"video"\|"audio", name }]`, at most 20, naming files in `media/` |
 | `categories` | array | `{ id, name, color, hidden }` |
 | `workspaces` | array | projects: `{ id, name, about? (1,000 characters), boards: [{ id, name, lists: [{ id, name, limit? }] }], docColumns?: [{ id, name }] (at most 30) }` |
@@ -341,6 +343,8 @@ A Life Note post with `locked: true` has an empty `html` and its text sealed in 
 | `watch-profile/` | the web view's own profile folder | 2.8: Watch tabs' cookies, sign-ins, caches and site storage (WebView2's `EBWebView` on Windows). Not the app's data and not encrypted by the workspace lock. Settings › Privacy › Clear Watch browsing data closes every Watch tab and deletes it; deleting it by hand while the app is closed does the same |
 | `lock.json` `hello`, `helloChallenge` | object, base64 | 2.9.0-alpha.3: a third sealed copy of the workspace key (Argon2id from the SHA-256 of a Windows Hello signature, like `pass`), and the 32-byte challenge that is signed. Present only while Unlock with Windows Hello is on; removed by a new password, a recovery, or turning it off (decision 032). |
 | `library/*`, `media/*`, `music/*` while the lock is on | `HWENC2\n`, 8-byte prefix, pieces | 2.9.0-alpha.3: each file sealed with the workspace key in the vault's 1 MiB pieces (AES-256-GCM, piece number and last-piece flag in the additional data; decision 033). A file without the header is plain (sealing runs in the background, so a mix is normal for a while). `HWENC1` (sealed whole, as 2.7 wrote media from share files) still reads. Temporary `*.sealing` files are a sealing in progress and are removed if it fails. |
+| `library/*`, `media/*`, `doc-media/*` of something with its own lock | `HWBOX1\n`, the lock's id, 8-byte prefix, pieces | 3.8.0: the same pieces as `HWENC2`, sealed with the key of that lock, under a name of 20 digits. Stays like that also while the workspace lock goes on or off, in a full export, and when nothing seems to use it |
+| `phone-program.txt` | one line | 3.8.0: where `uxplay-windows.exe` is, if you showed it. Only a file with that program's name is ever started |
 | `updates/update.bin` | the downloaded setup or app | 3.2.0: a new version waiting to be installed, already checked, and checked again when it goes in. Removed at the next start |
 | `update-started.json` | JSON object | 3.2.0: `{ from, to }`, written just before an update goes in; the next start reads it once, says whether it worked, and deletes it |
 | `doc-media/` | folder | 3.1.0-alpha.1: pictures of project pages, `<number>.<png\|jpg\|gif\|webp>`, at most 25 MB each, sealed while the workspace lock is on. `doc-media/.unused/` holds pictures no page uses; they come back if a page needs them again and are deleted after 60 days. In "Export everything", but not in the backups of the data file. Decision 043 |
@@ -351,6 +355,11 @@ A Life Note post with `locked: true` has an empty `html` and its text sealed in 
 | `library/.incoming/<token>.part` | raw bytes | 3.0.1-alpha.4: a big dropped file arriving in parts. Copied into `library/` (and removed) when its last part is in; any left by a crash are removed when Helium starts. Plain on disk while it arrives, even with the lock on: it is a copy of a file that was already plain on this computer. |
 
 Stamps in backup names are UTC, so they sort by time and do not repeat when clocks go back.
+
+## Settings and items added in 3.8.0
+- `settings.prefs`: `boxIdle` (minutes until open locks close, 0 = never, 10 when missing), `cityFaces` (`{ "Oslo|Europe/Oslo": "digital" }`, the face of each place's clock), `phone` (`{ x, y, size }` of the iPhone panel), `games.sudokuLevel` may be `expert`, `master` or `extreme`, and `games.sudokuBest` has them too. `games` also: `bricksBest`, `rocksBest`, `climbBest`, `rally` (`{ w, l }`), `rallyLevel`, `draughts` and `reversi` (`{ w, l, d }`), `draughtsLevel`, `reversiLevel`, `pictureSize`, `picture` (best seconds by size).
+- `settings.prefs.narrator`: `{ on, voice, often, volume, words, night, from, to, said, last, day, version }`. `voice` is one of `grace`, `ruby`, `willow`, `florence`, `ivy`, `violet`, `fable`, `george`, `lewis`, `daniel`; `often` is `rarely`, `sometimes` or `often`; `said` holds the ids of lines already used (`done-3`), `last` the time of the last remark (ms), `day` the day it said hello. Missing or odd values become the first ones (off, grace, rarely).
+- A Library item may have `template: true` (Office › Your templates) and `place` (where you were: `{ p, y }` in a document, `{ s }` for a slide or a sheet).
 
 ## Added in 3.0.1-alpha.5 (nothing added: schema still 8)
 

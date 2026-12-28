@@ -1,6 +1,6 @@
 [package]
 name = "calendar"
-version = "3.7.4"
+version = "3.8.0"
 edition = "2021"
 description = "Helium Workspace by Helium U Studios"
 authors = ["Helium U Studios"]
@@ -29,7 +29,7 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
-rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-flac", "symphonia-wav", "symphonia-vorbis", "symphonia-aac", "symphonia-isomp4"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-flac", "symphonia-wav", "symphonia-ogg", "symphonia-vorbis", "symphonia-aac", "symphonia-isomp4"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 # Vault: Argon2id turns the vault password into a key (RustCrypto, pure Rust, no default features)
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
@@ -51,6 +51,9 @@ unicode-normalization = "=0.1.26"
 fontdb = "=0.24.0"
 # downloads, checks and installs new versions (updates.rs, decision 047)
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["rustls-tls", "zip"] }
+
+# a larger receive buffer for the phone's screen (phone.rs, 3.8); already in the build through tokio
+socket2 = "=0.6.7"
 
 [features]
 # In-app test hooks (scripted runs, stubbed file pickers). Never enabled in release builds.

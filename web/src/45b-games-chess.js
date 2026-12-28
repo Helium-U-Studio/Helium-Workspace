@@ -64,7 +64,7 @@
     if (st === 'play' || c.mode !== 'computer' || c.scored) return;
     c.scored = true;
     const s = c.stats[c.level];
-    if (st === 'checkmate') { if (chessMine()) { s.lost++; sfx('lose'); } else { s.won++; sfx('win'); petReact('Checkmate!'); } } else s.drawn++;
+    if (st === 'checkmate') { if (chessMine()) { s.lost++; sfx('lose'); nar('lose'); } else { s.won++; sfx('win'); nar('win'); petReact('Checkmate!'); } } else s.drawn++;
     save();
   }
   function chessPlay(p, text) {
@@ -204,7 +204,7 @@
       const dest = dests.find((mv) => mv.t === sq);
       b.className = 'ch-sq ' + (dark ? 'dark' : 'light') + (v ? (v > 0 ? ' pw' : ' pb') : '') + (sq === cz2.sel ? ' sel' : '') + (dest ? (dest.c ? ' cap' : ' dest') : '')
         + (last && (sq === last.f || sq === last.t) ? ' last' : '') + (sq === kingInCheck ? ' check' : '');
-      b.textContent = v ? CHESS_GLYPH[Math.abs(v)] : '';
+      if (v) { const n = el('span', 'ch-p', CHESS_GLYPH[Math.abs(v)]); b.replaceChildren(n); if (last && sq === last.t && cz2.glid !== last) { cz2.glid = last; const from = [...cells].findIndex((_, k) => chessSqAt(k) === last.f), w = b.offsetWidth; glideIn(n, `translate(${((from & 7) - (cell & 7)) * w}px, ${((from >> 3) - (cell >> 3)) * w}px)`, 190); } } else b.textContent = '';
       b.dataset.sq = Chess.sqName(sq);
       b.tabIndex = sq === cz2.focus ? 0 : -1;
       b.setAttribute('aria-label', `${Chess.sqName(sq)}${v ? `, ${v > 0 ? 'white' : 'black'} ${CHESS_NAMES[Math.abs(v)]}` : ''}${sq === cz2.sel ? ', picked' : ''}${dest ? (dest.c ? ', can capture here' : ', can move here') : ''}`);

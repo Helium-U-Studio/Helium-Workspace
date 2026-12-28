@@ -148,7 +148,7 @@
         n === 1 && { label: 'Send to back', fn: () => { one.z = Math.min(...state.notes.map((x) => x.z || 0)) - 1; save(); renderNotes(); } },
         n === 1 && !one.kind && !pvItemHidden(one) && { label: 'Make habits from this note…', fn: () => habitsFromNote(noteLines(one), 'note') },
         pvSensitiveRow([...noteSel].map((id) => state.notes.find((x) => x.id === id)), renderNotes),
-        n === 1 && pvHideRow(one.id, () => { noteSel.clear(); renderNotes(); }, 'this note'),
+        n === 1 && pvHideRow(one.id, () => { noteSel.clear(); renderNotes(); }, 'this note'), boxRow(n === 1 && one.id),
         n === 1 && null,
         { label: n > 1 ? `Delete ${n} items` : 'Delete', key: 'Del', danger: true, fn: () => deleteNotes([...noteSel]) }];
     }

@@ -972,7 +972,7 @@
     // an older-version file from outside comes in migrated
     const imported = await inv('backup_import');
     const old = await inv('load_data');
-    const migrated = imported === true && old.version === 9 && old.events.length === 1 && old.events[0].title === 'From an old backup' && Array.isArray(old.reminders);
+    const migrated = imported === true && old.version === 10 && old.events.length === 1 && old.events[0].title === 'From an old backup' && Array.isArray(old.reminders);
     let refused = '';
     for (const name of ['../calendar-data.json', 'calendar-data.json', 'helium-auto-nope/../../x.json']) { try { await inv('backup_restore', { name }); refused += 'ACCEPTED '; } catch (e) { refused += /not a backup/.test(String(e)) ? 'no ' : `? ${e} `; } }
     // put this run's data back so the remaining checks carry on from where they were
@@ -1679,7 +1679,7 @@
     // reopening shows the zone's own clock time again
     const plain = d.events.find((e) => e.title === 'Rust save test');
     await check('an event can be pinned to a time zone',
-      zones[0] === '' && zones.includes('America/New_York') && zones.includes('Asia/Tokyo') && new Set(zones).size === zones.length && hintOk && hiddenAllDay && backAgain && stored === 'America/New_York 2027-01-15T09:00 2027-01-15T10:00' && moment && plain && !('tz' in plain) && d.version === 9,
+      zones[0] === '' && zones.includes('America/New_York') && zones.includes('Asia/Tokyo') && new Set(zones).size === zones.length && hintOk && hiddenAllDay && backAgain && stored === 'America/New_York 2027-01-15T09:00 2027-01-15T10:00' && moment && plain && !('tz' in plain) && d.version === 10,
       `${zones.length} zones offered; hint "${hint}"; hidden for all-day ${hiddenAllDay}; stored ${stored}; happens at ${occ[0] && occ[0].start.toISOString()} (${pad(here.getHours())}:${pad(here.getMinutes())} here); other events have no zone ${plain && !('tz' in plain)}; data version ${d.version}`);
   });
 
@@ -1919,7 +1919,7 @@
     cardOf('Character').querySelector('.switch input').click(); await wait(300);
     const gone = !q('#pet') && !P().thinking && !P().running;
     // 2048
-    const board = q('.g-board'), cells = () => [...document.querySelectorAll('.g-cell')].map((c) => Number(c.textContent) || 0);
+    const board = q('.g-board'), cells = () => [...document.querySelectorAll('.g-board > .g-cell')].map((c) => Number(c.textContent) || 0);
     const start = cells().filter(Boolean).length;
     board.focus();
     let moves = 0;
@@ -2182,7 +2182,7 @@
     tab('2048'); await wait(50);
     q('#widgets-close').click(); await wait(150);
     await check('Games: Minesweeper, Snake and Pairs play, keep their best, and Snake stops when hidden',
-      tabs === '2048,Mines,Sudoku,Words,Pairs,Spot it,Quiz,Tic-tac-toe,Four in a row,Chess,Dice,Solitaire,Snap,Hearts,Snake,Blocks' && opened && flagged && ate && paused && kept && resumed && wrongShown && turnedBack && won && best,
+      tabs === '2048,Mines,Sudoku,Words,Pairs,Picture logic,Spot it,Quiz,Tic-tac-toe,Four in a row,Chess,Draughts,Reversi,Dice,Solitaire,Snap,Hearts,Snake,Blocks,Bricks,Rocks,Rally,Climb' && opened && flagged && ate && paused && kept && resumed && wrongShown && turnedBack && won && best,
       `tabs ${tabs}; first click opens a safe area ${opened}; right-click flags ${flagged}; snake eats ${ate}; closing the panel stops its timer ${paused}; kept ${kept}; Space resumes ${resumed}; a wrong pair shows ${wrongShown} then turns back ${turnedBack}; all pairs found ${won}; best results saved ${best}`);
   });
 
@@ -3971,6 +3971,95 @@
     q('.of-tab').click(); await wait(300); q('.of-pick.slides').click(); o.third = await F.until(() => F.clean(3)); o.kinds = F.d.office().open.map((x) => x.kind).join() === 'cells,cells,slides'; o.errors = F.d.office().open.every((x) => !(x.errors || []).length) || JSON.stringify(F.d.office().open.map((x) => x.errors));
     await F.closeAll(); o.gone = document.querySelectorAll('#office-frames iframe').length === 0; await check('Office (3.7.3): a sheet goes from Excel to Sheets and back; a new spreadsheet from a template; printing makes pages; a presentation and a workbook side by side', Object.values(o).every((x) => x === true), JSON.stringify(o));
   });
+  // ---------- 3.8: locks for one thing at a time ----------
+  const box38 = {
+    dir: '/tmp/e2e/data', D: window.heliumDiagnostics, api: window.calendarAPI,
+    // every file of the data folder that holds one of the words, by name or inside
+    leaks: async (words) => { const out = []; for (const [name] of await inv('test_dir_files', { path: box38.dir })) { if (/^(watch-profile|webview|EBWebView|localstorage|storage|CacheStorage|WebKitCache|mediakeys|databases)/i.test(name)) continue; for (const w of words) if (name.includes(w) || await inv('test_file_has', { path: `${box38.dir}/${name}`, needle: w })) out.push(`${name}: ${w}`); } return out; },
+    found: async (w) => (await box38.api.search(w, 20)).results.length,
+    settled: async () => { await box38.D.boxDo.seal(); await wait(900); },
+    dlg: () => q('.lock-dlg'), type: (i, v) => { const f = box38.dlg().querySelectorAll('input[type=password], input[data-secret]')[i]; f.value = v; f.dispatchEvent(new Event('input', { bubbles: true })); },
+  };
+  await safe('Locks (3.8): a hidden category, and a paper with its files, are nowhere: not on screen, not in the search, not in one file of the data folder or its backups', async () => {
+    const o = {}, X = box38, { D, api } = X, F = of373, W = ['ZETACAT', 'ZETADINNER', 'ZETAPAPER', 'ZETABODY'];
+    q('#mode [data-mode=calendar]').click(); await wait(300); const today = window.Recur.fmtDate(new Date());
+    D.editState((s) => { s.categories.push({ id: 'zc', name: 'ZETACAT', color: '#7c5cff', hidden: false }); s.events.push({ id: 'ze', title: 'ZETADINNER', category: 'zc', start: `${today}T19:00`, end: `${today}T20:00`, reminder: 10, allDay: false }); s.tab = 'cats'; }); await wait(500);
+    const pid = await D.libAdd(new File([await Ooxml.docx([{ t: 'h', l: 1, runs: [{ text: 'ZETABODY heading' }] }], {})], 'ZETAPAPER.docx')); await F.go(); q(`.of-file[data-office="${pid}"]`).click(); await F.until(() => F.clean(1)); F.at(F.d.officeEd(), 'ZETABODY heading'); F.d.officeEd().text(' ZETABODY2'); await wait(400); await F.until(() => F.clean(1)); await F.closeAll(); await wait(600);
+    await api.backupNow(); o.before = (await X.leaks(W)).length > 3 && await X.found('ZETADINNER') === 1;
+    // the category, through its own menu
+    q('#mode [data-mode=calendar]').click(); await wait(400); const row = [...document.querySelectorAll('.cat-row')].find((r) => r.textContent.includes('ZETACAT')); row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 200 })); await wait(150); F.ctx(/Lock with a password/).click(); await wait(200);
+    X.type(0, 'first password'); X.type(1, 'first passwort'); X.dlg().requestSubmit(); await wait(150); o.twice = /not the same/.test(X.dlg().textContent); X.type(1, 'first password'); X.dlg().requestSubmit();
+    o.key = await F.until(() => X.dlg() && X.dlg().querySelector('.lock-rec'), 20000); const rec = X.dlg().querySelector('.lock-rec').textContent, now = [...X.dlg().querySelectorAll('button')].find((b) => b.textContent === 'Lock it now'); o.first = now.disabled; X.dlg().querySelector('#lock-saved').click(); now.click(); o.shut = await F.until(() => !D.boxes().open.length && !document.body.textContent.includes('ZETACAT'), 9000);
+    const paper = await D.boxDo.make({ kind: 'item', id: pid }, 'second password'); await D.boxDo.copies(paper.key); const file = D.boxes().open[0].was[0]; o.renamed = /^\d{20}\.docx$/.test(file[1]) && file[2].includes('ZETAPAPER'); await D.boxDo.shut(paper.key); await X.settled(); await X.settled();
+    const left = await X.leaks(W); o.nowhere = !left.length || left; o.search = await X.found('ZETADINNER') === 0 && await X.found('ZETABODY') === 0; o.screen = !W.some((w) => document.body.textContent.includes(w)); o.silent = q('#btn-boxes').hidden === true;
+    o.read = await api.officeRead(file[1], false).then(() => 'it was read', (e) => /locked/i.test(String(e)) || String(e));
+    // opened with the wrong one, the recovery key, and the password
+    o.wrong = (await D.boxDo.open(null, 'third password')).length === 0; const c = await D.boxDo.open(null, rec); o.recovery = c.length === 1 && c[0].kind === 'category'; const p = await D.boxDo.open(null, 'second password'); o.password = p.length === 1 && p[0].name === 'ZETAPAPER';
+    await F.go(); q(`.of-file[data-office="${pid}"]`).click(); await F.until(() => F.clean(1)); o.whole = /ZETABODY heading ZETABODY2/.test(F.d.officeEd().plain()); await F.closeAll();
+    box38.pid = pid; box38.paper = paper.key; box38.cat = c[0].key;
+    await check('Locks (3.8): a hidden category, and a paper with its files, are nowhere: not on screen, not in the search, not in one file of the data folder or its backups', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Locks (3.8): open, it can be used like anything else and is only ever written sealed; undo cannot bring it back; assistants never see it; the lock comes off again', async () => {
+    const o = {}, X = box38, { D, api } = X, F = of373, today = window.Recur.fmtDate(new Date());
+    D.editState((s) => { s.events.push({ id: 'zf', title: 'ZETALUNCH', category: 'zc', start: `${today}T12:00`, end: `${today}T13:00`, allDay: false }); }); await X.settled(); o.sealed = !(await X.leaks(['ZETALUNCH', 'ZETADINNER', 'ZETABODY'])).length; o.shown = D.editState((s) => s.events.some((e) => e.id === 'zf'));
+    await F.go(); q(`.of-file[data-office="${X.pid}"]`).click(); await F.until(() => F.clean(1)); F.at(F.d.officeEd(), 'ZETABODY2'); F.d.officeEd().text(' ZETANEW'); await wait(400); await F.until(() => F.clean(1)); o.office = !(await X.leaks(['ZETANEW', 'ZETABODY'])).length;
+    o.asst = D.asstMay('event', 'zf') === false && D.asstMay('event', 'nothing') === false; o.palette = D.titles('ZETALUNCH').includes('zf');
+    await D.boxDo.shut(X.paper); o.closes = F.d.office().open.length === 0; await D.boxDo.shut(X.cat); D.undo(); D.undo(); await wait(300); o.undo = D.editState((s) => !s.events.some((e) => e.id === 'zf' || e.id === 'ze') && !s.categories.some((c) => c.id === 'zc'));
+    const again = [...await D.boxDo.open(null, 'first password'), ...await D.boxDo.open(null, 'second password')]; o.both = again.length === 2 && D.editState((s) => s.events.filter((e) => e.category === 'zc').length) === 2;
+    D.undo(); await wait(200); o.stays = D.editState((s) => s.events.filter((e) => e.category === 'zc').length) === 2;
+    await D.boxDo.free(X.cat); await D.boxDo.free(X.paper); await X.settled(); const it = (await F.lib()).find((x) => x.id === X.pid); o.name = /ZETAPAPER\.docx$/.test(it.file); o.text = /ZETANEW/.test((await api.libraryText(it.file)).text); o.found = await X.found('ZETALUNCH') === 1; o.none = D.boxes().boxes.length === 0;
+    D.editState((s) => { s.events = s.events.filter((e) => e.category !== 'zc'); s.categories = s.categories.filter((c) => c.id !== 'zc'); s.library.items = s.library.items.filter((x) => x.id !== X.pid); }); await wait(400);
+    await check('Locks (3.8): open, it can be used like anything else and is only ever written sealed; undo cannot bring it back; assistants never see it; the lock comes off again', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Locks (3.8): a project with its name shown keeps its place with a padlock; a new password; a lost one can only be deleted', async () => {
+    const o = {}, X = box38, { D } = X, F = of373, soon = new Date(Date.now() + 3600e3);
+    D.editState((s) => { s.workspaces.push({ id: 'zw', name: 'ZETAGAME', boards: [{ id: 'zb', name: 'ZETABOARD', lists: [{ id: 'zl', name: 'To do' }] }] }); s.events.push({ id: 'zk', type: 'task', title: 'ZETACARD', board: 'zb', list: 'zl', start: Remind.fmtLocal(soon), end: Remind.fmtLocal(soon), allDay: false, reminder: 10, done: [] }); s.pages.push({ ...s.pages[0], id: 'zp', ws: 'zw', parent: null, title: 'ZETAPAGE', html: '<p>x</p>', cards: [] }); });
+    const made = await D.boxDo.make({ kind: 'project', id: 'zw' }, 'game password', { show: 'name', ring: true }); await D.boxDo.shut(made.key); q('#mode [data-mode=boards]').click(); await wait(400);
+    const stub = q(`.box-stub[data-box="${made.key}"]`); o.padlock = !!stub && /ZETAGAME/.test(stub.textContent) && !document.body.textContent.includes('ZETABOARD'); o.button = q('#btn-boxes').hidden === false; const b = D.boxes().boxes[0]; o.rings = b.rings.length === 1 && !JSON.stringify(b).includes('ZETACARD');
+    stub.click(); await wait(200); X.type(0, 'not it'); X.dlg().requestSubmit(); o.no = await F.until(() => /not right/.test(X.dlg().textContent), 9000); X.type(0, 'game password'); X.dlg().requestSubmit(); o.opens = await F.until(() => D.boxes().open.length === 1 && document.body.textContent.includes('ZETABOARD'), 9000); o.page = D.editState((s) => s.pages.some((p) => p.id === 'zp') && s.events.some((e) => e.id === 'zk'));
+    // a page with a lock of its own, inside the locked project
+    const page = await D.boxDo.make({ kind: 'page', id: 'zp' }, 'page password'); await D.boxDo.shut(page.key); await D.boxDo.shut(made.key); o.needs = (await D.boxDo.open(null, 'page password')).needs === 'zw'; await D.boxDo.open(made.key, 'game password'); o.own = D.editState((s) => !s.pages.some((p) => p.id === 'zp')); o.then = (await D.boxDo.open(null, 'page password')).length === 1; await D.boxDo.free(page.key);
+    await D.boxDo.face(made.key, { show: 'hidden' }); await D.boxDo.shut(made.key); await wait(300); o.hides = !document.body.textContent.includes('ZETAGAME') && !JSON.stringify(D.boxes().boxes).includes('ZETA') && q('#btn-boxes').hidden === true;
+    await D.boxDo.open(null, 'game password'); await D.boxDo.face(made.key, { show: 'name' }); await D.boxDo.shut(made.key); await wait(300); q(`.box-stub[data-box="${made.key}"]`).click(); await wait(200); F.btn(/Lost the password/, X.dlg()).click(); await wait(200); q('#confirm-yes').click(); o.deleted = await F.until(() => D.boxes().boxes.length === 0, 4000); await X.settled(); o.gone = !(await X.leaks(['ZETAGAME', 'ZETACARD'])).filter((x) => !/^backups|\.bak/.test(x)).length;
+    await check('Locks (3.8): a project with its name shown keeps its place with a padlock; a new password; a lost one can only be deleted', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Locks (3.8): together with the workspace lock, in the parts of the split view, and after a restore', async () => {
+    const o = {}, X = box38, { D, api } = X, F = of373, LT = D.lockTest, soon = new Date(Date.now() + 7200e3);
+    D.editState((s) => { s.categories.push({ id: 'zq', name: 'ZETAQ', color: '#ff5fa2', hidden: false }); s.events.push({ id: 'zqe', title: 'ZETAQUIET', category: 'zq', start: Remind.fmtLocal(soon), end: Remind.fmtLocal(new Date(+soon + 3600e3)), allDay: false, reminder: 10 }); });
+    const made = await D.boxDo.make({ kind: 'category', id: 'zq' }, 'quiet password', { ring: true }), txt = async (f, w) => inv('test_file_has', { path: `${X.dir}/${f}`, needle: w });
+    // under the workspace lock: the list its lock screen reads says only that there is a reminder
+    await LT.setup('workspace password'); await X.settled(); await LT.flush(); await wait(400); o.list = await txt('lock-reminders.json', 'A reminder') === true && await txt('lock-reminders.json', 'ZETAQUIET') === false; o.sealed = !(await X.leaks(['ZETAQUIET'])).length;
+    await D.boxDo.shut(made.key); await LT.flush(); await wait(400); o.closed = await txt('lock-reminders.json', 'A reminder') === true && !(await X.leaks(['ZETAQUIET'])).length;
+    o.opens = (await D.boxDo.open(null, 'quiet password')).length === 1; o.off = await LT.disable('workspace password'); await X.settled(); o.after = !(await X.leaks(['ZETAQUIET'])).length && D.editState((s) => s.events.some((e) => e.id === 'zqe'));
+    // in a part of the split view: seen while open, gone when it is locked, and a change in the part is sealed as well
+    q('#mode [data-mode=calendar]').click(); await wait(300); D.splitOpen({ layout: 'halves', panes: [{ mode: 'calendar' }, { mode: 'boards' }] }); await wait(300); const part = () => document.querySelector('.split-part[data-cell="0"] iframe'); await F.until(() => part() && D.split().parts[0] && D.split().parts[0].ready, 9000); const P = () => part().contentWindow, pt = () => P().document.body.textContent;
+    P().heliumDiagnostics.editState((s) => { s.tab = 'cats'; }); await wait(300); o.part = await F.until(() => /ZETAQ/.test(pt()), 4000); P().heliumDiagnostics.editState((s) => { s.events.find((e) => e.id === 'zqe').title = 'ZETAQUIET2'; }); await wait(900); await X.settled(); o.partSealed = !(await X.leaks(['ZETAQUIET'])).length;
+    await D.boxDo.shut(made.key); o.partGone = await F.until(() => !/ZETAQ/.test(pt()), 4000); await D.boxDo.open(null, 'quiet password'); o.partBack = await F.until(() => /ZETAQ/.test(pt()), 4000) && D.editState((s) => s.events.find((e) => e.id === 'zqe').title) === 'ZETAQUIET2';
+    q('#mode [data-mode=calendar]').click(); await wait(400);
+    // a backup holds it sealed, and what comes back from one opens with the password
+    const name = await api.backupNow(), file = name && name.name ? name.name : name; await D.boxDo.free(made.key); D.editState((s) => { s.events = s.events.filter((e) => e.id !== 'zqe'); s.categories = s.categories.filter((c) => c.id !== 'zq'); }); await wait(500);
+    const old = JSON.parse(new TextDecoder().decode(new Uint8Array(await inv('test_read_bytes', { path: `${X.dir}/backups/${file}` })))); o.backup = old.boxes.length === 1 && !JSON.stringify(old).includes('ZETAQUIET'); D.editState((s) => { s.boxes = old.boxes; }); o.restored = (await D.boxDo.open(null, 'quiet password')).length === 1 && D.editState((s) => s.events.some((e) => e.title === 'ZETAQUIET2'));
+    await D.boxDo.free(made.key); D.editState((s) => { s.events = s.events.filter((e) => e.id !== 'zqe'); s.categories = s.categories.filter((c) => c.id !== 'zq'); }); await wait(300);
+    // turning the workspace lock on takes the index away, and Helium starts again after it; here it goes on: the search mends itself
+    await api.search('anything', 5); D.editState((s) => { s.events.push({ id: 'zqs', title: 'ZETASEARCH', category: '', start: Remind.fmtLocal(soon), end: Remind.fmtLocal(soon), allDay: false }); }); o.search = await F.until(async () => await X.found('ZETASEARCH') === 1, 6000); D.editState((s) => { s.events = s.events.filter((e) => e.id !== 'zqs'); });
+    await check('Locks (3.8): together with the workspace lock, in the parts of the split view, and after a restore', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+  await safe('Office (3.8): the caret is black in the dark look too; read aloud from the caret; focus view; your own templates; words inside files; it opens where you were', async () => {
+    const o = {}, F = of373, deep = (sel, r) => { for (const e of r.querySelectorAll('*')) { if (e.matches(sel)) return e; if (e.shadowRoot) { const x = deep(sel, e.shadowRoot); if (x) return x; } } return null; }, name = 'Office (3.8): the caret is black in the dark look too; read aloud from the caret; focus view; your own templates; words inside files; it opens where you were';
+    await F.closeAll(); await F.go(); q('.of-pick[data-new=report]').click(); await F.until(() => F.clean(1)); const id = F.d.office().id; let ed = F.d.officeEd(), W = q('.of-doc:not([hidden]) iframe').contentWindow;
+    F.at(ed, 'What was asked'); ed.focus(); await wait(500); const c = deep('.dve-print-caret', W.document), S = c && W.getComputedStyle(c); o.caret = !!S && S.backgroundColor === 'rgb(0, 0, 0)' && parseFloat(S.width) >= 1.3 || (S ? [S.backgroundColor, S.width] : 'none');
+    ed.dictated('QUOKKA dictated'); await wait(200); o.dictated = /What was asked QUOKKA dictated/.test(ed.plain()) || ed.plain().slice(0, 300); const said = ed.aloud(); o.aloud = /^What was asked QUOKKA/.test(said) && /Introduction/.test(said) && !/^Title/.test(said) || said.slice(0, 80);
+    o.buttons = !!q('#of-dictate') && !!q('#of-aloud'); F.btn('Focus', q('#office-tools')).click(); await wait(300); const R = deep('office-ui-ribbon', W.document).getBoundingClientRect(), H = q('#office-host').getBoundingClientRect(); o.focus = R.height === 0 && H.top === 0 && H.height === innerHeight || [R.height, H.top, H.height]; W.dispatchEvent(new W.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, altKey: true })); await wait(300); o.back = !document.body.classList.contains('of-focus') && deep('office-ui-ribbon', W.document).getBoundingClientRect().height > 60 && !q('#of-unfocus');
+    // long enough to have a place in it
+    for (let i = 0; i < 60; i++) ed.text(` line ${i} goes on and on so that there is something to scroll through here, and then some more of it.`); await wait(1500); F.at(ed, 'line 59 goes'); const v = ed.editor.element.core.view, canvas = deep('.dve-canvas', W.document); canvas.scrollTop = 700; await wait(200); const was = ed.place(); await F.until(() => F.clean(1)); await F.closeAll();
+    await F.go(); q(`.of-file[data-office="${id}"]`).click(); await F.until(() => F.clean(1)); await wait(500); ed = F.d.officeEd(); const now = ed.place(); o.place = Math.abs(now.p - was.p) < 3 && Math.abs(now.y - was.y) < 60 && was.y > 300 || [was, now]; o.untouched = F.d.office().open[0].dirty === false; void v;
+    await F.closeAll(); await F.go(); const inp = q('.of-bar input'); inp.value = 'quokka'; inp.dispatchEvent(new Event('input', { bubbles: true })); o.inside = await F.until(() => { const b = q(`.of-file[data-office="${id}"]`); return b && /quokka/i.test(b.querySelector('.of-hit')?.textContent || ''); }, 4000); inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); await wait(100);
+    q(`.of-file[data-office="${id}"]`).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })); await wait(120); F.ctx(/^Use as a template/).click(); await wait(300); const mine = () => q(`.of-mine [data-template="${id}"]`); o.template = !!mine() && !q(`.of-file[data-office="${id}"]`); mine().click(); await F.until(() => F.clean(1)); o.copy = F.d.office().id !== id && /QUOKKA/.test(F.d.officeEd().plain());
+    await F.closeAll(); await F.go(); mine().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })); await wait(120); F.ctx(/^No longer/).click(); await wait(300); o.plainAgain = !q('.of-mine') && !!q(`.of-file[data-office="${id}"]`);
+    // slides and workbooks have the quiet page too
+    for (const [pick, sel] of [['.of-pick.slides', '.pptxv-ribbon, [class*=ribbon]'], ['.of-pick.cells', 'office-ui-ribbon']]) { q(pick).click(); await F.until(() => F.clean(1)); const w = q('.of-doc:not([hidden]) iframe').contentWindow, h = () => { const e = deep(sel, w.document); return e ? e.getBoundingClientRect().height : 0; }, a = h(); F.d.officeEd().calm(true); await wait(300); const b = h(); F.d.officeEd().calm(false); await wait(300); o[pick] = a > 40 && b < 30 && h() > 40 || [a, b, h()]; await F.closeAll(); await F.go(); }
+    await check(name, Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
   await safe('Office (3.7.4): nothing is saved between two keys, a pause saves; the page and the caret follow each key, the ribbon a moment later; the background rests under an open file', async () => {
     const o = {}, F = of373, W = () => F.d.wall(); F.d.wallFocus(true); await at332.look('glass');
     q('#mode [data-mode=desktop]').click(); await wait(400); F.btn('Background').click(); await wait(200); [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === 'Aurora').click(); await wait(400); [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await wait(300);
@@ -4665,6 +4754,14 @@
     const answer = T({ suFill: true });
     keyOn(su.querySelector('.su-grid'), String(answer)); await wait(100);
     const solved = D().su.solved && /Solved/.test(su.querySelector('.su-note').textContent);
+    // 3.8: the harder levels, notes and Undo
+    const sudokuMore = await (async () => {
+      const o = {}, sel = su.querySelector('.su-level'), cells = () => [...su.querySelectorAll('.su-cell')], g = su.querySelector('.su-grid'); o.levels = [...sel.options].map((x) => x.value).join() === 'easy,medium,hard,expert,master,extreme';
+      sel.value = 'extreme'; sel.dispatchEvent(new Event('change')); await wait(400); o.made = cells().filter((b) => b.classList.contains('given')).length < 30 && /chains/.test(su.querySelector('.su-says').textContent);
+      const at = cells().findIndex((b) => !b.classList.contains('given')), row = [...Array(9).keys()].map((n) => Math.floor(at / 9) * 9 + n).find((i) => i !== at && !cells()[i].classList.contains('given')); const small = (i) => cells()[i].querySelector('.su-notes') ? cells()[i].textContent : '';
+      cells()[row].click(); keyOn(g, 'n'); keyOn(g, '4'); keyOn(g, '7'); await wait(60); o.notes = small(row) === '47' || small(row); cells()[at].click(); keyOn(g, 'n'); keyOn(g, '4'); await wait(60); o.gone = small(row) === '7' || small(row); keyOn(g, 'z'); await wait(60); o.undo = small(row) === '47' && cells()[at].textContent === '';
+      su.querySelector('.su-all').click(); await wait(60); o.all = cells().every((b) => b.classList.contains('given') || b.querySelector('.su-notes')); sel.value = 'easy'; sel.dispatchEvent(new Event('change')); await wait(200); return Object.values(o).every((x) => x === true) || JSON.stringify(o);
+    })();
     // Blocks: Space starts, keys move, another tab stops its timer
     const bl = await tab('blocks');
     const grid = bl.querySelector('.bl-grid');
@@ -4704,8 +4801,8 @@
     const kept = saved && saved.sudokuBest && saved.words && saved.words.won >= 1 && saved.spotBest >= 1;
     q('#btn-widgets').click(); await wait(200);
     await check('More games: Sudoku solved, Blocks runs only while shown, Four in a row replies, Words won, Spot it levels and lives',
-      ['sudoku', 'blocks', 'four', 'words', 'spot'].every((g) => tabs.split(',').includes(g)) && made && typed && cleared && solved && running && scored && stopped && replied && marked && won && levelUp && ended && !!kept,
-      `tabs ${tabs}; sudoku made ${made} typed ${typed} cleared ${cleared} solved ${solved}; blocks running ${running} scored ${scored} stopped ${stopped}; four replied ${replied}; words marked ${marked} won ${won}; spot up ${levelUp} ended ${ended}; kept ${JSON.stringify(saved && { su: saved.sudokuBest, w: saved.words, sp: saved.spotBest })}`);
+      ['sudoku', 'blocks', 'four', 'words', 'spot'].every((g) => tabs.split(',').includes(g)) && sudokuMore === true && made && typed && cleared && solved && running && scored && stopped && replied && marked && won && levelUp && ended && !!kept,
+      `tabs ${tabs}; more ${sudokuMore}; sudoku made ${made} typed ${typed} cleared ${cleared} solved ${solved}; blocks running ${running} scored ${scored} stopped ${stopped}; four replied ${replied}; words marked ${marked} won ${won}; spot up ${levelUp} ended ${ended}; kept ${JSON.stringify(saved && { su: saved.sudokuBest, w: saved.words, sp: saved.spotBest })}`);
   });
 
   await safe('Control Centre (3.7.2): what is behind it stays blurred while it scrolls and bounces, and the round buttons lie on a surface', async () => {
@@ -4727,6 +4824,85 @@
     const icon = card.querySelector('.hd-ic svg, .hd-icon svg, .hd-app svg, h3 svg, svg'), tile = icon && icon.parentElement; o.icon = !!icon && Math.abs(box(icon).left + box(icon).width / 2 - box(tile).left - box(tile).width / 2) < 1 && Math.abs(box(icon).top + box(icon).height / 2 - box(tile).top - box(tile).height / 2) < 1;
     const seen = JSON.stringify([o, dials.map((b) => [b.width, b.height, b.top]), names.map((n) => [n.textContent, getComputedStyle(n).color])]); await flip(); o.away = !q('.hd-faces');
     await check('Clock card (3.7.2): round, in line, named, with an icon in the middle', Object.values(o).every(Boolean), seen);
+  });
+
+  await safe('iPhone screen (3.8): the picture comes through as it is sent, turns with the phone, hides while Private is on, and closing it ends everything', async () => {
+    const name = 'iPhone screen (3.8): the picture comes through as it is sent, turns with the phone, hides while Private is on, and closing it ends everything', D = window.heliumDiagnostics, P = () => D.phone(), o = {}, until = async (f, ms = 12000) => { for (let t = 0; t < ms; t += 100) { if (await f()) return true; await wait(100); } return false; };
+    if (!(await inv('phone_status')).program) return check(`${name} (left out: no ffmpeg here to play the phone)`, true, '');
+    q('#btn-cc').click(); await wait(300); q('[data-cc=phone]').click(); o.waits = await until(() => /Screen Mirroring/.test(q('.ph-win').textContent) || P().shown > 0); o.comes = await until(() => P().shown > 3); o.tall = P().size.join('x') === '590x1278' || P().size;
+    const c = q('.ph-canvas'), px = (x, y) => [...c.getContext('2d').getImageData(Math.round(c.width * x), Math.round(c.height * y), 1, 1).data].slice(0, 3), at = (x) => [0.2, 0.35, 0.5, 0.65, 0.8, 0.95].map((y) => px(x, y)), red = at(0.04).filter(([r, g, b]) => r > 200 && g < 70 && b < 70).length, yellow = at(0.42).filter(([r, g, b]) => r > 200 && g > 200 && b < 90).length; o.colours = red >= 3 && yellow >= 3 || [red, yellow]; // things move across the bars const b = c.getBoundingClientRect(); o.shape = Math.abs(b.width / b.height - 590 / 1278) < 0.01;
+    o.turns = await until(() => P().size.join('x') === '1278x590') && Math.abs(q('.ph-canvas').getBoundingClientRect().width / q('.ph-canvas').getBoundingClientRect().height - 1278 / 590) < 0.02;
+    q('[data-ph=big]').click(); await wait(200); o.big = q('.ph-win').getBoundingClientRect().width === innerWidth; q('[data-ph=big]').click(); await D.privacySetQuick(true); o.hid = await until(() => getComputedStyle(q('.ph-canvas')).visibility === 'hidden', 3000); await D.privacySetQuick(false); await wait(1200); o.back = getComputedStyle(q('.ph-canvas')).visibility === 'visible';
+    for (let i = 0; i < 4; i++) { q('[data-ph=close]').click(); o.ends = await until(async () => !(await inv('phone_status')).running, 5000) && !q('.ph-win'); q('#btn-cc').click(); await wait(250); q('[data-cc=phone]').click(); o[`again${i}`] = await until(() => P().shown > 1); }
+    q('[data-ph=close]').click(); o.over = await until(async () => !(await inv('phone_status')).running, 5000) && !q('.ph-win') && document.querySelectorAll('.ph-canvas').length === 0;
+    await check(name, Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+
+  await safe('Games (3.8): drawn with every frame and still when paused, hidden or left; four new ones by the clock; Draughts, Reversi and Picture logic to the end; large without blur', async () => {
+    const o = {}, D = window.heliumDiagnostics, A = () => D.arcade(), B = () => D.boards(), key = (n, k, t = 'keydown') => n.dispatchEvent(new KeyboardEvent(t, { key: k, bubbles: true, cancelable: true })), until = async (f, ms = 9000) => { for (let t = 0; t < ms; t += 60) { if (await f()) return true; await wait(60); } return false; };
+    if (q('#widgets').hidden) q('#btn-widgets').click(); await wait(400); const tab = async (id) => { q(`.g-tab[data-game="${id}"]`).click(); await wait(160); return q(`.g-pane[data-game="${id}"]`); }, board = async (id) => { const c = (await tab(id)).querySelector('canvas'); c.focus(); return c; };
+    let c = await board('snake'); key(c, 'ArrowUp'); const f0 = A().frames; o.runs = await until(() => A().on === 'snake' && A().frames - f0 >= 2, 2500); key(c, 'p'); await wait(120); const f1 = A().frames; await wait(300); o.rests = A().on === null && A().frames === f1 && !A().games.snake.raf; const s0 = JSON.stringify(D.games().snake); key(c, 'p'); await wait(60); o.goesOn = A().on === 'snake' && s0.length > 0;
+    c = await board('bricks'); o.oneOnly = A().on === null; key(c, ' '); await wait(80); key(c, ' '); o.serve = await until(() => !D.arcadeState('bricks').held, 2000); const s = D.arcadeState('bricks'), n = s.bricks.length; for (let t = 0; t < 12000 && s.bricks.length === n; t += 40) { const r = c.getBoundingClientRect(); c.dispatchEvent(new PointerEvent('pointermove', { clientX: r.left + (s.balls[0].x / 320) * r.width, clientY: r.top + 5, bubbles: true })); await wait(40); } o.brick = s.bricks.length < n && s.score > 0; s.lives = 1; s.balls = []; o.over = await until(() => A().games.bricks.over && A().on === null, 3000) && /Best/.test(q('.g-pane[data-game="bricks"] .ar-best').textContent) && (await inv('load_data')).settings !== null;
+    c = await board('rocks'); key(c, ' '); await wait(200); key(c, ' '); await wait(150); o.shot = D.arcadeState('rocks').shots.length > 0; key(c, 'ArrowUp'); await wait(250); o.push = Math.abs(D.arcadeState('rocks').ship.vy) > 5; key(c, 'ArrowUp', 'keyup');
+    c = await board('rally'); const lv = q('.g-pane[data-game="rally"] select'); lv.value = 'two'; lv.dispatchEvent(new Event('change')); await wait(100); key(c, ' '); await wait(60); key(c, 'w'); key(c, 'ArrowDown'); const ra = D.arcadeState('rally'); o.two = await until(() => ra.l < 100 && ra.r > 120, 4000) || [ra.l, ra.r]; lv.value = 'good'; lv.dispatchEvent(new Event('change'));
+    c = await board('climb'); key(c, ' '); await wait(700); o.climbs = D.arcadeState('climb').y !== 260; q('.g-tab[data-game="2048"]') && (await tab('2048')); o.left = await until(() => A().on === null && Object.values(A().games).every((g) => !g.on && !g.raf), 3000);
+    // the boards: a move glides, the computer answers from its worker, undo takes both back
+    let p = await tab('draughts'); p.querySelector('.dr-sq.can').click(); await wait(40); p.querySelector('.dr-sq.to').click(); o.answers = await until(() => B().dr.turn === 1 && B().dr.b.join() !== '' && p.querySelectorAll('.dr-sq.last').length > 0 && /Your turn/.test(p.querySelector('.dr-note').textContent), 6000) && B().worker; o.men = B().men.length === B().dr.b.filter(Boolean).length && B().men.every(([i, v]) => B().dr.b[i] === v); p.querySelector('.dr-undo').click(); await wait(60); o.undo = B().dr.b.filter((x) => x === 1).length === 12 && !B().dr.last;
+    p = await tab('reversi'); p.querySelector('.rv-sq.can').click(); o.reversi = await until(() => B().rv.turn === 1 && B().rv.n[1] + B().rv.n[2] === 6, 6000); await tab('2048'); o.workerGone = !B().worker && !B().waits;
+    p = await tab('picture'); const grid = p.querySelector('.pl-grid'), size = p.querySelector('select'); size.value = '5'; size.dispatchEvent(new Event('change')); await wait(120); grid.focus(); const P = B().pl; for (let y = 0; y < 5; y++) { for (let x = 0; x < 5; x++) { if (P.cells[y * 5 + x]) key(grid, ' '); if (x < 4) key(grid, 'ArrowRight'); } for (let x = 0; x < 4; x++) key(grid, 'ArrowLeft'); key(grid, 'ArrowDown'); } await wait(80); o.picture = grid.classList.contains('done') && /There it is/.test(p.querySelector('.pl-note').textContent) || p.querySelector('.pl-note').textContent;
+    p.querySelector('.g-tools .btn:last-child').click(); await wait(100); const c0 = grid.querySelector('.pl-c'), rr = c0.getBoundingClientRect(); if (document.elementFromPoint(rr.left + 4, rr.top + 4) === c0) { c0.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 2, pointerId: 1, clientX: rr.left + 4, clientY: rr.top + 4 })); await wait(60); o.cross = B().marks[0] === 2; }
+    q('.g-large').click(); await wait(300); const small = A().games.snake.size[0]; await tab('snake'); o.large = await until(() => document.body.classList.contains('gaming') && A().games.snake.size[0] > small * 1.2, 4000) || [small, A().games.snake.size]; q('.g-large').click(); await wait(200); o.small = !document.body.classList.contains('gaming'); await tab('2048'); q('#btn-widgets').click(); await wait(200);
+    await check('Games (3.8): drawn with every frame and still when paused, hidden or left; four new ones by the clock; Draughts, Reversi and Picture logic to the end; large without blur', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+
+  await safe('Narrator (3.8): off at first; on, it introduces itself; remarks on a ticked task with sound and words, then keeps quiet; Esc, Private and typing silence it; every voice speaks', async () => {
+    const name = 'Narrator (3.8): off at first; on, it introduces itself; remarks on a ticked task with sound and words, then keeps quiet; Esc, Private and typing silence it; every voice speaks', o = {}, D = window.heliumDiagnostics, N = () => D.narrator(), go = D.narratorDo;
+    const until = async (fn, ms = 6000) => { for (let t = 0; t < ms && !fn(); t += 50) await wait(50); return !!fn(); }, noon = new Date(2026, 2, 10, 12, 0).getTime(), made = new Set(), make = URL.createObjectURL, drop = URL.revokeObjectURL, call = window.calendarAPI.narratorCall;
+    URL.createObjectURL = (b) => { const u = make.call(URL, b); if (b.type === 'audio/wav') made.add(u); return u; }; URL.revokeObjectURL = (u) => { made.delete(u); drop.call(URL, u); };
+    try {
+      if (document.body.classList.contains('alarm-ringing')) { const stop = [...document.querySelectorAll('.ar-box button')].find((b) => /stop|dismiss/i.test(b.textContent)); if (stop) stop.click(); } // one that an earlier check set off
+      await until(() => !/alarm/.test(N().busy), 15000);
+      go('test', { at: noon, random: () => 0 }); o.off = !N().on && !N().tick && (go('nar', 'done'), await wait(1500), !N().speaking);
+      q('#mode [data-mode=settings], #btn-settings').click(); await wait(300);
+      const row = (t) => [...document.querySelectorAll('.set-row')].find((r) => r.querySelector('.set-label > div').textContent === t), choose = async (t, v) => { const s = row(t).querySelector('select'); s.value = JSON.stringify(v); s.dispatchEvent(new Event('change')); await wait(150); };
+      o.voices = row('Its voice').querySelector('select').options.length === 10; await choose('Narrator', true);
+      o.intro = await until(() => N().speaking === 'intro-1' && document.querySelector('.nar-say')) && /narrator/.test(q('.nar-say p').textContent); o.plays = await until(() => N().at > 0.3) || N().at; const r = q('.nar-say').getBoundingClientRect(); o.seen = r.left > 0 && r.right < innerWidth && r.bottom < innerHeight;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(50); o.esc = !N().speaking && !N().sound && !N().url && !N().watch && !document.querySelector('.nar-say');
+      for (const v of ['ruby', 'willow', 'florence', 'ivy', 'violet', 'fable', 'george', 'lewis', 'daniel', 'grace']) { await choose('Its voice', v); o[v] = await until(() => N().sound && N().at > 0.1) && N().voice === v; go('hush'); }
+      // it waits for its time, says something about a ticked task, and is then quiet again
+      go('nar', 'done'); await wait(1500); o.soon = !N().speaking && /done: too soon/.test(N().log.join());
+      const later = () => go('test', { at: (go.t = (go.t || noon) + 25 * 60000), random: () => 0 });
+      later(); q('#mode [data-mode=calendar]').click(); await wait(200); const id = 'nar-task'; D.editState((s) => { s.events.push({ id, type: 'task', title: 'NARSECRET', start: null, end: null, allDay: true, category: null, repeat: { freq: 'none', interval: 1 }, done: [], created: new Date().toISOString(), updated: new Date().toISOString() }); }); await wait(200);
+      q('#mode [data-mode=desktop]').click(); await wait(300); const box = [...document.querySelectorAll('.hd-task')].find((x) => x.textContent.includes('NARSECRET')); if (box) box.querySelector('input').click(); else go('nar', 'done');
+      o.done = await until(() => N().speaking === 'done-1') || [N().log.slice(-4), !!box]; o.nothing = await until(() => document.querySelector('.nar-say'), 2000) && q('.nar-say p').textContent === window.Narrator.byId.get('done-1').text; o.kept = N().said.includes('done-1'); { const say = q('.nar-say'), dock = document.querySelector('.dock'); o.clear = !!say && (!dock || say.getBoundingClientRect().bottom <= dock.getBoundingClientRect().top); } o.ends = await until(() => !N().speaking, 25000) && !N().sound && !N().url;
+      go('nar', 'undo'); await wait(1500); o.quiet = !N().speaking || N().log.slice(-6);
+      // typing goes on: nothing is said, and nothing later
+      later(); go('nar', 'add'); await wait(300); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })); await wait(2500); o.typing = !N().speaking && /add: typing/.test(N().log.join()) || [N().speaking, N().log.slice(-6)];
+      window.calendarAPI.narratorCall = async () => true; go('nar', 'add'); await wait(1700); o.call = !N().speaking && /add: a call/.test(N().log.join()) || [N().speaking, N().log.slice(-6)]; window.calendarAPI.narratorCall = call;
+      // Private in the middle of a line
+      later(); go('nar', 'wall'); o.wall = await until(() => N().sound); await go('priv', true); o.priv = await until(() => !N().speaking, 1500); later(); go('nar', 'wall'); await wait(1500); o.silent = !N().speaking; await go('priv', false); await wait(300);
+      // by itself: hello once a day, and a remark on a long pause
+      later(); go('set', { day: '' }); go('tick'); o.hello = await until(() => /^afternoon/.test(N().speaking)) || N().log.slice(-3); go('hush'); later(); go('tick'); await wait(400); o.once = !N().speaking;
+      { const now = Date.now; Date.now = () => now() + 864e5; document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })); go('alert'); Date.now = now; later(); go('nar', 'event'); o.back = await until(() => /^event/.test(N().speaking)) || N().log.slice(-3); go('hush'); } // typed and reminded, then the clock was set back a day
+      later(); go('idle'); go('tick'); o.idle = await until(() => /^idle/.test(N().speaking)) || N().log.slice(-3); go('hush');
+      const file = (await inv('load_data')).settings.prefs.narrator; o.saved = file.on === true && file.voice === 'grace';
+      for (let i = 0; i < 30; i++) { later(); go('nar', i % 2 ? 'note' : 'event'); await until(() => N().sound, 3000); go('hush'); } o.let = made.size === 0 && !document.querySelector('.nar-say');
+      go('set', { on: false }); o.end = !N().tick && !N().sound;
+    } finally { go('hush'); go('set', { on: false }); go('test', null); window.calendarAPI.narratorCall = call; URL.createObjectURL = make; URL.revokeObjectURL = drop; D.editState((s) => { s.events = s.events.filter((e) => e.id !== 'nar-task'); delete s.settings.narrator; }); }
+    await check(name, Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
+
+  await safe('Clock card (3.8): every clock changes with a click and keeps its own face; right-click chooses a face or another place', async () => {
+    const o = {}, name = 'Clock card (3.8): every clock changes with a click and keeps its own face; right-click chooses a face or another place', flip = async () => { q('#hd-customise').click(); await wait(200); q('.dcu [data-dcu=show-clock]').click(); await wait(250); q('.dcu .modal-head .icon-btn').click(); await wait(150); };
+    q('#mode [data-mode=desktop]').click(); await wait(250); await flip(); await wait(300);
+    const all = () => [...document.querySelectorAll('.hd-faces .wg-clock')], face = (b) => (b.querySelector('.face-dig') ? 'digital' : b.querySelector('.face').getAttribute('class').replace('face face-', '')), row = (t) => [...document.querySelectorAll('#ctx-menu .ctx-item')].find((b) => t.test(b.textContent)), menu = async (i) => { const r = all()[i].getBoundingClientRect(); all()[i].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 9, clientY: r.top + 9 })); await wait(120); };
+    all()[0].scrollIntoView({ block: 'center' }); await wait(200); const was = all().map(face); o.four = was.length === 4; o.hit = all().every((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); });
+    for (let i = 0; i < 4; i++) { all()[i].click(); await wait(80); } const now = all().map(face); o.each = now.every((f, i) => f !== was[i]) || [was, now];
+    all()[1].click(); await wait(80); o.digital = face(all()[1]) === 'digital' && all()[1].querySelector('b').textContent === new Intl.DateTimeFormat('en-GB', { timeZone: all()[1].dataset.place.split('|')[1], hour: '2-digit', hourCycle: 'h23' }).format(new Date()).slice(0, 2) || face(all()[1]); o.others = face(all()[2]) === now[2] && face(all()[0]) === now[0];
+    await menu(2); row(/^Numbers/).click(); await wait(100); o.chosen = face(all()[2]) === 'numbers';
+    await menu(3); const names = () => [...document.querySelectorAll('.hd-faces .wg-city > b')].map((b) => b.textContent), before = names(), swap = row(/^Show .* here$/), city = swap.textContent.replace(/^Show | here$/g, ''); swap.click(); await wait(300); o.place = names()[3] === city && names().slice(0, 3).join() === before.slice(0, 3).join(); await wait(700);
+    const s = (await inv('load_data')).settings.prefs; o.kept = Object.values(s.cityFaces).includes('digital') && Object.values(s.cityFaces).includes('numbers');
+    window.heliumDiagnostics.editState((d) => { d.settings.cityFaces = {}; d.settings.clockFace = 'white'; }); await flip(); await check(name, Object.values(o).every((x) => x === true), JSON.stringify(o));
   });
 
   await safe('Desktop dashboard: live cards, a task made and ticked from it, cards hidden and shown again, the clock stops when you leave', async () => {
@@ -5689,7 +5865,7 @@
     await inv('doc_media_tidy', { keep: [file] });
     const back = (await fetch(url)).status === 200;
     const refused = await inv('doc_media_save', new TextEncoder().encode('<svg onload="x()"/>')).then(() => false, (e) => /not a PNG/.test(e));
-    await check('Projects (3.1): a new project; pages with banner, description, text and pictures are saved', word && tabs === 'Overview,Boards,Documentation,Backlog,Roadmap' && board && wheeled && cols === 'Draft,In review,Final' && typing && d.version === 9 && p.ws === w.id && p.summary === 'How posture and parries work' && clean && droppedOk && stepsOut && named && drawn && kept && aside && back && refused,
+    await check('Projects (3.1): a new project; pages with banner, description, text and pictures are saved', word && tabs === 'Overview,Boards,Documentation,Backlog,Roadmap' && board && wheeled && cols === 'Draft,In review,Final' && typing && d.version === 10 && p.ws === w.id && p.summary === 'How posture and parries work' && clean && droppedOk && stepsOut && named && drawn && kept && aside && back && refused,
       `word ${word}; tabs ${tabs}; board ${board}; wheel ${wheeled} (${went} / ${cameBack}); columns ${cols}; N types a title ${typing}; version ${d.version}; cleaned ${clean}: ${String(p.html).slice(0, 400)}; dropped clean ${droppedOk}; Esc steps out of the text ${stepsOut}; picture named ${named}, drawn ${drawn}; tidy kept ${kept}, set aside ${aside}, brought back ${back}; not a picture refused ${refused}`);
   });
 

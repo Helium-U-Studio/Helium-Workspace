@@ -187,7 +187,9 @@
   // ----- while unlocked: the readable reminder list, auto-lock -----
   function lockPlainList() {
     const now = Date.now(), until = now + LOCK_AHEAD_DAYS * R.DAY, out = [];
-    const evs = state.events.filter((e) => e.start && e.reminder != null);
+    // 3.8: what has a lock of its own is never named here, open or not: at most that there is a reminder
+    const evs = state.events.filter((e) => e.start && e.reminder != null && !boxHas(e.id));
+    for (const b of state.boxes) if (b.ring) for (const at of b.rings || []) if (at > now && at < until) out.push({ at, title: b.show === 'name' ? `Reminder in “${b.name}”` : 'A reminder', body: 'It is locked. Open it to see what it is.' });
     if (evs.length) {
       for (const o of R.allOccurrences(evs, new Date(now - R.DAY), new Date(until + R.DAY))) {
         const at = reminderTime(o);
@@ -205,7 +207,7 @@
         from = new Date(at.getTime() + 1000);
       }
     }
-    for (const t of state.lab.timers) if (t.endsAt && !t.done && t.endsAt < until) out.push({ at: t.endsAt, title: `${t.name} done`, body: 'Lab timer' });
+    for (const t of state.lab.timers) if (!boxHas(t.id) && t.endsAt && !t.done && t.endsAt < until) out.push({ at: t.endsAt, title: `${t.name} done`, body: 'Lab timer' });
     return out.sort((a, b) => a.at - b.at).slice(0, 500);
   }
   // after a save, the list is handed over (at most once every two seconds)
@@ -216,6 +218,7 @@
   }
   async function lockNowAction() {
     if (PANE) return paneAsk('lockNowAction');
+    if (boxUI.open.size && !(lockUI.st && lockUI.st.enabled)) return boxShutAll().then(() => toast('Locked.')).catch((e) => toast(`Could not lock: ${String(e && e.message || e)}`)); // only what has a lock of its own
     if (!lockUI.st || !lockUI.st.enabled || !api) return toast('Turn on the workspace lock in Settings › Privacy first.');
     if (lockUI.busy) return;
     lockUI.busy = true;
@@ -268,7 +271,7 @@
       const go = el('button', 'btn primary', 'Turn on the lock'); go.type = 'submit';
       foot.append(el('div', 'spacer'), cancel, go);
       box.append(el('p', null, 'Your events, tasks, notes, boards, Lab notebook and settings, your backups and the text Helium keeps from Library files are encrypted on this computer. Helium asks for the password each time it starts.'),
-        el('p', 'set-hint', 'So reminders can still go off while Helium is locked, the times and titles of the next 14 days of reminders stay readable. Library files, pictures and music are not encrypted by this lock; put private files in the Vault.'),
+        el('p', 'set-hint', 'So reminders can still go off while Helium is locked, the times and titles of the next 14 days of reminders stay readable, except those of something with a lock of its own. Library files, pictures, videos and music are encrypted in the background.'),
         p1, p2, msg, foot);
       box.onsubmit = async (e) => {
         e.preventDefault();
@@ -276,7 +279,7 @@
         if (p1.value.length < 8) { msg.textContent = 'Use at least 8 characters.'; return; }
         go.disabled = true; msg.textContent = 'Encrypting…';
         try {
-          await flushSave();
+          await flushSave(); await boxSealAll();
           const rec = await api.lockSetup(p1.value, dataDoc());
           box.replaceChildren(lockShowRecovery(rec, 'The lock is on. Helium restarts now to finish.', () => api.lockRestart()));
         } catch (err) { msg.textContent = String(err && err.message || err); go.disabled = false; }
@@ -319,7 +322,7 @@
         e.preventDefault();
         go.disabled = true; msg.textContent = 'Decrypting…';
         try {
-          await flushSave();
+          await flushSave(); await boxSealAll();
           if (!(await api.lockDisable(pw.value, dataDoc()))) { msg.textContent = 'That password is not right.'; go.disabled = false; return; }
           api.lockRestart();
         } catch (err) { msg.textContent = String(err && err.message || err); go.disabled = false; }

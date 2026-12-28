@@ -136,7 +136,7 @@
       !hidden && { label: 'Make a Word document of it', fn: () => ofFromHtml(pgTitle(p), p.html, { pages: true }) },
       !hidden && { label: 'Export as a web page (.html)', fn: () => pgExportHtml(p) },
       !hidden && { label: 'Save as a template…', fn: () => saveAsTemplate(p) },
-      pvSensitiveRow([p], render), pvHideRow(p.id, render, 'this page'), null,
+      pvSensitiveRow([p], render), pvHideRow(p.id, render, 'this page'), boxRow(p.id), null,
       { label: kids ? 'Delete (pages inside it move up)' : 'Delete', key: 'Del', danger: true, fn: () => pgDelete(p, false) },
       kids > 0 && { label: `Delete with the ${plural(kids, 'page')} inside it`, danger: true, fn: () => pgDelete(p, true) }]);
   }

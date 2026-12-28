@@ -82,6 +82,7 @@
     save({ place: true });
     render({ resetScroll: true });
     viewIn();
+    narMode(m);
   }
   // a section fades in when you go to it (styles.css; never with less motion, nor over a web page)
   function viewIn() {

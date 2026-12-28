@@ -58,6 +58,7 @@ const headingLevel = (attrs, styles) => {
 const LESS = ['online-video', 'signature-line', 'insert-screenshot', 'add-ins', 'get-add-ins', 'my-add-ins', 'insert-models', 'macros', 'translate', 'thesaurus'];
 // The page stays paper, whatever the colours around it: what the editor draws in a header is quieter ink, not light on white.
 const PAPER = '.dve-print-header, .dve-print-footer { color: #202124; }';
+const CALM = ':host([data-calm]) :is(office-ui-title-bar, office-ui-ribbon, office-ui-status-bar) { display: none; }'; // Focus view (3.8)
 
 export function openWord(host, o) {
   const options = {
@@ -75,7 +76,7 @@ export function openWord(host, o) {
   const editor = mountEditor(host, options);
   // An option that is left out of update() goes back to what it was without us, so all of them go along each time.
   const set = (x) => editor.update(Object.assign(options, x));
-  const paper = document.createElement('style'); paper.textContent = PAPER; editor.element.shadowRoot.append(paper);
+  const paper = document.createElement('style'); paper.textContent = PAPER + CALM; editor.element.shadowRoot.append(paper);
   const core = () => editor.element.core;
   const view = () => { const v = core() && core().view; if (!v) throw new Error('The document is not open yet.'); return v; };
   const styles = () => (core().model.paragraphStyles && core().model.paragraphStyles.styles) || {};
@@ -215,6 +216,31 @@ export function openWord(host, o) {
       if (!omml) throw new Error('That is not LaTeX Helium can read.');
       const v = view(), node = v.state.schema.nodes.equation.create({ omml, display: !!display });
       send(v.state.tr.replaceSelectionWith(node, false).scrollIntoView());
+    },
+    /** Words that were spoken, at the caret, with a space before them where one is missing. */
+    dictated(t) {
+      const v = view(), { $from } = v.state.selection, before = $from.parent.textBetween(0, $from.parentOffset, '', ' ').slice(-1);
+      api.text((before && !/[\s([“‘"']/.test(before) ? ' ' : '') + t);
+    },
+    /** What Read aloud says: the selection, or everything from the paragraph the caret is in. Taken-out text is left out. */
+    aloud() {
+      const { doc, selection: s } = view().state, from = s.empty ? s.$from.start(s.$from.depth) : s.from, to = s.empty ? doc.content.size : s.to, out = [];
+      doc.nodesBetween(from, to, (n, p) => {
+        if (n.type.name === 'paragraph') { out.push('\n'); return true; }
+        if (n.isText && !gone(n)) out.push(n.text.slice(Math.max(0, from - p), to - p)); else if (n.type.name === 'hardBreak') out.push('\n');
+        return true;
+      });
+      return out.join('').trim();
+    },
+    /** Only the pages: no ribbon, title or status bar. */
+    calm: (on) => { editor.element.toggleAttribute('data-calm', !!on); },
+    /** Where you are in the document, and back to it another time. */
+    place() { const c = editor.element.shadowRoot.querySelector('.dve-canvas'); return { p: view().state.selection.from, y: Math.round(c ? c.scrollTop : 0) }; },
+    async backTo({ p = 0, y = 0 } = {}) {
+      const v = view(), at = Math.max(0, Math.min(Number(p) || 0, v.state.doc.content.size)); if (at < 2) return;
+      v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at))));
+      const c = editor.element.shadowRoot.querySelector('.dve-canvas'); for (let i = 0; c && i < 40 && c.scrollHeight < y + c.clientHeight; i++) await new Promise((r) => setTimeout(r, 50)); // the pages are still being laid out
+      if (c) c.scrollTop = Number(y) || 0;
     },
     text(t) { const v = view(); send(v.state.tr.insertText(t, v.state.selection.from, v.state.selection.to)); },
 

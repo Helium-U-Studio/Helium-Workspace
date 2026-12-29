@@ -17,7 +17,7 @@
   }
   function bzTop(p, key, text, onNew) {
     const top = el('div', 'g-top'), level = el('select', 'input wg-mini g-level'); level.setAttribute('aria-label', 'Who plays');
-    for (const [v, t] of [['good', 'Computer: good'], ['easy', 'Computer: easy'], ['two', 'Two players']]) level.append(new Option(t, v)); level.value = bzLevel(key); level.onchange = () => { gBest()[key] = level.value; save(); onNew(); };
+    for (const [v, t] of [['good', 'Computer: good'], ['easy', 'Computer: easy'], ['two', 'Two players']]) level.append(new Option(t, v)); level.value = bzLevel(key); level.onchange = () => { gBest()[key] = level.value; gSave(); onNew(); };
     top.append(el('span', `set-hint ${text}`), level); p.append(top); return top;
   }
   function bzFoot(cls, back, onNew) { const foot = el('div', 'fg-foot'), right = el('span', 'g-tools'), u = el('button', `btn ghost wg-mini ${cls}-undo`, 'Undo'); u.type = 'button'; u.onclick = back; right.append(u, fresh(onNew)); foot.append(el('span', `set-hint ${cls}-best`), right); return foot; }
@@ -38,7 +38,7 @@
   function rvPlay(p, i) {
     const was = bz.rv, s = Games4.reversi.play(was, i), two = bzLevel('reversiLevel') === 'two'; if (s === was) return;
     if (two || was.turn === 1) bz.undo.rv.push(was); bz.rv = s; sfx('click', 0.6);
-    if (s.over && !two) { const r = bzRec('reversi'), k = s.n[1] - s.n[2]; if (k > 0) { r.w++; petReact('Well played!'); nar('win'); } else if (k < 0) { r.l++; nar('lose'); } else r.d++; save(); } if (s.over) sfx(two || s.n[1] >= s.n[2] ? 'win' : 'lose');
+    if (s.over && !two) { const r = bzRec('reversi'), k = s.n[1] - s.n[2]; if (k > 0) { r.w++; petReact('Well played!'); nar('win'); } else if (k < 0) { r.l++; nar('lose'); } else r.d++; gSave(); } if (s.over) sfx(two || s.n[1] >= s.n[2] ? 'win' : 'lose');
     rvPaint(p, true); rvNext(p);
   }
   function rvNext(p) { const s = bz.rv; if (s.over || s.turn !== 2 || bzLevel('reversiLevel') === 'two') return; bzThink('reversi', s, bzLevel('reversiLevel'), (i) => { if (bz.rv === s && i >= 0) rvPlay(p, i); }); }
@@ -66,7 +66,7 @@
     if (!calmMotion()) { man.n.animate(m.path.map((i) => ({ transform: drSpot(i), easing: 'ease-in-out' })), { duration: all }); }
     m.took.forEach((t, k) => { const x = bz.men.find((y) => y.at === t); if (!x) return; bz.men.splice(bz.men.indexOf(x), 1); const gone = () => x.n.remove(); if (calmMotion()) gone(); else x.n.animate([{ opacity: 1, transform: `${drSpot(t)} scale(1)` }, { opacity: 0, transform: `${drSpot(t)} scale(.4)` }], { duration: 170, delay: each * (k + 0.55), fill: 'forwards' }).finished.then(gone, gone); });
     man.n.style.transform = drSpot(to); setTimeout(() => { if (man.n.isConnected) { drPut(man); man.n.style.zIndex = ''; } }, calmMotion() ? 0 : all); sfx(m.took.length ? 'snap' : 'click', 0.6);
-    if (s.over && !two) { const r = bzRec('draughts'); if (s.won > 0) { r.w++; petReact('Well played!'); nar('win'); } else if (s.won < 0) { r.l++; nar('lose'); } else r.d++; save(); } if (s.over) sfx(two || s.won >= 0 ? 'win' : 'lose');
+    if (s.over && !two) { const r = bzRec('draughts'); if (s.won > 0) { r.w++; petReact('Well played!'); nar('win'); } else if (s.won < 0) { r.l++; nar('lose'); } else r.d++; gSave(); } if (s.over) sfx(two || s.won >= 0 ? 'win' : 'lose');
     drPaint(p); drNext(p);
   }
   function drNext(p) { const s = bz.dr; if (s.over || s.turn !== -1 || bzLevel('draughtsLevel') === 'two') return; bzThink('draughts', s, bzLevel('draughtsLevel'), (m) => { if (bz.dr === s && m) drPlay(p, m); }); }
@@ -100,12 +100,12 @@
   function plSet(p, i, v) {
     if (bz.plEnd || bz.marks[i] === v) return; if (!bz.plAt) { bz.plAt = Date.now(); clearInterval(bz.plTimer); bz.plTimer = setInterval(() => { if (!p.isConnected || bz.plEnd || !gameSeen('picture')) { if (bz.plEnd || !p.isConnected) clearInterval(bz.plTimer); return; } plClock(p); }, 1000); }
     bz.marks[i] = v; if (v === 1) sfx('tick', 0.3);
-    if (Games4.picture.done(bz.pl, bz.marks)) { bz.plEnd = Date.now(); clearInterval(bz.plTimer); const g = gBest(), secs = Math.max(1, Math.round((bz.plEnd - bz.plAt) / 1000)); g.picture = g.picture && typeof g.picture === 'object' ? g.picture : {}; if (!g.picture[bz.pl.n] || secs < g.picture[bz.pl.n]) g.picture[bz.pl.n] = secs; save(); p.querySelector('.pl-grid').classList.add('done'); petReact('Beautiful!'); sfx('win'); }
+    if (Games4.picture.done(bz.pl, bz.marks)) { bz.plEnd = Date.now(); clearInterval(bz.plTimer); const g = gBest(), secs = Math.max(1, Math.round((bz.plEnd - bz.plAt) / 1000)); g.picture = g.picture && typeof g.picture === 'object' ? g.picture : {}; if (!g.picture[bz.pl.n] || secs < g.picture[bz.pl.n]) g.picture[bz.pl.n] = secs; gSave(); p.querySelector('.pl-grid').classList.add('done'); petReact('Beautiful!'); sfx('win'); }
     plPaint(p);
   }
   function picturePane() {
     const p = pane('picture'), top = el('div', 'g-top'), size = el('select', 'input wg-mini g-level'), grid = el('div', 'pl-grid'), foot = el('div', 'fg-foot'), right = el('span', 'g-tools'), undo = el('button', 'btn ghost wg-mini pl-undo', 'Undo'); undo.type = 'button';
-    size.setAttribute('aria-label', 'Size'); for (const n of Games4.picture.SIZES) size.append(new Option(`${n} × ${n}`, String(n))); size.value = String(plSize()); size.onchange = () => { gBest().pictureSize = Number(size.value); save(); plNew(p); gameFit(); };
+    size.setAttribute('aria-label', 'Size'); for (const n of Games4.picture.SIZES) size.append(new Option(`${n} × ${n}`, String(n))); size.value = String(plSize()); size.onchange = () => { gBest().pictureSize = Number(size.value); gSave(); plNew(p); gameFit(); };
     top.append(el('span', 'set-hint', 'The numbers are the lengths of the filled runs'), size); grid.tabIndex = 0; grid.setAttribute('role', 'application');
     // press and draw over several cells: all of them become what the first one became
     let draw = null; const at = (e) => { const c = document.elementFromPoint(e.clientX, e.clientY); return c && c.classList.contains('pl-c') && grid.contains(c) ? Number(c.dataset.i) : -1; };

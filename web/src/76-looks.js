@@ -823,7 +823,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   // The living wallpaper's clock: wherever it can be seen, and motion is allowed. Nothing
   // you do stops it, another window neither (it may be beside Helium, or be a dialog of Helium's own). Stage and the lock screen cover it whole,
   // and an open Office file leaves only its edge: there it stands still, so that all of the machine is there for the file (3.7.4).
-  const wallFront = () => !!wall.box && wall.box.isConnected && !document.hidden && !calmMotion() && !document.querySelector('body.stage, body.of-open, .lock-screen') && !arPlaysLarge(); // a game played large covers it: all of the PC is for the game
+  const wallFront = () => !!wall.box && wall.box.isConnected && !document.hidden && !calmMotion() && !document.querySelector('body.stage, body.of-open, .lock-screen') && !arUI.on && !game.big; // while a game runs by the clock, or is played large, all of the PC is for the game (3.8.2: also in the panel)
   const wallMoves = () => !!wall.gl && ['live', 'video'].includes(wallBg().kind) && wallFront();
   function wallRun() {
     clearInterval(wall.day);

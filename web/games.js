@@ -93,6 +93,15 @@
       const fed = snake.feed(t, rnd);
       return fed.food === -1 ? { ...fed, over: true, won: true } : fed;
     },
+    /**
+     * A turn that came a moment after the step from `before` to `now`: that step as it would have been with it. Null when the
+     * step had already turned, ate, or ended the game, when `dir` turns nothing, or when it would run into something.
+     */
+    late(before, now, dir, rnd) {
+      if (!DIRS[dir] || now.over || before.dir !== now.dir || now.score !== before.score || dir === now.dir || dir === OPPOSITE[now.dir]) return null;
+      const t = snake.step({ ...before, next: dir }, rnd);
+      return t.over && !t.won ? null : t;
+    },
     // milliseconds between steps: a little faster for every five eaten, down to a floor
     delay(s) { return Math.max(70, 160 - Math.floor(s.score / 5) * 12); },
   };

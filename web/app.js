@@ -7043,7 +7043,7 @@
     if (!wxSkyMoves()) return wxSkyDraw(WX_SKY_STILL_S);
     const step = (now) => {
       wxSky.raf = 0;
-      if (!c.isConnected || !wxSky.on || !$('#widgets').classList.contains('open')) return;
+      if (!c.isConnected || !wxSky.on || arUI.on || !$('#widgets').classList.contains('open')) return; // it stands still beside a running game, and goes on after it (arGame)
       if (now - wxSky.last >= WX_SKY_MS - 4) { wxSky.last = now; wxSkyDraw((now - wxSky.t0) / 1000); }
       wxSky.raf = requestAnimationFrame(step);
     };
@@ -13375,7 +13375,7 @@
     g.moves = (g.moves || 0) + 1;
     game.animate = true;
     g.best = Math.max(g.best, g.score);
-    save();
+    gSave();
     gamePaint();
     if (!wasWon && G2048.won(g.board)) petReact('2048!');
   }
@@ -13400,7 +13400,7 @@
   const gameArrows = (b, large) => sizeArrows(b, large, large ? 'Back to Widgets (Esc)' : 'Play large');
   function gameLarge() {
     if (game.big) return gameSmall();
-    const card = game.card, over = el('div', 'overlay game-big'), box = el('div', 'modal gb-box'), room = el('div', 'gb-room'), was = document.activeElement;
+    const card = game.card, over = el('div', 'overlay game-big'), box = el('div', 'modal gb-box'), room = el('div', 'gb-room'), was = document.activeElement; over.id = 'game-big';
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Games');
     game.hold = el('section', 'wg gb-hold'); game.hold.append(el('h3', null, 'Games'), el('p', 'set-hint', 'Playing in the large window.'));
     const back = el('button', 'btn ghost wg-mini', 'Bring it back'); back.type = 'button'; back.onclick = gameSmall; game.hold.append(back);
@@ -13435,11 +13435,11 @@
     const head = el('div', 'wg-head');
     const fresh = el('button', 'btn ghost wg-mini', 'New game');
     fresh.id = 'g-new';
-    fresh.onclick = () => { const g = gameState(); g.board = G2048.start(Math.random); g.score = 0; g.moves = 0; g.prev = null; game.animate = true; save(); gamePaint(); board.focus(); };
+    fresh.onclick = () => { const g = gameState(); g.board = G2048.start(Math.random); g.score = 0; g.moves = 0; g.prev = null; game.animate = true; gSave(); gamePaint(); board.focus(); };
     const undo = el('button', 'btn ghost wg-mini', 'Undo');
     undo.id = 'g-undo';
     undo.title = 'Take back the last move (Z)';
-    const undoMove = () => { const g = gameState(); if (!G2048.valid(g.prev)) return; g.board = g.prev; g.score = Number.isFinite(g.prevScore) ? g.prevScore : g.score; g.moves = Math.max(0, (g.moves || 0) - 1); g.prev = null; save(); gamePaint(); board.focus(); };
+    const undoMove = () => { const g = gameState(); if (!G2048.valid(g.prev)) return; g.board = g.prev; g.score = Number.isFinite(g.prevScore) ? g.prevScore : g.score; g.moves = Math.max(0, (g.moves || 0) - 1); g.prev = null; gSave(); gamePaint(); board.focus(); };
     undo.onclick = undoMove;
     const tools = el('div', 'g-tools');
     tools.append(undo, fresh);
@@ -13966,6 +13966,8 @@
   const PAIRS_SYMBOLS = ['🍓', '🐙', '🌙', '🌵', '🎲', '🐝', '🍄', '⭐'];
   const PAIRS_FLIP_MS = 900; // a wrong pair stays face up this long
   const gx = { mines: null, minesAt: 0, minesTimer: 0, snake: null, snakeTimer: false, snakeRun: false, snakeTurns: [], snakeAt: 0, pairs: null, pairsTimer: 0 };
+  // Games are no part of undo: a move needs no picture of all your data for it, and the file can wait a moment (3.8.2)
+  const gSave = () => save({ place: true });
   const gBest = () => gameState(); // the same settings.games object 2048 uses
 
   // ---- Minesweeper ----
@@ -14002,7 +14004,7 @@
       if (gx.mines.over || gx.mines.won) {
         gx.minesEnd = Date.now();
         clearInterval(gx.minesTimer);
-        if (gx.mines.won) { const secs = Math.max(1, Math.round((gx.minesEnd - gx.minesAt) / 1000)), g = gBest(); if (!g.minesBest || secs < g.minesBest) { g.minesBest = secs; save(); } petReact('Cleared!'); }
+        if (gx.mines.won) { const secs = Math.max(1, Math.round((gx.minesEnd - gx.minesAt) / 1000)), g = gBest(); if (!g.minesBest || secs < g.minesBest) { g.minesBest = secs; gSave(); } petReact('Cleared!'); }
       }
       minesPaint(pane);
     };
@@ -14054,7 +14056,7 @@
         clearTimeout(gx.pairsTimer);
         gx.pairs = Games.memory.pick(gx.pairs, i);
         if (gx.pairs.shown.length === 2) gx.pairsTimer = setTimeout(() => { gx.pairs = Games.memory.hide(gx.pairs); if (pane.isConnected) pairsPaint(pane); }, PAIRS_FLIP_MS);
-        if (Games.memory.won(gx.pairs)) { const g = gBest(); if (!g.pairsBest || gx.pairs.moves < g.pairsBest) { g.pairsBest = gx.pairs.moves; save(); } petReact('Perfect memory!'); }
+        if (Games.memory.won(gx.pairs)) { const g = gBest(); if (!g.pairsBest || gx.pairs.moves < g.pairsBest) { g.pairsBest = gx.pairs.moves; gSave(); } petReact('Perfect memory!'); }
         pairsPaint(pane);
       };
       grid.append(b);
@@ -14099,7 +14101,7 @@
       const b = el('button', 'g-group', label);
       b.type = 'button';
       b.dataset.group = id;
-      b.onclick = () => { const g = gameState(); const last = g.lastIn && g.lastIn[id]; gamesShow(card, last && gameGroup(last) === id ? last : GAME_TABS.find((t) => t[2] === id)[0]); save(); };
+      b.onclick = () => { const g = gameState(); const last = g.lastIn && g.lastIn[id]; gamesShow(card, last && gameGroup(last) === id ? last : GAME_TABS.find((t) => t[2] === id)[0]); gSave(); };
       groups.append(b);
     }
     const tabs = el('div', 'fg-tabs');
@@ -14110,7 +14112,7 @@
       b.type = 'button';
       b.dataset.game = id;
       b.setAttribute('role', 'tab');
-      b.onclick = () => { gamesShow(card, id); save(); };
+      b.onclick = () => { gamesShow(card, id); gSave(); };
       tabs.append(b);
     }
     return wrap;
@@ -19024,7 +19026,7 @@
       clearInterval(gy.suTimer);
       const secs = Math.max(1, Math.round((gy.suEnd - gy.suAt) / 1000)), g = gBest();
       g.sudokuBest = g.sudokuBest && typeof g.sudokuBest === 'object' ? g.sudokuBest : {};
-      if (!g.sudokuBest[s.level] || secs < g.sudokuBest[s.level]) { g.sudokuBest[s.level] = secs; save(); }
+      if (!g.sudokuBest[s.level] || secs < g.sudokuBest[s.level]) { g.sudokuBest[s.level] = secs; gSave(); }
       petReact('Solved!'); nar('solved');
     }
     suPaint(p);
@@ -19036,7 +19038,7 @@
     lvl.setAttribute('aria-label', 'Level');
     for (const l of Games2.sudoku.LEVELS) { const o = new Option(suName(l), l); o.title = SU_SAYS[l]; lvl.append(o); }
     lvl.value = Games2.sudoku.LEVELS.includes(gBest().sudokuLevel) ? gBest().sudokuLevel : 'easy';
-    lvl.onchange = () => { gBest().sudokuLevel = lvl.value; save(); suNew(p, lvl.value); };
+    lvl.onchange = () => { gBest().sudokuLevel = lvl.value; gSave(); suNew(p, lvl.value); };
     top.append(el('span', 'set-hint su-says'), lvl);
     const grid = el('div', 'su-grid');
     grid.setAttribute('role', 'grid');
@@ -19093,7 +19095,7 @@
     if (!s.win) return;
     const sc = foScore();
     if (s.win.who === 1) { sc.w++; if (!foTwo()) petReact('Four in a row!'); } else if (s.win.who === 2) sc.l++; else sc.d++;
-    save();
+    gSave();
   }
   function foPlay(p, c) {
     const s = gy.fo;
@@ -19118,7 +19120,7 @@
     const g = gBest();
     g.fourFirst = g.fourFirst === 2 ? 1 : 2; // who starts takes turns
     gy.fo = Games2.four.start(g.fourFirst);
-    save();
+    gSave();
     foPaint(p);
     if (gy.fo.turn === 2 && !foTwo()) foReply(p);
   }
@@ -19127,7 +19129,7 @@
     level.setAttribute('aria-label', 'Who plays');
     for (const [v, t] of [['good', 'Computer: good'], ['easy', 'Computer: easy'], ['two', 'Two players']]) { const o = el('option', null, t); o.value = v; level.append(o); }
     level.value = ['easy', 'two'].includes(gBest().fourLevel) ? gBest().fourLevel : 'good';
-    level.onchange = () => { gBest().fourLevel = level.value; save(); foNew(p); };
+    level.onchange = () => { gBest().fourLevel = level.value; gSave(); foNew(p); };
     top.append(el('span', 'set-hint fo-note'), level);
     const cols = el('div', 'fo-cols');
     for (let c = 0; c < 7; c++) {
@@ -19178,7 +19180,7 @@
         const st = woStats();
         st.played++;
         if (gy.wo.won) { st.won++; st.streak++; st.best = Math.max(st.best, st.streak); petReact('Wordsmith!'); } else st.streak = 0;
-        save();
+        gSave();
       }
     } else if (k === 'back') gy.woTyped = gy.woTyped.slice(0, -1);
     else if (/^[a-z]$/.test(k) && gy.woTyped.length < 5) gy.woTyped += k;
@@ -19242,7 +19244,7 @@
     const r = gy.sp;
     if (i === r.odd) {
       const g = gBest();
-      if (r.level + 1 > (g.spotBest || 0)) { g.spotBest = r.level + 1; save(); }
+      if (r.level + 1 > (g.spotBest || 0)) { g.spotBest = r.level + 1; gSave(); }
       return spNew(p, r.level + 1);
     }
     gy.spLives--;
@@ -19284,6 +19286,8 @@
   // seen (gameSeen), and keeps nothing. An idle game draws only when something changed.
   const AR_DPR = 2, AR_WIDE = 1700, AR_LONG_MS = 50, AR_SPARKS = 220, AR_HUES = ['#4fc3f7', '#81c784', '#ffd54f', '#ffb74d', '#ef6f6c', '#ba7bd8', '#64b5f6'];
   const AR_PRESS_MS = 400;
+  // what a game takes from the rest while it runs: the moving background, the live sky and the blur behind the panel rest
+  function arRoom() { document.body.classList.toggle('arcade-on', !!arUI.on); wallRun(); if (!arUI.on) wxSkyRun(); }
   const arUI = { on: null, all: new Map(), ms: 0, frames: 0, press: -1e9 };
   document.addEventListener('pointerdown', (e) => { if (!arUI.on || e.target !== arUI.on.c) arUI.press = performance.now(); }, { capture: true, passive: true });
   const AR_KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', ' ': 'fire' };
@@ -19296,6 +19300,7 @@
     const c = el('canvas', `ar-board ${o.cls || ''}`), g = c.getContext('2d', { alpha: false }), foot = el('div', 'fg-foot'), note = el('span', 'set-hint ar-note'), best = el('span', 'set-hint ar-best');
     c.tabIndex = 0; c.setAttribute('role', 'application'); c.setAttribute('aria-label', o.label); c.style.aspectRatio = `${o.w} / ${o.h}`; foot.append(note, best);
     const a = { p, c, o, on: false, held: new Set(), inp: { x: null, y: null, tap: false }, sparks: [], words: [], jolt: 0, t: 0, last: 0, raf: 0, dirty: true, pal: null, foot, k: 0 };
+    a.follow = (e) => { if (e.target === c || a.inp.x !== null) arPoint(a, e); }; // a hand that leaves the board still steers; one that plays with keys is left alone
     a.say = (text, top) => { if (note.textContent !== text) note.textContent = text; if (top !== undefined && best.textContent !== top) best.textContent = top; };
     a.spark = (x, y, n, hue, force = 90, life = 0.5) => { if (calmMotion()) return; for (let i = 0; i < n && a.sparks.length < AR_SPARKS; i++) { const w = Math.random() * Math.PI * 2, v = force * (0.3 + Math.random() * 0.9); a.sparks.push({ x, y, vx: Math.cos(w) * v, vy: Math.sin(w) * v, t: life * (0.5 + Math.random() * 0.5), life, hue, r: 1 + Math.random() * 1.8 }); } };
     a.pop = (x, y, text, hue) => { if (!calmMotion()) a.words.push({ x, y, text, hue, t: 0.7 }); };
@@ -19303,7 +19308,8 @@
     a.paint = () => { a.dirty = true; if (!a.raf) a.raf = requestAnimationFrame((t) => { a.raf = 0; if (!a.on) arDraw(a, g, 0, t); }); };
     a.play = (on) => {
       if (on === a.on) return; if (on && arUI.on && arUI.on !== a) arUI.on.play(false);
-      a.on = on; arUI.on = on ? a : arUI.on === a ? null : arUI.on; a.held.clear(); a.inp.tap = false; a.last = 0; wallRun();
+      a.on = on; arUI.on = on ? a : arUI.on === a ? null : arUI.on; a.held.clear(); a.inp.tap = false; a.last = 0; arRoom(); if (on && state.settings.fidgetSound !== false) try { sfxCtx(); } catch { /* no sound device */ } // opening it takes a moment: before the first ball, not at it
+      if (o.point) window[on ? 'addEventListener' : 'removeEventListener']('pointermove', a.follow, { passive: true });
       cancelAnimationFrame(a.raf); a.raf = 0; if (on) a.raf = requestAnimationFrame(a.frame); else a.paint(); if (o.paused) o.paused(a, on);
     };
     a.frame = (t) => {
@@ -19326,12 +19332,12 @@
       a.held.clear(); if (o.up) o.up(a, null); if (a.on) a.play(false);
     }, 0));
     c.addEventListener('pointerdown', (e) => { c.focus(); if (o.point && !e.button) { arPoint(a, e); if (a.on) a.inp.tap = true; else arKey(a, 'fire', false); } });
-    if (o.point) c.addEventListener('pointermove', (e) => arPoint(a, e));
+    if (o.point) c.addEventListener('pointermove', (e) => { if (!a.on) arPoint(a, e); });
     new ResizeObserver(() => { a.dirty = true; a.k = 0; if (!a.on) a.paint(); }).observe(c); // goes with the canvas, which lives as long as the page
     p.append(c, foot); arUI.all.set(o.id, a);
     return a;
   }
-  function arPoint(a, e) { const r = a.c.getBoundingClientRect(); a.inp.x = ((e.clientX - r.left) / r.width) * a.o.w; a.inp.y = ((e.clientY - r.top) / r.height) * a.o.h; }
+  function arPoint(a, e) { const r = a.c.getBoundingClientRect(), part = (v) => Math.max(0, Math.min(1, v || 0)); a.inp.x = part((e.clientX - r.left) / r.width) * a.o.w; a.inp.y = part((e.clientY - r.top) / r.height) * a.o.h; }
   /** Space (or a press) starts, goes on, or begins anew; P pauses. */
   function arKey(a, k, again) {
     if (again) return; const over = a.o.over(a);
@@ -19349,7 +19355,7 @@
       const zoom = parseFloat(a.p.style.zoom) || 1, wide = c.clientWidth; if (!wide) return;
       const w = Math.round(Math.min(AR_WIDE, wide * zoom * Math.min(AR_DPR, devicePixelRatio || 1))), h = Math.round((w * o.h) / o.w); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } a.k = w / o.w;
     }
-    a.jolt = Math.max(0, a.jolt - dt * 26); const j = a.jolt; g.setTransform(a.k, 0, 0, a.k, j ? (Math.random() - 0.5) * j * a.k : 0, j ? (Math.random() - 0.5) * j * a.k : 0);
+    a.jolt = Math.max(0, a.jolt - dt * 26); const j = a.jolt; a.dx = j ? (Math.random() - 0.5) * j * a.k : 0; a.dy = j ? (Math.random() - 0.5) * j * a.k : 0; g.setTransform(a.k, 0, 0, a.k, a.dx, a.dy);
     g.fillStyle = a.pal.light ? '#eef1f7' : '#10131b'; g.fillRect(-9, -9, o.w + 18, o.h + 18);
     o.draw(a, g, dt);
     for (const s of a.sparks) { s.t -= dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 160 * dt; g.globalAlpha = Math.max(0, s.t / s.life); g.fillStyle = s.hue; g.fillRect(s.x - s.r, s.y - s.r, s.r * 2, s.r * 2); }
@@ -19359,45 +19365,62 @@
     g.globalAlpha = 1;
     if (!a.on) { const over = o.over(a); g.fillStyle = a.pal.light ? 'rgba(238,241,247,.72)' : 'rgba(10,12,18,.62)'; g.fillRect(-9, -9, o.w + 18, o.h + 18); arText(g, over ? o.ends(a) : a.begun ? 'Paused' : o.name, o.w / 2, o.h / 2 - 12, 21, a.pal.text, 700); arText(g, over ? 'Space to play again' : a.begun ? 'Space goes on' : o.how, o.w / 2, o.h / 2 + 13, 10.5, a.pal.muted, 500); if (a.sparks.length || a.words.length || a.jolt) { a.sparks = []; a.words = []; a.jolt = 0; } } else a.begun = true;
   }
+  /** What stays the same for many frames (a board, a wall) is painted once, on a canvas of its own, and copied. `key`: a new one paints it again. */
+  function arLayer(a, g, key, paint) {
+    const { c } = a, look = `${c.width} ${c.height} ${a.pal.light} ${a.pal.accent}`, l = a.layer || (a.layer = { c: document.createElement('canvas') });
+    if (l.key !== key || l.look !== look) { l.key = key; l.look = look; l.c.width = c.width; l.c.height = c.height; const q = l.c.getContext('2d'); q.setTransform(a.k, 0, 0, a.k, 0, 0); paint(q); arUI.layers = (arUI.layers || 0) + 1; }
+    g.setTransform(1, 0, 0, 1, a.dx, a.dy); g.drawImage(l.c, 0, 0); g.setTransform(a.k, 0, 0, a.k, a.dx, a.dy);
+  }
   function arText(g, text, x, y, size, colour, weight = 600, align = 'center') { g.font = `${weight} ${size}px ${arText.face || (arText.face = getComputedStyle(document.body).fontFamily)}`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = colour; g.fillText(text, x, y); }
   function arRound(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
   const arHearts = (n) => '♥'.repeat(Math.max(0, n));
   /** Keeps a best result. True when it is a new one. */
-  function arBest(key, v) { const g = gBest(); if (!(v > (g[key] || 0))) return false; g[key] = v; save(); return true; }
+  function arBest(key, v) { const g = gBest(); if (!(v > (g[key] || 0))) return false; g[key] = v; gSave(); return true; }
   const arLast = (key, unit = '') => (gBest()[key] ? `Best ${gBest()[key]}${unit}` : '');
   function arEnd(a, key, v) { const record = arBest(key, v); a.play(false); // the line below it already says the new best
     if (record) { petReact('New record!'); sfx('win'); } else sfx('lose'); }
 
   // ---- Snake: the rules step from cell to cell, the picture glides between them ----
-  const SN = 20;
+  const SN = 20, SN_LATE = 0.45, SN_NUDGE = 45; // how far into a step a turn still counts for it; how fast the picture follows then (1/s)
   function snakePaint() { const a = arUI.all.get('snake'); if (!a) return; const s = gx.snake; a.say(s.over ? (s.won ? `You filled the board! ${s.score}` : `Game over: ${s.score}. Space to play again`) : a.on ? `Score ${s.score}` : 'Arrows or W A S D. Space or P pauses', `Best ${gBest().snakeBest || 0}`); if (!a.on) a.paint(); }
   function snakeTurn(dir) {
     const s = gx.snake, q = gx.snakeTurns, from = q.length ? q[q.length - 1] : s.next || s.dir;
     if (q.length < 3 && dir !== from && Games.snake.turn({ ...s, dir: from }, dir).next === dir) q.push(dir); // quick turns wait for each other instead of getting lost
   }
+  /** A turn that comes just after a step still counts for that step, when it went straight on: no waiting for the next cell. */
+  function snakeLate(a, dir) {
+    const w = a.back, s = gx.snake; if (!w || gx.snakeTurns.length || gx.snakeAt > (Games.snake.delay(s) / 1000) * SN_LATE) return false;
+    const now = Games.snake.late(w, s, dir, Math.random); if (!now) return false;
+    const f = Math.min(1, gx.snakeAt / (Games.snake.delay(s) / 1000)), x = (i) => (i % 16) * SN, y = (i) => Math.floor(i / 16) * SN; a.nudge = [(x(s.body[0]) - x(now.body[0])) * f, (y(s.body[0]) - y(now.body[0])) * f];
+    snakeNow(a, w, now); a.back = null; return true;
+  }
+  function snakeNow(a, s, now) {
+    gx.snake = now; a.back = now.score > s.score || now.over ? null : s;
+    if (now.score > s.score) { const x = (now.body[0] % 16) * SN + SN / 2, y = Math.floor(now.body[0] / 16) * SN + SN / 2; a.spark(x, y, 14, '#ff6b6b', 100, 0.45); a.pop(x, y - 10, '+1', a.pal.text); sfx('pop'); }
+    if (now.over) { a.shake(9); const g = gBest(); a.play(false); if (now.score > (g.snakeBest || 0)) { g.snakeBest = now.score; gSave(); petReact('New record!'); sfx('win'); } else sfx('lose'); }
+    snakePaint();
+  }
   const snakeGame = {
     id: 'snake', w: 16 * SN, h: 12 * SN, cls: 's-grid', name: 'Snake', how: 'Arrow keys, W A S D', label: 'Snake. Arrow keys steer, Space starts and pauses',
     over: () => gx.snake.over, ends: () => (gx.snake.won ? 'You filled the board!' : `${gx.snake.score} eaten`),
-    start(a) { gx.snake = Games.snake.start(16, 12, Math.random); gx.snakeTurns = []; gx.snakeAt = 0; a.tail = null; },
+    start(a) { gx.snake = Games.snake.start(16, 12, Math.random); gx.snakeTurns = []; gx.snakeAt = 0; a.tail = a.back = a.nudge = null; },
     paused(a, on) { gx.snakeRun = on; gx.snakeTimer = on; if (on && !a.begun) gx.snakeAt = 1e9; snakePaint(); },
     key(a, k, e) {
       if (k === 'fire') { if (a.on) a.play(false); else arKey(a, 'fire', e.repeat); return true; }
       if (k === 'pause' || e.repeat) return false; if (gx.snake.over) return true;
-      snakeTurn(k); if (!a.on) a.play(true); return true;
+      if (!a.on || !snakeLate(a, k)) snakeTurn(k); if (!a.on) a.play(true); return true;
     },
     step(a, dt) {
       const s = gx.snake, wait = Games.snake.delay(s) / 1000; gx.snakeAt += dt; if (gx.snakeAt < wait) return;
       gx.snakeAt = Math.min(gx.snakeAt - wait, wait * 0.5); if (!Number.isFinite(gx.snakeAt) || gx.snakeAt > wait) gx.snakeAt = 0;
-      const next = gx.snakeTurns.shift(), before = next ? { ...s, next } : s, now = Games.snake.step(before, Math.random); a.tail = s.body[s.body.length - 1]; a.was = s.body; gx.snake = now;
-      if (now.score > s.score) { const x = (now.body[0] % 16) * SN + SN / 2, y = Math.floor(now.body[0] / 16) * SN + SN / 2; a.spark(x, y, 14, '#ff6b6b', 100, 0.45); a.pop(x, y - 10, '+1', a.pal.text); sfx('pop'); }
-      if (now.over) { a.shake(9); const g = gBest(); a.play(false); if (now.score > (g.snakeBest || 0)) { g.snakeBest = now.score; save(); petReact('New record!'); sfx('win'); } else sfx('lose'); }
-      snakePaint();
+      const next = gx.snakeTurns.shift(), before = next ? { ...s, next } : s, now = Games.snake.step(before, Math.random); a.tail = s.body[s.body.length - 1]; snakeNow(a, s, now);
     },
-    draw(a, g) {
+    draw(a, g, dt) {
       const s = gx.snake, f = a.on ? Math.min(1, gx.snakeAt / (Games.snake.delay(s) / 1000)) : 1, at = (i) => [(i % 16) * SN + SN / 2, Math.floor(i / 16) * SN + SN / 2], mix = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], pal = a.pal;
-      g.fillStyle = pal.light ? '#e3e8f2' : '#151a25'; for (let y = 0; y < 12; y++) for (let x = y % 2; x < 16; x += 2) g.fillRect(x * SN, y * SN, SN, SN);
+      arLayer(a, g, 'board', (q) => { q.fillStyle = pal.light ? '#e3e8f2' : '#151a25'; for (let y = 0; y < 12; y++) for (let x = y % 2; x < 16; x += 2) q.fillRect(x * SN, y * SN, SN, SN); });
       if (s.food >= 0) { const [x, y] = at(s.food), r = 6.2 + (a.on ? Math.sin(a.t * 5) * 0.8 : 0); g.fillStyle = '#ff5d5d'; g.beginPath(); g.arc(x, y + 0.5, r, 0, 7); g.fill(); g.fillStyle = '#ffffff55'; g.beginPath(); g.arc(x - 2, y - 1.6, 1.9, 0, 7); g.fill(); g.strokeStyle = '#5fbf6b'; g.lineWidth = 1.8; g.beginPath(); g.moveTo(x, y - r + 1); g.quadraticCurveTo(x + 1, y - r - 3, x + 4, y - r - 3); g.stroke(); }
       const b = s.body, head = b.length > 1 && !s.over ? mix(at(b[1]), at(b[0]), f) : at(b[0]), pts = [head, ...b.slice(1).map(at)]; if (a.tail !== null && a.tail !== undefined && a.tail !== b[b.length - 1] && f < 1) pts.push(mix(at(a.tail), at(b[b.length - 1]), f));
+      if (a.nudge) { const n = a.nudge, k = Math.exp(-dt * SN_NUDGE); n[0] *= k; n[1] *= k; if (s.over || Math.abs(n[0]) + Math.abs(n[1]) < 0.2) a.nudge = null; else { head[0] += n[0]; head[1] += n[1]; } }
       g.lineCap = g.lineJoin = 'round'; const line = (w, colour) => { g.strokeStyle = colour; g.lineWidth = w; g.beginPath(); g.moveTo(...pts[0]); for (const q of pts.slice(1)) g.lineTo(...q); g.stroke(); };
       line(15, s.over && !s.won ? '#8a93a6' : pal.accent); line(5, '#ffffff2e');
       const [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[s.dir], [x, y] = head; g.fillStyle = s.over && !s.won ? '#8a93a6' : pal.accent; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
@@ -19407,7 +19430,7 @@
   function snakePane() { const p = pane('snake'); gx.snakeTurns = []; gx.snakeAt = 0; gx.snake = Games.snake.start(16, 12, Math.random); arGame(p, snakeGame); snakePaint(); return p; }
 
   // ---- Blocks ----
-  const BK = 16, BK_SIDE = 74, BK_FIRST = 0.16, BK_AGAIN = 0.036, BK_DOWN = 0.042, BK_CLEAR = 0.24;
+  const BK = 16, BK_SIDE = 74, BK_FIRST = 0.14, BK_AGAIN = 0.033, BK_DOWN = 0.042, BK_CLEAR = 0.2, BK_ASIDE = 140, BK_FALL = 55; // the last two: how fast the picture follows the rules (1/s); aside, a key is there with the next frame
   const BK_HUES = [null, '#4fc3f7', '#ffd54f', '#ba68c8', '#81c784', '#ef6f6c', '#64b5f6', '#ffb74d'];
   function blPaint() { const a = arUI.all.get('blocks'), s = gy.bl; if (!a) return; a.say(s.over ? `Game over: ${s.score}. Space to play again` : a.on ? `${s.score} · ${s.lines} lines` : 'Arrows; ↑ turns, Space drops, P pauses', `Best ${gBest().blocksBest || 0}`); if (!a.on) a.paint(); }
   /** Puts the next state in place of the last, and shows what came of it: a landing, full rows, the end. */
@@ -19420,7 +19443,7 @@
       if (next.lines > was.lines) { const rows = []; for (let y = 0; y < was.h; y++) if (cells.slice(y * was.w, (y + 1) * was.w).every(Boolean)) rows.push(y); a.clear = { rows, cells, t: BK_CLEAR }; a.fresh = null; for (const y of rows) for (let x = 0; x < 10; x++) a.spark(x * BK + 8, y * BK + 8, 2, BK_HUES[cells[y * was.w + x]], 110, 0.6); a.pop(80, rows[0] * BK, ['', 'Line!', 'Double!', 'Triple!', 'Four!'][rows.length], a.pal.text); if (rows.length === 4) a.shake(8); sfx(rows.length === 4 ? 'win' : 'pop'); } else sfx('click', 0.5);
       a.see = null; gy.blAt = 0;
     }
-    if (next.over) { a.play(false); if (next.score > (gBest().blocksBest || 0)) { gBest().blocksBest = next.score; save(); petReact('New record!'); } sfx('lose'); }
+    if (next.over) { a.play(false); if (next.score > (gBest().blocksBest || 0)) { gBest().blocksBest = next.score; gSave(); petReact('New record!'); } sfx('lose'); }
     blPaint(); return true;
   }
   const blocksGame = {
@@ -19443,14 +19466,17 @@
       gy.blAt += dt * 1000; if (gy.blAt >= B.delay(gy.bl)) { gy.blAt = 0; blNow(a, B.step(gy.bl, Math.random)); }
     },
     draw(a, g, dt) {
-      const B = Games2.blocks, s = gy.bl, pal = a.pal, box = (x, y, hue, alpha = 1, k = 1) => { const q = (BK * (1 - k)) / 2; g.globalAlpha = alpha; g.fillStyle = hue; arRound(g, x + 0.7 + q, y + 0.7 + q, BK * k - 1.4, BK * k - 1.4, 3); g.fill(); g.fillStyle = '#ffffff3d'; g.fillRect(x + 3 + q, y + 2 + q, BK * k - 6, 2); g.fillStyle = '#00000026'; g.fillRect(x + 3 + q, y + BK * k - 4 + q, BK * k - 6, 2); g.globalAlpha = 1; };
-      g.fillStyle = pal.light ? '#e2e7f1' : '#161b27'; g.fillRect(0, 0, 160, 320); g.fillStyle = pal.light ? '#d5dcea' : '#1c2231'; for (let x = 1; x < 10; x++) g.fillRect(x * BK - 0.25, 0, 0.5, 320); for (let y = 1; y < 20; y++) g.fillRect(0, y * BK - 0.25, 160, 0.5);
+      const B = Games2.blocks, s = gy.bl, pal = a.pal, box = (x, y, hue, alpha = 1, k = 1, to = g) => { const g = to; const q = (BK * (1 - k)) / 2; g.globalAlpha = alpha; g.fillStyle = hue; arRound(g, x + 0.7 + q, y + 0.7 + q, BK * k - 1.4, BK * k - 1.4, 3); g.fill(); g.fillStyle = '#ffffff3d'; g.fillRect(x + 3 + q, y + 2 + q, BK * k - 6, 2); g.fillStyle = '#00000026'; g.fillRect(x + 3 + q, y + BK * k - 4 + q, BK * k - 6, 2); g.globalAlpha = 1; };
       const cl = a.clear, cells = cl ? cl.cells : s.cells, gone = cl ? 1 - cl.t / BK_CLEAR : 0;
-      for (let i = 0; i < 200; i++) if (cells[i]) { const x = i % 10, y = Math.floor(i / 10), hit = cl && cl.rows.includes(y); if (hit) { const k = Math.max(0, 1 - Math.max(0, gone * 1.7 - Math.abs(x - 4.5) * 0.1)); if (k > 0) { box(x * BK, y * BK, BK_HUES[cells[i]], 1, k); g.globalAlpha = (1 - gone) * 0.6; g.fillStyle = '#fff'; g.fillRect(x * BK, y * BK, BK, BK); g.globalAlpha = 1; } } else box(x * BK, y * BK, BK_HUES[cells[i]]); }
+      arLayer(a, g, cl || cells, (q) => {
+        q.fillStyle = pal.light ? '#e2e7f1' : '#161b27'; q.fillRect(0, 0, 160, 320); q.fillStyle = pal.light ? '#d5dcea' : '#1c2231'; for (let x = 1; x < 10; x++) q.fillRect(x * BK - 0.25, 0, 0.5, 320); for (let y = 1; y < 20; y++) q.fillRect(0, y * BK - 0.25, 160, 0.5);
+        for (let i = 0; i < 200; i++) if (cells[i] && !(cl && cl.rows.includes(Math.floor(i / 10)))) box((i % 10) * BK, Math.floor(i / 10) * BK, BK_HUES[cells[i]], 1, 1, q);
+      });
+      if (cl) for (const y of cl.rows) for (let x = 0; x < 10; x++) { const i = y * 10 + x; { const k = Math.max(0, 1 - Math.max(0, gone * 1.7 - Math.abs(x - 4.5) * 0.1)); if (k > 0) { box(x * BK, y * BK, BK_HUES[cells[i]], 1, k); g.globalAlpha = (1 - gone) * 0.6; g.fillStyle = '#fff'; g.fillRect(x * BK, y * BK, BK, BK); g.globalAlpha = 1; } } }
       a.trails = (a.trails || []).filter((q) => (q.t -= dt) > 0); for (const q of a.trails) { g.globalAlpha = q.t * 1.6; g.fillStyle = q.hue; g.fillRect(q.x + 2, q.y0, BK - 4, Math.max(0, q.y1 - q.y0)); g.globalAlpha = 1; }
       if (a.fresh) { a.fresh.t -= dt; if (a.fresh.t <= 0) a.fresh = null; else { g.globalAlpha = a.fresh.t * 3; g.fillStyle = '#fff'; for (const [x, y] of a.fresh.set) g.fillRect(x * BK, y * BK, BK, BK); g.globalAlpha = 1; } }
       if (!cl && !s.over) {
-        const hue = BK_HUES[B.TYPES.indexOf(s.piece.t) + 1], k = 1 - Math.exp(-dt * 34); if (!a.see || calmMotion()) a.see = { x: s.piece.x, y: s.piece.y }; a.see.x += (s.piece.x - a.see.x) * k; a.see.y += (s.piece.y - a.see.y) * k;
+        const hue = BK_HUES[B.TYPES.indexOf(s.piece.t) + 1], near = (speed) => 1 - Math.exp(-dt * speed); if (!a.see || calmMotion()) a.see = { x: s.piece.x, y: s.piece.y }; a.see.x += (s.piece.x - a.see.x) * near(BK_ASIDE); a.see.y += (s.piece.y - a.see.y) * near(BK_FALL);
         g.lineWidth = 1.1; g.strokeStyle = hue; g.globalAlpha = 0.55; for (const [x, y] of B.cellsOf(B.ghost(s))) if (y >= 0) { arRound(g, x * BK + 1.6, y * BK + 1.6, BK - 3.2, BK - 3.2, 3); g.stroke(); } g.globalAlpha = 1;
         g.save(); g.beginPath(); g.rect(0, 0, 160, 320); g.clip(); for (const [x, y] of B.cellsOf(s.piece)) box((x + a.see.x - s.piece.x) * BK, (y + a.see.y - s.piece.y) * BK, hue); g.restore();
       }
@@ -19485,7 +19511,7 @@
     },
     draw(a, g, dt) {
       const s = a.s, pal = a.pal; a.bump = Math.max(0, (a.bump || 0) - dt * 7);
-      for (const k of s.bricks) { const hard = !Number.isFinite(k.hp), hue = hard ? (pal.light ? '#9aa4b8' : '#59637a') : AR_HUES[k.row % AR_HUES.length]; g.fillStyle = hue; arRound(g, k.x, k.y, BR.BW, BR.BH, 3); g.fill(); g.fillStyle = '#ffffff44'; g.fillRect(k.x + 3, k.y + 1.6, BR.BW - 6, 1.8); if (k.hp === 2) { g.strokeStyle = '#ffffffb0'; g.lineWidth = 1.2; arRound(g, k.x + 2, k.y + 2, BR.BW - 4, BR.BH - 4, 2); g.stroke(); } }
+      arLayer(a, g, `${s.level} ${s.bricks.length} ${s.bricks.filter((k) => k.hp === 2).length}`, (g) => { for (const k of s.bricks) { const hard = !Number.isFinite(k.hp), hue = hard ? (pal.light ? '#9aa4b8' : '#59637a') : AR_HUES[k.row % AR_HUES.length]; g.fillStyle = hue; arRound(g, k.x, k.y, BR.BW, BR.BH, 3); g.fill(); g.fillStyle = '#ffffff44'; g.fillRect(k.x + 3, k.y + 1.6, BR.BW - 6, 1.8); if (k.hp === 2) { g.strokeStyle = '#ffffffb0'; g.lineWidth = 1.2; arRound(g, k.x + 2, k.y + 2, BR.BW - 4, BR.BH - 4, 2); g.stroke(); } } });
       for (const d of s.drops) { const [t, hue] = DROP_LOOK[d.kind]; g.fillStyle = hue; arRound(g, d.x - 9, d.y - 7, 18, 14, 7); g.fill(); arText(g, t, d.x, d.y + 0.5, 10, '#10131b', 800); }
       a.trail = a.trail || []; for (const b of s.balls) if (a.on && !s.held && !calmMotion()) a.trail.push({ x: b.x, y: b.y, t: 0.16 }); a.trail = a.trail.filter((q) => (q.t -= dt) > 0).slice(-90); g.fillStyle = pal.accent; for (const q of a.trail) { g.globalAlpha = q.t * 1.6; g.beginPath(); g.arc(q.x, q.y, BR.R * (0.35 + q.t * 3.6), 0, 7); g.fill(); } g.globalAlpha = 1;
       const y = BR.PAD_Y + a.bump * 2; g.fillStyle = pal.accent; arRound(g, s.pad.x - s.pad.w / 2, y, s.pad.w, BR.PAD_H, 4); g.fill(); g.fillStyle = '#ffffff55'; g.fillRect(s.pad.x - s.pad.w / 2 + 4, y + 1.4, s.pad.w - 8, 1.6);
@@ -19512,7 +19538,7 @@
   const rallyGame = arRules('rally', 'Rally', RY, {
     point: true, keys: {}, level: () => gBest().rallyLevel || 'good', how: 'Mouse, W S or ↑ ↓. First to seven', label: 'Rally. The mouse, W and S or the arrow keys move your bat; first to seven wins. P pauses', ends: (a) => (a.s.level === 'two' ? `${a.s.won === 1 ? 'Left' : 'Right'} wins` : a.s.won === 1 ? 'You win!' : 'The computer wins'),
     note: (a) => { const r = gBest().rally || { w: 0, l: 0 }; a.say(a.s.level === 'two' ? 'Left: W and S · Right: ↑ and ↓' : 'Hit it with the edge of the bat to send it off at an angle', a.s.level === 'two' ? '' : `Won ${r.w} · lost ${r.l}`); },
-    end(a) { a.play(false); if (a.s.level !== 'two') { const g = gBest(); g.rally = g.rally && typeof g.rally === 'object' ? g.rally : { w: 0, l: 0 }; if (a.s.won === 1) g.rally.w++; else g.rally.l++; save(); } sfx(a.s.level === 'two' || a.s.won === 1 ? 'win' : 'lose'); if (a.s.won === 1 && a.s.level !== 'two') petReact('Well played!'); this.note(a); },
+    end(a) { a.play(false); if (a.s.level !== 'two') { const g = gBest(); g.rally = g.rally && typeof g.rally === 'object' ? g.rally : { w: 0, l: 0 }; if (a.s.won === 1) g.rally.w++; else g.rally.l++; gSave(); } sfx(a.s.level === 'two' || a.s.won === 1 ? 'win' : 'lose'); if (a.s.won === 1 && a.s.level !== 'two') petReact('Well played!'); this.note(a); },
     key(a, k, e) { if (!ryTwo() || !/^Arrow(Up|Down)$/.test(e.key)) return false; const to = e.key === 'ArrowUp' ? 'up2' : 'down2'; a.held.delete(k); a.held.add(to); return true; }, // two people: the arrows are the right bat
     up(a, k) { if (k === 'up') a.held.delete('up2'); if (k === 'down') a.held.delete('down2'); },
     on(a, [what, x, y, more]) { if (what === 'bat') { a.spark(x, y, 7, more > 0 ? a.pal.accent : '#ef6f6c', 90, 0.35); sfx('bounce', Math.min(1, 0.3 + a.s.hits / 20)); a.shake(Math.min(4, a.s.hits / 6)); } else if (what === 'wall') sfx('tick', 0.2); else if (what === 'point') { a.spark(x, y, 24, more === 1 ? a.pal.accent : '#ef6f6c', 150, 0.7); a.shake(6); sfx(more === 1 ? 'pop' : 'click'); a.trail = []; } },
@@ -19542,13 +19568,12 @@
   function arcadePanes() {
     return [bricksGame, rocksGame, rallyGame, climbGame].map((o) => {
       const p = pane(o.id);
-      if (o.id === 'rally') { const top = el('div', 'g-top'), level = el('select', 'input wg-mini g-level'); level.setAttribute('aria-label', 'Who plays'); for (const [v, t] of [['easy', 'Computer: easy'], ['good', 'Computer: good'], ['hard', 'Computer: hard'], ['two', 'Two players']]) level.append(new Option(t, v)); level.value = gBest().rallyLevel || 'good'; level.onchange = () => { gBest().rallyLevel = level.value; save(); const a = arUI.all.get('rally'); a.play(false); a.begun = false; o.start(a); a.paint(); a.c.focus(); }; top.append(el('span', 'set-hint', 'First to seven'), level); p.append(top); }
+      if (o.id === 'rally') { const top = el('div', 'g-top'), level = el('select', 'input wg-mini g-level'); level.setAttribute('aria-label', 'Who plays'); for (const [v, t] of [['easy', 'Computer: easy'], ['good', 'Computer: good'], ['hard', 'Computer: hard'], ['two', 'Two players']]) level.append(new Option(t, v)); level.value = gBest().rallyLevel || 'good'; level.onchange = () => { gBest().rallyLevel = level.value; gSave(); const a = arUI.all.get('rally'); a.play(false); a.begun = false; o.start(a); a.paint(); a.c.focus(); }; top.append(el('span', 'set-hint', 'First to seven'), level); p.append(top); }
       const a = arGame(p, o); o.start(a); a.paint(); return p;
     });
   }
   /** The tab of a game was left, or the card changed its size. */
-  function arcadeShown(tab) { for (const [id, a] of arUI.all) { if (id !== tab && a.on) a.play(false); if (id === tab) { a.k = 0; if (!a.on) a.paint(); } } }
-  const arPlaysLarge = () => !!arUI.on && !!game.big;
+  function arcadeShown(tab) { for (const [id, a] of arUI.all) { if (id !== tab && a.on) a.play(false); if (id !== tab) a.layer = null; if (id === tab) { a.k = 0; if (!a.on) a.paint(); } } }
   window.heliumDiagnostics.arcade = () => ({ on: arUI.on ? arUI.on.o.id : null, ms: Math.round(arUI.ms * 100) / 100, frames: arUI.frames, games: Object.fromEntries([...arUI.all].map(([id, a]) => [id, { on: a.on, raf: !!a.raf, size: [a.c.width, a.c.height], over: a.o.over(a), score: a.s ? a.s.score : undefined, sparks: a.sparks.length }])) });
   window.heliumDiagnostics.arcadeState = (id) => { const a = arUI.all.get(id); return a && a.s; };
   // ---------- Draughts, Reversi and Picture logic (3.8) ----------
@@ -19570,7 +19595,7 @@
   }
   function bzTop(p, key, text, onNew) {
     const top = el('div', 'g-top'), level = el('select', 'input wg-mini g-level'); level.setAttribute('aria-label', 'Who plays');
-    for (const [v, t] of [['good', 'Computer: good'], ['easy', 'Computer: easy'], ['two', 'Two players']]) level.append(new Option(t, v)); level.value = bzLevel(key); level.onchange = () => { gBest()[key] = level.value; save(); onNew(); };
+    for (const [v, t] of [['good', 'Computer: good'], ['easy', 'Computer: easy'], ['two', 'Two players']]) level.append(new Option(t, v)); level.value = bzLevel(key); level.onchange = () => { gBest()[key] = level.value; gSave(); onNew(); };
     top.append(el('span', `set-hint ${text}`), level); p.append(top); return top;
   }
   function bzFoot(cls, back, onNew) { const foot = el('div', 'fg-foot'), right = el('span', 'g-tools'), u = el('button', `btn ghost wg-mini ${cls}-undo`, 'Undo'); u.type = 'button'; u.onclick = back; right.append(u, fresh(onNew)); foot.append(el('span', `set-hint ${cls}-best`), right); return foot; }
@@ -19591,7 +19616,7 @@
   function rvPlay(p, i) {
     const was = bz.rv, s = Games4.reversi.play(was, i), two = bzLevel('reversiLevel') === 'two'; if (s === was) return;
     if (two || was.turn === 1) bz.undo.rv.push(was); bz.rv = s; sfx('click', 0.6);
-    if (s.over && !two) { const r = bzRec('reversi'), k = s.n[1] - s.n[2]; if (k > 0) { r.w++; petReact('Well played!'); nar('win'); } else if (k < 0) { r.l++; nar('lose'); } else r.d++; save(); } if (s.over) sfx(two || s.n[1] >= s.n[2] ? 'win' : 'lose');
+    if (s.over && !two) { const r = bzRec('reversi'), k = s.n[1] - s.n[2]; if (k > 0) { r.w++; petReact('Well played!'); nar('win'); } else if (k < 0) { r.l++; nar('lose'); } else r.d++; gSave(); } if (s.over) sfx(two || s.n[1] >= s.n[2] ? 'win' : 'lose');
     rvPaint(p, true); rvNext(p);
   }
   function rvNext(p) { const s = bz.rv; if (s.over || s.turn !== 2 || bzLevel('reversiLevel') === 'two') return; bzThink('reversi', s, bzLevel('reversiLevel'), (i) => { if (bz.rv === s && i >= 0) rvPlay(p, i); }); }
@@ -19619,7 +19644,7 @@
     if (!calmMotion()) { man.n.animate(m.path.map((i) => ({ transform: drSpot(i), easing: 'ease-in-out' })), { duration: all }); }
     m.took.forEach((t, k) => { const x = bz.men.find((y) => y.at === t); if (!x) return; bz.men.splice(bz.men.indexOf(x), 1); const gone = () => x.n.remove(); if (calmMotion()) gone(); else x.n.animate([{ opacity: 1, transform: `${drSpot(t)} scale(1)` }, { opacity: 0, transform: `${drSpot(t)} scale(.4)` }], { duration: 170, delay: each * (k + 0.55), fill: 'forwards' }).finished.then(gone, gone); });
     man.n.style.transform = drSpot(to); setTimeout(() => { if (man.n.isConnected) { drPut(man); man.n.style.zIndex = ''; } }, calmMotion() ? 0 : all); sfx(m.took.length ? 'snap' : 'click', 0.6);
-    if (s.over && !two) { const r = bzRec('draughts'); if (s.won > 0) { r.w++; petReact('Well played!'); nar('win'); } else if (s.won < 0) { r.l++; nar('lose'); } else r.d++; save(); } if (s.over) sfx(two || s.won >= 0 ? 'win' : 'lose');
+    if (s.over && !two) { const r = bzRec('draughts'); if (s.won > 0) { r.w++; petReact('Well played!'); nar('win'); } else if (s.won < 0) { r.l++; nar('lose'); } else r.d++; gSave(); } if (s.over) sfx(two || s.won >= 0 ? 'win' : 'lose');
     drPaint(p); drNext(p);
   }
   function drNext(p) { const s = bz.dr; if (s.over || s.turn !== -1 || bzLevel('draughtsLevel') === 'two') return; bzThink('draughts', s, bzLevel('draughtsLevel'), (m) => { if (bz.dr === s && m) drPlay(p, m); }); }
@@ -19653,12 +19678,12 @@
   function plSet(p, i, v) {
     if (bz.plEnd || bz.marks[i] === v) return; if (!bz.plAt) { bz.plAt = Date.now(); clearInterval(bz.plTimer); bz.plTimer = setInterval(() => { if (!p.isConnected || bz.plEnd || !gameSeen('picture')) { if (bz.plEnd || !p.isConnected) clearInterval(bz.plTimer); return; } plClock(p); }, 1000); }
     bz.marks[i] = v; if (v === 1) sfx('tick', 0.3);
-    if (Games4.picture.done(bz.pl, bz.marks)) { bz.plEnd = Date.now(); clearInterval(bz.plTimer); const g = gBest(), secs = Math.max(1, Math.round((bz.plEnd - bz.plAt) / 1000)); g.picture = g.picture && typeof g.picture === 'object' ? g.picture : {}; if (!g.picture[bz.pl.n] || secs < g.picture[bz.pl.n]) g.picture[bz.pl.n] = secs; save(); p.querySelector('.pl-grid').classList.add('done'); petReact('Beautiful!'); sfx('win'); }
+    if (Games4.picture.done(bz.pl, bz.marks)) { bz.plEnd = Date.now(); clearInterval(bz.plTimer); const g = gBest(), secs = Math.max(1, Math.round((bz.plEnd - bz.plAt) / 1000)); g.picture = g.picture && typeof g.picture === 'object' ? g.picture : {}; if (!g.picture[bz.pl.n] || secs < g.picture[bz.pl.n]) g.picture[bz.pl.n] = secs; gSave(); p.querySelector('.pl-grid').classList.add('done'); petReact('Beautiful!'); sfx('win'); }
     plPaint(p);
   }
   function picturePane() {
     const p = pane('picture'), top = el('div', 'g-top'), size = el('select', 'input wg-mini g-level'), grid = el('div', 'pl-grid'), foot = el('div', 'fg-foot'), right = el('span', 'g-tools'), undo = el('button', 'btn ghost wg-mini pl-undo', 'Undo'); undo.type = 'button';
-    size.setAttribute('aria-label', 'Size'); for (const n of Games4.picture.SIZES) size.append(new Option(`${n} × ${n}`, String(n))); size.value = String(plSize()); size.onchange = () => { gBest().pictureSize = Number(size.value); save(); plNew(p); gameFit(); };
+    size.setAttribute('aria-label', 'Size'); for (const n of Games4.picture.SIZES) size.append(new Option(`${n} × ${n}`, String(n))); size.value = String(plSize()); size.onchange = () => { gBest().pictureSize = Number(size.value); gSave(); plNew(p); gameFit(); };
     top.append(el('span', 'set-hint', 'The numbers are the lengths of the filled runs'), size); grid.tabIndex = 0; grid.setAttribute('role', 'application');
     // press and draw over several cells: all of them become what the first one became
     let draw = null; const at = (e) => { const c = document.elementFromPoint(e.clientX, e.clientY); return c && c.classList.contains('pl-c') && grid.contains(c) ? Number(c.dataset.i) : -1; };
@@ -20488,7 +20513,7 @@
     if (s.win) {
       const rec = czRec(two ? 'xo2' : 'xo', { w: 0, l: 0, d: 0 });
       if (two) { if (s.win.who === 1) rec.w++; else if (s.win.who === 2) rec.l++; else rec.d++; sfx('win'); } else if (s.win.who === 1) { rec.w++; sfx('win'); nar('win'); petReact('Three in a row!'); } else if (s.win.who === 2) { rec.l++; sfx('lose'); nar('lose'); } else rec.d++;
-      save();
+      gSave();
     }
     xoPaint(p);
     if (!s.win && s.turn === 2 && !two) {
@@ -20507,7 +20532,7 @@
     const g = gBest();
     g.xoFirst = g.xoFirst === 2 ? 1 : 2; // who starts takes turns
     gz.xo = Games3.xo.start(g.xoFirst);
-    save();
+    gSave();
     xoAfter(p);
   }
   function xoPane() {
@@ -20520,7 +20545,7 @@
     level.setAttribute('aria-label', 'Who plays');
     for (const [v, t] of [['hard', 'Computer: never loses'], ['easy', 'Computer: easy'], ['two', 'Two players']]) { const o = el('option', null, t); o.value = v; level.append(o); }
     level.value = ['easy', 'two'].includes(gBest().xoLevel) ? gBest().xoLevel : 'hard';
-    level.onchange = () => { gBest().xoLevel = level.value; save(); xoNew(p); };
+    level.onchange = () => { gBest().xoLevel = level.value; gSave(); xoNew(p); };
     const top = el('div', 'g-top');
     top.append(el('span', 'set-hint xo-note'), level);
     const foot = el('div', 'fg-foot');
@@ -20558,7 +20583,7 @@
   function pigEnd() {
     const rec = czRec('pig', { w: 0, l: 0 });
     if (gz.pig.win === 1) { rec.w++; sfx('win'); nar('win'); petReact('Pig champion!'); } else { rec.l++; sfx('lose'); nar('lose'); }
-    save();
+    gSave();
   }
   function pigAi(p) {
     clearTimeout(gz.pigTimer);
@@ -20625,7 +20650,7 @@
       const rec = czRec('sol', { played: 0, won: 0, best: 0 });
       rec.won++;
       if (!rec.best || solSecs() < rec.best) rec.best = solSecs();
-      save();
+      gSave();
       sfx('win');
       petReact('Solitaire solved!');
     }
@@ -20709,7 +20734,7 @@
     gz.sol = Games3.klondike.deal(Math.random);
     gz.solSel = null; gz.solUndo = []; gz.solAt = 0; gz.solEnd = 0;
     czRec('sol', { played: 0, won: 0, best: 0 }).played++;
-    save();
+    gSave();
     sfx('deal');
     solPaint(p);
   }
@@ -20749,7 +20774,7 @@
     clearTimeout(gz.snapReact); gz.snapReact = 0;
     const rec = czRec('snap', { w: 0, l: 0 });
     if (gz.snap.win === 1) { rec.w++; sfx('win'); nar('win'); petReact('Snap!'); } else { rec.l++; sfx('lose'); nar('lose'); }
-    save();
+    gSave();
   }
   function snapStop() { gz.snapRun = false; clearTimeout(gz.snapTimer); gz.snapTimer = 0; clearTimeout(gz.snapReact); gz.snapReact = 0; }
   function snapStep(p) {
@@ -20799,7 +20824,7 @@
     const level = el('select', 'input wg-mini g-level'); level.setAttribute('aria-label', 'How quick the computer is');
     for (const [v, t] of [['easy', 'Slow computer'], ['medium', 'Quick computer'], ['hard', 'Very quick computer']]) { const o = el('option', null, t); o.value = v; level.append(o); }
     level.value = ['easy', 'medium', 'hard'].includes(gBest().snapLevel) ? gBest().snapLevel : 'medium';
-    level.onchange = () => { gBest().snapLevel = level.value; save(); };
+    level.onchange = () => { gBest().snapLevel = level.value; gSave(); };
     const top = el('div', 'g-top');
     top.append(el('span', 'set-hint snap-cpu'), level);
     const table = el('div', 'snap-table');
@@ -20896,7 +20921,7 @@
     const rec = czRec('hearts', { played: 0, won: 0 });
     rec.played++;
     if (Games3.hearts.leaders(s.scores).includes(0)) { rec.won++; sfx('win'); petReact('Hearts won!'); } else sfx('lose');
-    save();
+    gSave();
   }
   function heartsAi(p) {
     const s = gz.hearts;
@@ -21008,7 +21033,7 @@
       // missed cards come back for review today
       const day = today(); // the flashcards' own day (local)
       for (const id of gz.quiz.missed) { const c = FLASH().cards.find((x) => x.id === id); if (c && c.due > day) c.due = day; }
-      save();
+      gSave();
       sfx(gz.quiz.score === gz.quiz.qs.length ? 'win' : 'card');
       if (gz.quiz.score === gz.quiz.qs.length) petReact('Full marks!');
     }
@@ -21107,7 +21132,7 @@
     const c = chessState();
     c.start = cz2.game.start;
     c.moves = [...cz2.game.moves];
-    save();
+    gSave();
   }
   function chessLoad() {
     const c = chessState();
@@ -21133,7 +21158,7 @@
     c.scored = true;
     const s = c.stats[c.level];
     if (st === 'checkmate') { if (chessMine()) { s.lost++; sfx('lose'); nar('lose'); } else { s.won++; sfx('win'); nar('win'); petReact('Checkmate!'); } } else s.drawn++;
-    save();
+    gSave();
   }
   function chessPlay(p, text) {
     const next = Chess.play(cz2.game, text);
@@ -21320,7 +21345,7 @@
     mode.onchange = () => {
       const cs = chessState();
       if (mode.value === 'two') cs.mode = 'two'; else { cs.mode = 'computer'; cs.level = mode.value; }
-      save();
+      gSave();
       // a new opponent starts a new game, unless nothing has been played yet
       if (cz2.game.moves.length) chessNew(p); else { chessStop(); chessPaint(p); chessNext(p); }
     };
@@ -21328,7 +21353,7 @@
     as.setAttribute('aria-label', 'Play as (from the next new game)');
     for (const [v, t] of [['w', 'Play white'], ['b', 'Play black'], ['random', 'Either']]) { const o = el('option', null, t); o.value = v; as.append(o); }
     as.title = 'Which side you play against the computer, from the next new game';
-    as.onchange = () => { chessState().playAs = as.value; save(); if (!cz2.game.moves.length) chessNew(p); };
+    as.onchange = () => { chessState().playAs = as.value; gSave(); if (!cz2.game.moves.length) chessNew(p); };
     top.append(mode, as);
     const wrap = el('div', 'ch-wrap');
     const board = el('div', 'ch-board');
@@ -21379,7 +21404,7 @@
     info.append(note, taken, moves);
     const foot = el('div', 'fg-foot');
     const undo = czFresh(() => chessUndo(p), 'Undo'); undo.classList.add('ch-undo'); undo.title = 'Take back a move (against the computer: your move and its reply)';
-    const flip = czFresh(() => { chessState().flip = !chessState().flip; save(); chessPaint(p); }, 'Flip'); flip.title = 'Turn the board round';
+    const flip = czFresh(() => { chessState().flip = !chessState().flip; gSave(); chessPaint(p); }, 'Flip'); flip.title = 'Turn the board round';
     const copy = czFresh(chessCopy, 'Copy'); copy.title = 'Copy the game as PGN, for any chess program or site';
     const tools = el('div', 'g-tools');
     tools.append(undo, flip, copy, czFresh(() => chessNew(p)));
@@ -33095,7 +33120,7 @@ void main(){ vec2 hs = box.zw * .5, m = p - box.xy - hs; float d = edge(m, hs), 
   // The living wallpaper's clock: wherever it can be seen, and motion is allowed. Nothing
   // you do stops it, another window neither (it may be beside Helium, or be a dialog of Helium's own). Stage and the lock screen cover it whole,
   // and an open Office file leaves only its edge: there it stands still, so that all of the machine is there for the file (3.7.4).
-  const wallFront = () => !!wall.box && wall.box.isConnected && !document.hidden && !calmMotion() && !document.querySelector('body.stage, body.of-open, .lock-screen') && !arPlaysLarge(); // a game played large covers it: all of the PC is for the game
+  const wallFront = () => !!wall.box && wall.box.isConnected && !document.hidden && !calmMotion() && !document.querySelector('body.stage, body.of-open, .lock-screen') && !arUI.on && !game.big; // while a game runs by the clock, or is played large, all of the PC is for the game (3.8.2: also in the panel)
   const wallMoves = () => !!wall.gl && ['live', 'video'].includes(wallBg().kind) && wallFront();
   function wallRun() {
     clearInterval(wall.day);

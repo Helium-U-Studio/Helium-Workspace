@@ -4,6 +4,8 @@
   const PAIRS_SYMBOLS = ['🍓', '🐙', '🌙', '🌵', '🎲', '🐝', '🍄', '⭐'];
   const PAIRS_FLIP_MS = 900; // a wrong pair stays face up this long
   const gx = { mines: null, minesAt: 0, minesTimer: 0, snake: null, snakeTimer: false, snakeRun: false, snakeTurns: [], snakeAt: 0, pairs: null, pairsTimer: 0 };
+  // Games are no part of undo: a move needs no picture of all your data for it, and the file can wait a moment (3.8.2)
+  const gSave = () => save({ place: true });
   const gBest = () => gameState(); // the same settings.games object 2048 uses
 
   // ---- Minesweeper ----
@@ -40,7 +42,7 @@
       if (gx.mines.over || gx.mines.won) {
         gx.minesEnd = Date.now();
         clearInterval(gx.minesTimer);
-        if (gx.mines.won) { const secs = Math.max(1, Math.round((gx.minesEnd - gx.minesAt) / 1000)), g = gBest(); if (!g.minesBest || secs < g.minesBest) { g.minesBest = secs; save(); } petReact('Cleared!'); }
+        if (gx.mines.won) { const secs = Math.max(1, Math.round((gx.minesEnd - gx.minesAt) / 1000)), g = gBest(); if (!g.minesBest || secs < g.minesBest) { g.minesBest = secs; gSave(); } petReact('Cleared!'); }
       }
       minesPaint(pane);
     };
@@ -92,7 +94,7 @@
         clearTimeout(gx.pairsTimer);
         gx.pairs = Games.memory.pick(gx.pairs, i);
         if (gx.pairs.shown.length === 2) gx.pairsTimer = setTimeout(() => { gx.pairs = Games.memory.hide(gx.pairs); if (pane.isConnected) pairsPaint(pane); }, PAIRS_FLIP_MS);
-        if (Games.memory.won(gx.pairs)) { const g = gBest(); if (!g.pairsBest || gx.pairs.moves < g.pairsBest) { g.pairsBest = gx.pairs.moves; save(); } petReact('Perfect memory!'); }
+        if (Games.memory.won(gx.pairs)) { const g = gBest(); if (!g.pairsBest || gx.pairs.moves < g.pairsBest) { g.pairsBest = gx.pairs.moves; gSave(); } petReact('Perfect memory!'); }
         pairsPaint(pane);
       };
       grid.append(b);
@@ -137,7 +139,7 @@
       const b = el('button', 'g-group', label);
       b.type = 'button';
       b.dataset.group = id;
-      b.onclick = () => { const g = gameState(); const last = g.lastIn && g.lastIn[id]; gamesShow(card, last && gameGroup(last) === id ? last : GAME_TABS.find((t) => t[2] === id)[0]); save(); };
+      b.onclick = () => { const g = gameState(); const last = g.lastIn && g.lastIn[id]; gamesShow(card, last && gameGroup(last) === id ? last : GAME_TABS.find((t) => t[2] === id)[0]); gSave(); };
       groups.append(b);
     }
     const tabs = el('div', 'fg-tabs');
@@ -148,7 +150,7 @@
       b.type = 'button';
       b.dataset.game = id;
       b.setAttribute('role', 'tab');
-      b.onclick = () => { gamesShow(card, id); save(); };
+      b.onclick = () => { gamesShow(card, id); gSave(); };
       tabs.append(b);
     }
     return wrap;

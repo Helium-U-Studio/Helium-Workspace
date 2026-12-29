@@ -39,7 +39,7 @@
     const c = chessState();
     c.start = cz2.game.start;
     c.moves = [...cz2.game.moves];
-    save();
+    gSave();
   }
   function chessLoad() {
     const c = chessState();
@@ -65,7 +65,7 @@
     c.scored = true;
     const s = c.stats[c.level];
     if (st === 'checkmate') { if (chessMine()) { s.lost++; sfx('lose'); nar('lose'); } else { s.won++; sfx('win'); nar('win'); petReact('Checkmate!'); } } else s.drawn++;
-    save();
+    gSave();
   }
   function chessPlay(p, text) {
     const next = Chess.play(cz2.game, text);
@@ -252,7 +252,7 @@
     mode.onchange = () => {
       const cs = chessState();
       if (mode.value === 'two') cs.mode = 'two'; else { cs.mode = 'computer'; cs.level = mode.value; }
-      save();
+      gSave();
       // a new opponent starts a new game, unless nothing has been played yet
       if (cz2.game.moves.length) chessNew(p); else { chessStop(); chessPaint(p); chessNext(p); }
     };
@@ -260,7 +260,7 @@
     as.setAttribute('aria-label', 'Play as (from the next new game)');
     for (const [v, t] of [['w', 'Play white'], ['b', 'Play black'], ['random', 'Either']]) { const o = el('option', null, t); o.value = v; as.append(o); }
     as.title = 'Which side you play against the computer, from the next new game';
-    as.onchange = () => { chessState().playAs = as.value; save(); if (!cz2.game.moves.length) chessNew(p); };
+    as.onchange = () => { chessState().playAs = as.value; gSave(); if (!cz2.game.moves.length) chessNew(p); };
     top.append(mode, as);
     const wrap = el('div', 'ch-wrap');
     const board = el('div', 'ch-board');
@@ -311,7 +311,7 @@
     info.append(note, taken, moves);
     const foot = el('div', 'fg-foot');
     const undo = czFresh(() => chessUndo(p), 'Undo'); undo.classList.add('ch-undo'); undo.title = 'Take back a move (against the computer: your move and its reply)';
-    const flip = czFresh(() => { chessState().flip = !chessState().flip; save(); chessPaint(p); }, 'Flip'); flip.title = 'Turn the board round';
+    const flip = czFresh(() => { chessState().flip = !chessState().flip; gSave(); chessPaint(p); }, 'Flip'); flip.title = 'Turn the board round';
     const copy = czFresh(chessCopy, 'Copy'); copy.title = 'Copy the game as PGN, for any chess program or site';
     const tools = el('div', 'g-tools');
     tools.append(undo, flip, copy, czFresh(() => chessNew(p)));

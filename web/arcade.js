@@ -174,7 +174,7 @@
   };
 
   // ---------- Climb: jump from ledge to ledge, as high as you can ----------
-  const C = { W: 240, H: 320, G: 760, JUMP: 372, SPRING: 600, RUN: 210, GRIP: 11, R: 9, LEDGE: 46, LEDGE_H: 7 };
+  const C = { W: 240, H: 320, G: 760, JUMP: 372, SPRING: 600, RUN: 210, GRIP: 20, R: 9, LEDGE: 46, LEDGE_H: 7 };
   const climb = {
     ...C,
     start(rnd) {

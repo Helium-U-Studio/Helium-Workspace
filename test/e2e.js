@@ -4075,6 +4075,17 @@
     q('#mode [data-mode=desktop]').click(); await wait(300); F.btn('Background').click(); await wait(200); [...document.querySelectorAll('.dbg-sw')].find((b) => b.textContent === 'Default').click(); await wait(200); [...document.querySelectorAll('.dbg .btn.primary')].find((b) => b.textContent === 'Done').click(); await at332.look('current'); await F.go();
     await check('Office (3.7.4): nothing is saved between two keys, a pause saves; the page and the caret follow each key, the ribbon a moment later; the background rests under an open file', Object.values(o).every((x) => x === true), JSON.stringify(o));
   });
+  await safe('Games (3.8.2): a running game has the PC for itself, also in the panel, and gives it back; boxes for text are no pills', async () => {
+    const o = {}, D = window.heliumDiagnostics, body = document.body.classList, key = (n, k) => n.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })), until = async (f, ms = 5000) => { for (let t = 0; t < ms; t += 40) { if (f()) return true; await wait(40); } return false; };
+    if (q('#widgets').hidden) { q('#btn-widgets').click(); await wait(500); }
+    q('.g-tab[data-game="snake"]').click(); await wait(100); const c = q('.g-pane[data-game="snake"] canvas'), blur = () => { const s = getComputedStyle(q('#widgets')); return s.backdropFilter || s.webkitBackdropFilter || 'none'; };
+    c.focus(); key(c, 'ArrowUp'); o.runs = await until(() => D.arcade().on === 'snake' && body.contains('arcade-on')); o.clear = blur() === 'none';
+    key(c, 'p'); await wait(100); o.back = D.arcade().on === null && !body.contains('arcade-on');
+    q('#widgets').hidden || q('#btn-widgets').click(); await wait(300);
+    const t = document.createElement('textarea'), was = document.body.className; t.className = 'input lab-seq-in'; t.style.cssText = 'width:600px;height:140px'; q('#view').append(t);
+    for (const look of ['look-water', 'look-glass']) { body.remove('look-water', 'look-glass'); body.add('look-g', look); o[look] = parseFloat(getComputedStyle(t).borderTopLeftRadius) <= 20; } document.body.className = was; t.remove();
+    await check('Games (3.8.2): a running game has the PC for itself, also in the panel, and gives it back; boxes for text are no pills', Object.values(o).every((x) => x === true), JSON.stringify(o));
+  });
   await safe('Office (3.8.1): a frame is made ready while the list is looked at, the next file opens in it, and it goes with the section; Motion reaches the caret; letters show in the text and in a table', async () => {
     const o = {}, F = of373; await F.closeAll(); q('#mode [data-mode=notes]').click(); await wait(300); o.none = F.d.office().spare === null && !q('.of-spare');
     await F.go(); q('.of-pick.word').dispatchEvent(new PointerEvent('pointerenter')); q('.of-pick.word').dispatchEvent(new PointerEvent('pointerenter')); o.ready = await F.until(() => (F.d.office().spare || []).includes('word'), 4000) && document.querySelectorAll('.of-spare').length === 1 && F.d.office().frames === 0;

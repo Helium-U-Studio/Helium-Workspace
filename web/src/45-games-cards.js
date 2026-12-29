@@ -50,7 +50,7 @@
     if (s.win) {
       const rec = czRec(two ? 'xo2' : 'xo', { w: 0, l: 0, d: 0 });
       if (two) { if (s.win.who === 1) rec.w++; else if (s.win.who === 2) rec.l++; else rec.d++; sfx('win'); } else if (s.win.who === 1) { rec.w++; sfx('win'); nar('win'); petReact('Three in a row!'); } else if (s.win.who === 2) { rec.l++; sfx('lose'); nar('lose'); } else rec.d++;
-      save();
+      gSave();
     }
     xoPaint(p);
     if (!s.win && s.turn === 2 && !two) {
@@ -69,7 +69,7 @@
     const g = gBest();
     g.xoFirst = g.xoFirst === 2 ? 1 : 2; // who starts takes turns
     gz.xo = Games3.xo.start(g.xoFirst);
-    save();
+    gSave();
     xoAfter(p);
   }
   function xoPane() {
@@ -82,7 +82,7 @@
     level.setAttribute('aria-label', 'Who plays');
     for (const [v, t] of [['hard', 'Computer: never loses'], ['easy', 'Computer: easy'], ['two', 'Two players']]) { const o = el('option', null, t); o.value = v; level.append(o); }
     level.value = ['easy', 'two'].includes(gBest().xoLevel) ? gBest().xoLevel : 'hard';
-    level.onchange = () => { gBest().xoLevel = level.value; save(); xoNew(p); };
+    level.onchange = () => { gBest().xoLevel = level.value; gSave(); xoNew(p); };
     const top = el('div', 'g-top');
     top.append(el('span', 'set-hint xo-note'), level);
     const foot = el('div', 'fg-foot');
@@ -120,7 +120,7 @@
   function pigEnd() {
     const rec = czRec('pig', { w: 0, l: 0 });
     if (gz.pig.win === 1) { rec.w++; sfx('win'); nar('win'); petReact('Pig champion!'); } else { rec.l++; sfx('lose'); nar('lose'); }
-    save();
+    gSave();
   }
   function pigAi(p) {
     clearTimeout(gz.pigTimer);
@@ -187,7 +187,7 @@
       const rec = czRec('sol', { played: 0, won: 0, best: 0 });
       rec.won++;
       if (!rec.best || solSecs() < rec.best) rec.best = solSecs();
-      save();
+      gSave();
       sfx('win');
       petReact('Solitaire solved!');
     }
@@ -271,7 +271,7 @@
     gz.sol = Games3.klondike.deal(Math.random);
     gz.solSel = null; gz.solUndo = []; gz.solAt = 0; gz.solEnd = 0;
     czRec('sol', { played: 0, won: 0, best: 0 }).played++;
-    save();
+    gSave();
     sfx('deal');
     solPaint(p);
   }
@@ -311,7 +311,7 @@
     clearTimeout(gz.snapReact); gz.snapReact = 0;
     const rec = czRec('snap', { w: 0, l: 0 });
     if (gz.snap.win === 1) { rec.w++; sfx('win'); nar('win'); petReact('Snap!'); } else { rec.l++; sfx('lose'); nar('lose'); }
-    save();
+    gSave();
   }
   function snapStop() { gz.snapRun = false; clearTimeout(gz.snapTimer); gz.snapTimer = 0; clearTimeout(gz.snapReact); gz.snapReact = 0; }
   function snapStep(p) {
@@ -361,7 +361,7 @@
     const level = el('select', 'input wg-mini g-level'); level.setAttribute('aria-label', 'How quick the computer is');
     for (const [v, t] of [['easy', 'Slow computer'], ['medium', 'Quick computer'], ['hard', 'Very quick computer']]) { const o = el('option', null, t); o.value = v; level.append(o); }
     level.value = ['easy', 'medium', 'hard'].includes(gBest().snapLevel) ? gBest().snapLevel : 'medium';
-    level.onchange = () => { gBest().snapLevel = level.value; save(); };
+    level.onchange = () => { gBest().snapLevel = level.value; gSave(); };
     const top = el('div', 'g-top');
     top.append(el('span', 'set-hint snap-cpu'), level);
     const table = el('div', 'snap-table');
@@ -458,7 +458,7 @@
     const rec = czRec('hearts', { played: 0, won: 0 });
     rec.played++;
     if (Games3.hearts.leaders(s.scores).includes(0)) { rec.won++; sfx('win'); petReact('Hearts won!'); } else sfx('lose');
-    save();
+    gSave();
   }
   function heartsAi(p) {
     const s = gz.hearts;
@@ -570,7 +570,7 @@
       // missed cards come back for review today
       const day = today(); // the flashcards' own day (local)
       for (const id of gz.quiz.missed) { const c = FLASH().cards.find((x) => x.id === id); if (c && c.due > day) c.due = day; }
-      save();
+      gSave();
       sfx(gz.quiz.score === gz.quiz.qs.length ? 'win' : 'card');
       if (gz.quiz.score === gz.quiz.qs.length) petReact('Full marks!');
     }

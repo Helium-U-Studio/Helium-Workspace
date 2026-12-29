@@ -597,3 +597,19 @@ with the panel closed, and Task Manager must show no growth. Do the same with a 
   2. Write a word, press Ctrl+Enter inside a paragraph, then delete paragraphs after it: no paragraph stands there twice.
   3. Press Office, point at a file for a second, open it. Then press Notes and come back: nothing is left open.
 - **Leaks**: `heliumDiagnostics.office().spare` is `null` two minutes after the list was last pointed at, and at once after leaving the section.
+
+## 3.8.2: games
+- **Unit**: "snake: a turn that comes just after a step still counts for it" in `test/games.test.js`.
+- **In the app**: "Games (3.8.2)" (a running game takes the blur away and gives it back; boxes for text are no pills in Water and Glass), and everything named "Games".
+- **Measured** (Chrome on Linux, two slow cores without a graphics card, Glass look, living background; 3.8.1 → 3.8.2):
+
+| | 3.8.1 | 3.8.2 |
+|---|---|---|
+| frames a second in the panel (of 60) | 40 to 45 | 60 |
+| graphics work for a frame, panel | 25 to 27 ms | about 3 ms |
+| graphics work for a frame, large window | 13 to 16 ms | 8 to 10 ms |
+| Snake, from a key to the turn, average | 100 ms | about 30 ms |
+| Blocks, from a key to nine tenths of the way | 75 ms | about 10 ms |
+
+- **By hand**: start a game in the panel in Glass: the background stands still and the panel turns solid; P brings both back. Turn in Snake a moment too late: it still turns. Move the mouse off the board in Bricks: the paddle stays at the side of the mouse.
+

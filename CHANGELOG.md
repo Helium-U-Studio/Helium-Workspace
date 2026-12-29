@@ -2,6 +2,14 @@
 
 Format: Added / Changed / Fixed / Removed. Versions follow semantic versioning.
 
+## 3.8.2 — 2026-12-29
+### Changed
+- **Arcade games are much lighter and answer at once.** While one runs, the moving background and the live weather stand still and the glass round it is solid, so that the PC works for the game alone. That was so only in the large window before, and there too it now takes less.
+- **Blocks**: a key shows with the next frame, and holding an arrow repeats sooner. **Snake**: a turn that comes a moment after a step still counts for it. **Climb** steers more quickly. In **Bricks, Rally and Climb** the mouse still steers when it leaves the board.
+- **Puzzles, board and card games** no longer take a picture of all your data for undo after each move.
+### Fixed
+- **Large boxes for text were shaped like a pill in the Water look** and cut off the first letters (Lab, Sequence ID). Tick boxes in the Lab stand beside their words again.
+
 ## 3.8.1 — 2026-12-28
 ### Changed
 - **Office is smoother again, documents above all.** Scrolling a document takes about half the work it did. A letter in the text or in a table no longer lays the whole document out again when its lines stay as they are, and pressing Enter in a long document is lighter too.

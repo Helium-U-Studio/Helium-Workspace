@@ -83,3 +83,13 @@ test('memory: pairs stay up, a wrong pair turns back over, and the game ends', (
   assert.ok(memory.won(s));
   assert.strictEqual(shuffle([1, 2, 3], seeded(1)).length, 3);
 });
+
+test('snake: a turn that comes just after a step still counts for it', () => {
+  const S = snake, zero = () => 0, was = { ...S.start(16, 12, zero), food: 0 }, now = S.step(was, zero);
+  const up = S.late(was, now, 'up', zero); assert.equal(up.dir, 'up'); assert.equal(up.body[0], was.body[0] - 16); assert.equal(up.body.length, was.body.length); assert.deepEqual(up, S.step(S.turn(was, 'up'), zero), 'the same as pressing in time');
+  assert.equal(S.late(was, now, 'right', zero), null, 'no turn'); assert.equal(S.late(was, now, 'left', zero), null, 'straight back'); assert.equal(S.late(was, now, 'nowhere', zero), null);
+  assert.equal(S.late(was, S.step(S.turn(was, 'up'), zero), 'left', zero), null, 'the step had already turned');
+  const ate = { ...was, food: was.body[0] + 1 }; assert.equal(S.late(ate, S.step(ate, zero), 'up', zero), null, 'what is eaten stays eaten');
+  const top = { ...was, body: [3, 2, 1] }; assert.equal(S.late(top, S.step(top, zero), 'up', zero), null, 'never into a wall');
+  const eats = { ...was, food: was.body[0] - 16 }; assert.equal(S.late(eats, S.step(eats, zero), 'up', zero).score, 1);
+});

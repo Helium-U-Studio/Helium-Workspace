@@ -37,7 +37,7 @@
     if (!wxSkyMoves()) return wxSkyDraw(WX_SKY_STILL_S);
     const step = (now) => {
       wxSky.raf = 0;
-      if (!c.isConnected || !wxSky.on || !$('#widgets').classList.contains('open')) return;
+      if (!c.isConnected || !wxSky.on || arUI.on || !$('#widgets').classList.contains('open')) return; // it stands still beside a running game, and goes on after it (arGame)
       if (now - wxSky.last >= WX_SKY_MS - 4) { wxSky.last = now; wxSkyDraw((now - wxSky.t0) / 1000); }
       wxSky.raf = requestAnimationFrame(step);
     };

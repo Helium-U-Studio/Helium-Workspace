@@ -66,7 +66,7 @@
       clearInterval(gy.suTimer);
       const secs = Math.max(1, Math.round((gy.suEnd - gy.suAt) / 1000)), g = gBest();
       g.sudokuBest = g.sudokuBest && typeof g.sudokuBest === 'object' ? g.sudokuBest : {};
-      if (!g.sudokuBest[s.level] || secs < g.sudokuBest[s.level]) { g.sudokuBest[s.level] = secs; save(); }
+      if (!g.sudokuBest[s.level] || secs < g.sudokuBest[s.level]) { g.sudokuBest[s.level] = secs; gSave(); }
       petReact('Solved!'); nar('solved');
     }
     suPaint(p);
@@ -78,7 +78,7 @@
     lvl.setAttribute('aria-label', 'Level');
     for (const l of Games2.sudoku.LEVELS) { const o = new Option(suName(l), l); o.title = SU_SAYS[l]; lvl.append(o); }
     lvl.value = Games2.sudoku.LEVELS.includes(gBest().sudokuLevel) ? gBest().sudokuLevel : 'easy';
-    lvl.onchange = () => { gBest().sudokuLevel = lvl.value; save(); suNew(p, lvl.value); };
+    lvl.onchange = () => { gBest().sudokuLevel = lvl.value; gSave(); suNew(p, lvl.value); };
     top.append(el('span', 'set-hint su-says'), lvl);
     const grid = el('div', 'su-grid');
     grid.setAttribute('role', 'grid');
@@ -135,7 +135,7 @@
     if (!s.win) return;
     const sc = foScore();
     if (s.win.who === 1) { sc.w++; if (!foTwo()) petReact('Four in a row!'); } else if (s.win.who === 2) sc.l++; else sc.d++;
-    save();
+    gSave();
   }
   function foPlay(p, c) {
     const s = gy.fo;
@@ -160,7 +160,7 @@
     const g = gBest();
     g.fourFirst = g.fourFirst === 2 ? 1 : 2; // who starts takes turns
     gy.fo = Games2.four.start(g.fourFirst);
-    save();
+    gSave();
     foPaint(p);
     if (gy.fo.turn === 2 && !foTwo()) foReply(p);
   }
@@ -169,7 +169,7 @@
     level.setAttribute('aria-label', 'Who plays');
     for (const [v, t] of [['good', 'Computer: good'], ['easy', 'Computer: easy'], ['two', 'Two players']]) { const o = el('option', null, t); o.value = v; level.append(o); }
     level.value = ['easy', 'two'].includes(gBest().fourLevel) ? gBest().fourLevel : 'good';
-    level.onchange = () => { gBest().fourLevel = level.value; save(); foNew(p); };
+    level.onchange = () => { gBest().fourLevel = level.value; gSave(); foNew(p); };
     top.append(el('span', 'set-hint fo-note'), level);
     const cols = el('div', 'fo-cols');
     for (let c = 0; c < 7; c++) {
@@ -220,7 +220,7 @@
         const st = woStats();
         st.played++;
         if (gy.wo.won) { st.won++; st.streak++; st.best = Math.max(st.best, st.streak); petReact('Wordsmith!'); } else st.streak = 0;
-        save();
+        gSave();
       }
     } else if (k === 'back') gy.woTyped = gy.woTyped.slice(0, -1);
     else if (/^[a-z]$/.test(k) && gy.woTyped.length < 5) gy.woTyped += k;
@@ -284,7 +284,7 @@
     const r = gy.sp;
     if (i === r.odd) {
       const g = gBest();
-      if (r.level + 1 > (g.spotBest || 0)) { g.spotBest = r.level + 1; save(); }
+      if (r.level + 1 > (g.spotBest || 0)) { g.spotBest = r.level + 1; gSave(); }
       return spNew(p, r.level + 1);
     }
     gy.spLives--;

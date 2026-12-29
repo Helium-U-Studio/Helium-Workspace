@@ -1854,6 +1854,13 @@ body[data-mode=notes] .sidebar, body[data-mode=settings] .sidebar { display: non
 .game-big { z-index: 210; } .gb-hold { align-items: flex-start; }
 .game-big .gb-box { width: min(1060px, calc(100vw - 40px)); height: min(900px, calc(100vh - 40px)); max-width: none; max-height: none; padding: 0; overflow: hidden; display: flex; }
 .gb-room { flex: 1; min-width: 0; min-height: 0; display: flex; } .gb-room > .wg { flex: 1; min-width: 0; margin: 0 !important; width: auto !important; max-height: none !important; border: 0 !important; background: none !important; box-shadow: none !important; padding: 18px 22px !important; display: flex; flex-direction: column; overflow: auto; }
+/* Glass over something has to be blurred again with every frame of a game in it. The large window is solid, the panel while a game runs by the clock (3.8.2) */
+body.look-g .overlay.game-big > .gb-box, body.arcade-on #widgets, body.arcade-on .fg-hub { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; } /* important: the looks name ids beside it */
+body.arcade-on #widgets#widgets { background: color-mix(in srgb, var(--solid, var(--panel)) 97%, transparent); }
+body.look-g .overlay.game-big#game-big > .gb-box { background: color-mix(in srgb, var(--solid, var(--panel)) 97%, transparent); }
+/* and what lies under the large window need not be put together with every frame either: while a game runs, the room round it is dark (or light) */
+.overlay.game-big > .gb-box { overflow: visible; } body:not(.calm) .overlay.game-big { transition: background-color .25s; }
+body.gaming.arcade-on .overlay.game-big#game-big { background-color: #0b0d12; } body.gaming.arcade-on.light .overlay.game-big#game-big { background-color: #dde2ea; }
 .gb-room .g-pane { margin: auto; flex: none; } .gb-room .wg-head { flex: none; } .g-large { margin-left: 2px; font-size: 15px; }
 .g-pane[data-game="four"][data-turn="2"] .fo-col:not(:disabled):hover { color: #e5484d; } .g-pane[data-game="four"][data-turn="1"] .fo-col:not(:disabled):hover { color: #e0b52e; }
 /* 2048's sliding tiles, Draughts, Reversi, Picture logic (3.8) */
@@ -1940,6 +1947,7 @@ body[data-mode=notes] .sidebar, body[data-mode=settings] .sidebar { display: non
 .lab-f { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .lab-f > :not(.lab-l) { min-width: 0; }
 .lab-f .lab-l { font-size: 11.5px; }
+.lab-f:has(> input[type="checkbox"]) { flex-direction: row; align-items: center; gap: 8px; min-height: 34px; padding: 0 4px; cursor: pointer; } .lab-f:has(> input[type="checkbox"]) .lab-l { font-size: 13px; color: var(--text); }
 .lab-l { color: var(--muted); font-size: 12px; }
 .lab-num { width: 110px; } .lab-unit { width: auto; } .lab-txt { min-width: 160px; flex: 1; }
 .lab-f:has(.lab-unit) { flex-direction: row; flex-wrap: wrap; align-items: flex-end; }

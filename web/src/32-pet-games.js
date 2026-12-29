@@ -408,7 +408,7 @@
     g.moves = (g.moves || 0) + 1;
     game.animate = true;
     g.best = Math.max(g.best, g.score);
-    save();
+    gSave();
     gamePaint();
     if (!wasWon && G2048.won(g.board)) petReact('2048!');
   }
@@ -433,7 +433,7 @@
   const gameArrows = (b, large) => sizeArrows(b, large, large ? 'Back to Widgets (Esc)' : 'Play large');
   function gameLarge() {
     if (game.big) return gameSmall();
-    const card = game.card, over = el('div', 'overlay game-big'), box = el('div', 'modal gb-box'), room = el('div', 'gb-room'), was = document.activeElement;
+    const card = game.card, over = el('div', 'overlay game-big'), box = el('div', 'modal gb-box'), room = el('div', 'gb-room'), was = document.activeElement; over.id = 'game-big';
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Games');
     game.hold = el('section', 'wg gb-hold'); game.hold.append(el('h3', null, 'Games'), el('p', 'set-hint', 'Playing in the large window.'));
     const back = el('button', 'btn ghost wg-mini', 'Bring it back'); back.type = 'button'; back.onclick = gameSmall; game.hold.append(back);
@@ -468,11 +468,11 @@
     const head = el('div', 'wg-head');
     const fresh = el('button', 'btn ghost wg-mini', 'New game');
     fresh.id = 'g-new';
-    fresh.onclick = () => { const g = gameState(); g.board = G2048.start(Math.random); g.score = 0; g.moves = 0; g.prev = null; game.animate = true; save(); gamePaint(); board.focus(); };
+    fresh.onclick = () => { const g = gameState(); g.board = G2048.start(Math.random); g.score = 0; g.moves = 0; g.prev = null; game.animate = true; gSave(); gamePaint(); board.focus(); };
     const undo = el('button', 'btn ghost wg-mini', 'Undo');
     undo.id = 'g-undo';
     undo.title = 'Take back the last move (Z)';
-    const undoMove = () => { const g = gameState(); if (!G2048.valid(g.prev)) return; g.board = g.prev; g.score = Number.isFinite(g.prevScore) ? g.prevScore : g.score; g.moves = Math.max(0, (g.moves || 0) - 1); g.prev = null; save(); gamePaint(); board.focus(); };
+    const undoMove = () => { const g = gameState(); if (!G2048.valid(g.prev)) return; g.board = g.prev; g.score = Number.isFinite(g.prevScore) ? g.prevScore : g.score; g.moves = Math.max(0, (g.moves || 0) - 1); g.prev = null; gSave(); gamePaint(); board.focus(); };
     undo.onclick = undoMove;
     const tools = el('div', 'g-tools');
     tools.append(undo, fresh);

@@ -1442,6 +1442,8 @@ stateDiagram-v2
   Over --> Running : Space, begins anew
 ```
 - **Ownership**: `arUI.on` is the one that runs; starting one pauses another. Its frame callback asks `gameSeen` each time and ends by itself. Nothing runs while no game does.
+- **What rests meanwhile (3.8.2, decision 082)**: `arRoom` sets `arcade-on` on `<body>` and calls `wallRun`. The living background (`wallFront`) and the live sky stand still, the Widgets panel and the large window lose their blur, and round the large window it is dark. `arRoom` runs at each start, pause and end, so all of it comes back with the last of them. The background also rests under any game in the large window.
+- **From a key to the picture (3.8.2)**: a key changes the state at once and shows with the next frame. `Games.snake.late` lets a turn count for the step before it. `arLayer` keeps what does not change (the board of Snake and Blocks, the wall of Bricks) on a second canvas of the same size, dropped when the game is left. While a game with a mouse runs, `a.follow` listens on the window; it is taken off at each pause.
 - **Diagnostics**: `heliumDiagnostics.arcade()` gives the frames drawn and the work for one in milliseconds.
 
 ## Locks for one thing (3.8.0, decision 077)
